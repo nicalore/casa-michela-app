@@ -2766,6 +2766,50 @@ class ApiService
     });
   }
 
+  // A family's choice, priced by the server: Stripe's page to open and the payment to follow.
+  Future<({int id, String url})> startInAppPayment({
+    required String taxCode,
+    required Map<String, dynamic> choice,
+  }) async
+  {
+    try
+    {
+      final response = await _dio.post('/people/$taxCode/payments/checkout', data: choice);
+      final Map<String, dynamic> body = response.data as Map<String, dynamic>;
+
+      return (id: body['id'] as int, url: body['url'] as String);
+    }
+    on DioException catch (e)
+    {
+      _refused(
+        e,
+        tr(
+          'Non è stato possibile aprire il pagamento. Riprova più tardi.',
+          "Couldn't open the payment. Please try again later.",
+        ),
+      );
+    }
+  }
+
+  // Where an in-app payment stands; [close]: back from Stripe, a page still open is closed for good.
+  Future<({int id, String state, String taxCode})> followInAppPayment(int id, {bool close = false}) async
+  {
+    try
+    {
+      final response = close ? await _dio.post('/online-payments/$id/close') : await _dio.get('/online-payments/$id');
+      final Map<String, dynamic> body = response.data as Map<String, dynamic>;
+
+      return (id: body['id'] as int, state: body['state'] as String, taxCode: body['tax_code'] as String);
+    }
+    on DioException catch (e)
+    {
+      _refused(
+        e,
+        tr('Non è stato possibile caricare i pagamenti.', "Couldn't load your payments."),
+      );
+    }
+  }
+
   Future<StandardTariffsItem> getStandardTariffs() async
   {
     final response = await _dio.get('/standard-tariffs/');

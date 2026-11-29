@@ -138,6 +138,13 @@ class StudentPayment(CreatedAtMixin, Base):
         nullable=True,
     )
 
+    # The payment made in the app it came from: revoking it refunds that much.
+    online_payment_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("online_payments.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
 
 # The minutes of a pupil's confirmed band a payment of hours settled. By day and
 # band, not by stretch: they hold when the band is confirmed again.

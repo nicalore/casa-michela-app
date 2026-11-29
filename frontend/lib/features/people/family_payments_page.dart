@@ -19,7 +19,9 @@ import '../../shared/widgets/desktop_tour.dart';
 import '../../shared/widgets/page_density.dart';
 import '../../shared/widgets/page_transition.dart';
 import '../../shared/widgets/page_watermark.dart';
+import '../../shared/widgets/snackbar.dart';
 import 'family_payments_tour.dart';
+import 'in_app_payments.dart';
 import 'models/child_item.dart';
 import 'models/person_face.dart';
 import 'models/person_item.dart';
@@ -65,6 +67,9 @@ class _FamilyPaymentsPageState extends State<FamilyPaymentsPage> with SectionVis
   String? _asked;
   bool _jumped = false;
 
+  // Bumped when a payment made in the app ended: the tabs read again.
+  int _reloads = 0;
+
   bool get _parent => widget.role == 'PARENT';
 
   @override
@@ -74,6 +79,7 @@ class _FamilyPaymentsPageState extends State<FamilyPaymentsPage> with SectionVis
     _asked = ChildPaymentsJumps.take();
     _jumped = _asked != null;
     ChildPaymentsJumps.asked.addListener(_onAsked);
+    InAppPayments.ended.addListener(_onEnded);
     _load();
   }
 
@@ -81,7 +87,33 @@ class _FamilyPaymentsPageState extends State<FamilyPaymentsPage> with SectionVis
   void dispose()
   {
     ChildPaymentsJumps.asked.removeListener(_onAsked);
+    InAppPayments.ended.removeListener(_onEnded);
     super.dispose();
+  }
+
+  void _tell(InAppOutcome outcome)
+  {
+    final String? message = inAppOutcomeMessage(outcome.state);
+
+    if (message != null && mounted)
+    {
+      CustomSnackBar.show(context: context, message: message, isError: outcome.state == 'REFUNDED');
+    }
+  }
+
+  // A payment followed in the app ended: its child, read again.
+  void _onEnded()
+  {
+    final InAppOutcome? outcome = InAppPayments.ended.value;
+
+    if (outcome == null || !mounted)
+    {
+      return;
+    }
+
+    setState(() => _reloads++);
+    ChildPaymentsJumps.request(outcome.taxCode);
+    _tell(outcome);
   }
 
   // Already built: straight to the child.
@@ -111,6 +143,15 @@ class _FamilyPaymentsPageState extends State<FamilyPaymentsPage> with SectionVis
   {
     try
     {
+      // Back from Stripe on the web: settled on the server before anything is read.
+      final InAppOutcome? back = await InAppPayments.takeReturn();
+
+      if (back != null)
+      {
+        _asked = back.taxCode;
+        _jumped = true;
+      }
+
       final me = _apiService.lastKnownIdentity ?? await _apiService.me();
       final PersonItem self = await _apiService.getPerson(me.taxCode);
 
@@ -147,6 +188,11 @@ class _FamilyPaymentsPageState extends State<FamilyPaymentsPage> with SectionVis
 
         visitedSections.add(_shown);
       });
+
+      if (back != null)
+      {
+        _tell(back);
+      }
     }
     catch (e)
     {
@@ -287,7 +333,7 @@ class _FamilyPaymentsPageState extends State<FamilyPaymentsPage> with SectionVis
         for (final (index, person) in _people.indexed)
           visitedSections.contains(index)
               ? PersonPaymentsTab(
-                  key: ValueKey(person.fiscalCode),
+                  key: ValueKey('${person.fiscalCode}/$_reloads'),
                   person: person,
                   family: true,
                   // The tour follows the first person.

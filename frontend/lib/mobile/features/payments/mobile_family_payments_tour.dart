@@ -32,6 +32,7 @@ const String kFamilyPayTourOwed = 'payments.pay.owed';
 const String kFamilyPayTourDays = 'payments.pay.days';
 const String kFamilyPayTourOthers = 'payments.pay.others';
 const String kFamilyPayTourProceed = 'payments.pay.proceed';
+const String kFamilyPayTourButton = 'payments.pay.button';
 
 const int _ownPage = 1;
 const double _settled = 0.001;
@@ -66,7 +67,7 @@ const Map<FamilySheetMark, int> _sheetVersions = {
 (String, int) _sheetSeen(FamilySheetMark mark) => ('payments.mark.${mark.name}', _sheetVersions[mark]!);
 
 // The «PAGA» sheet's parts, each told the first time it shows.
-enum FamilyPayMark { owed, days, others, proceed }
+enum FamilyPayMark { owed, days, others, proceed, methods }
 
 const Map<FamilyPayMark, int> _payVersions = {
   FamilyPayMark.owed: 2,
@@ -74,6 +75,7 @@ const Map<FamilyPayMark, int> _payVersions = {
   // 2: online hours at the weekend paid ahead.
   FamilyPayMark.others: 2,
   FamilyPayMark.proceed: 1,
+  FamilyPayMark.methods: 1,
 };
 
 (String, int) _paySeen(FamilyPayMark mark) => ('payments.pay.${mark.name}', _payVersions[mark]!);
@@ -472,6 +474,17 @@ Future<void> startFamilyPayTour({
         scrolls: false,
         present: () => shown(kFamilyPayTourProceed),
         seen: _paySeen(FamilyPayMark.proceed),
+      ),
+    ),
+    (
+      FamilyPayMark.methods,
+      MobileTourStep(
+        text: kPayTourMethods,
+        shown: const [kFamilyPayTourButton],
+        high: true,
+        scrolls: false,
+        present: () => shown(kFamilyPayTourButton),
+        seen: _paySeen(FamilyPayMark.methods),
       ),
     ),
   ];

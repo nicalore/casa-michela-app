@@ -1424,10 +1424,9 @@ class _PaymentCardState extends State<PaymentCard>
     );
   }
 
+  // Always paid with the enrolment: only the amount is asked.
   Widget _fee({
     required String label,
-    required bool paid,
-    required ValueChanged<bool> onPaid,
     required TextEditingController controller,
     required String errorKey,
   })
@@ -1438,23 +1437,17 @@ class _PaymentCardState extends State<PaymentCard>
       children: [
         AppFieldLabel(label),
         const SizedBox(height: 10),
-        Row(
-          children: [
-            _paidSwitch(value: paid, feminine: true, onChanged: onPaid),
-            const SizedBox(width: _tariffFieldGap),
-            SizedBox(
-              width: _feeAmountWidth,
-              child: AppTextField(
-                controller: controller,
-                label: label,
-                showLabel: false,
-                hintText: kRateHint,
-                keyboardType: TextInputType.number,
-                errorText: ctx.errors[errorKey],
-                onChanged: (_) => ctx.clearError(errorKey),
-              ),
-            ),
-          ],
+        SizedBox(
+          width: _feeAmountWidth,
+          child: AppTextField(
+            controller: controller,
+            label: label,
+            showLabel: false,
+            hintText: kRateHint,
+            keyboardType: TextInputType.number,
+            errorText: ctx.errors[errorKey],
+            onChanged: (_) => ctx.clearError(errorKey),
+          ),
         ),
       ],
     );
@@ -1474,15 +1467,11 @@ class _PaymentCardState extends State<PaymentCard>
     return (
       _fee(
         label: membershipFeeLabel(year),
-        paid: form.membershipFeePaid,
-        onPaid: (paid) => form.membershipFeePaid = paid,
         controller: form.membershipFeeCtrl,
         errorKey: 'quotaIscrizione',
       ),
       _fee(
         label: insuranceFeeLabel(year),
-        paid: form.insuranceFeePaid,
-        onPaid: (paid) => form.insuranceFeePaid = paid,
         controller: form.insuranceFeeCtrl,
         errorKey: 'quotaAssicurazione',
       ),

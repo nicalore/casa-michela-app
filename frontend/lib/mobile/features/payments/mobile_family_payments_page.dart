@@ -13,6 +13,7 @@ import '../../../core/utils/role_label_mapper.dart';
 import '../../../core/utils/rome_clock.dart';
 import '../../../core/utils/week_range.dart';
 import '../../../features/auth/models/me_response.dart';
+import '../../../features/people/in_app_payments.dart';
 import '../../../features/people/models/child_item.dart';
 import '../../../features/people/models/person_face.dart';
 import '../../../features/people/models/person_item.dart';
@@ -35,6 +36,7 @@ import '../../shared/widgets/mobile_height_reporter.dart';
 import '../../shared/widgets/mobile_load_failed.dart';
 import '../../shared/widgets/mobile_load_switcher.dart';
 import '../../shared/widgets/mobile_nav_sheet.dart';
+import '../../shared/widgets/mobile_notice.dart';
 import '../../shared/widgets/mobile_page_strip.dart';
 import '../../shared/widgets/mobile_swipe_page.dart';
 import '../../shared/widgets/mobile_sheet.dart';
@@ -198,6 +200,37 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
     MobileNavSheet.hidden.addListener(_onSheets);
     _sheetLink.addListener(_onPaymentSheet);
     ChildPaymentsJumps.asked.addListener(_onAsked);
+    InAppPayments.ended.addListener(_onEnded);
+  }
+
+  void _tell(InAppOutcome outcome)
+  {
+    final String? message = inAppOutcomeMessage(outcome.state);
+
+    if (message != null && mounted)
+    {
+      MobileNotice.show(context, message, error: outcome.state == 'REFUNDED');
+    }
+  }
+
+  // A payment followed in the app ended: its child, read again.
+  void _onEnded()
+  {
+    final InAppOutcome? outcome = InAppPayments.ended.value;
+
+    if (outcome == null || !mounted)
+    {
+      return;
+    }
+
+    _sourceOf(outcome.taxCode).load(quiet: true);
+
+    if (_people.where((person) => person.fiscalCode == outcome.taxCode).firstOrNull case final PersonItem child)
+    {
+      _show(child);
+    }
+
+    _tell(outcome);
   }
 
   // A touch on the home's figure while this page is kept: the child, on the children's page.
@@ -246,6 +279,7 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
     MobileNavSheet.hidden.removeListener(_onSheets);
     _sheetLink.removeListener(_onPaymentSheet);
     ChildPaymentsJumps.asked.removeListener(_onAsked);
+    InAppPayments.ended.removeListener(_onEnded);
 
     for (final source in _sources.values)
     {
@@ -361,6 +395,15 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
   {
     try
     {
+      // Back from Stripe on the web: settled on the server before anything is read.
+      final InAppOutcome? back = await InAppPayments.takeReturn();
+
+      if (back != null)
+      {
+        _shown = back.taxCode;
+        _jumped = true;
+      }
+
       final PersonItem self = await _api.getPerson(widget.user.taxCode);
       final List<PersonItem> people = _parent
           ? await Future.wait([
@@ -395,6 +438,11 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
         _loading = false;
         _failure = null;
       });
+
+      if (back != null)
+      {
+        _tell(back);
+      }
     }
     catch (error, stackTrace)
     {
@@ -528,6 +576,7 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
     return (
       _PaymentsView(
         key: ValueKey(source.taxCode),
+        taxCode: source.taxCode,
         payments: payments,
         tablet: tablet,
         name: name,
@@ -737,6 +786,7 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
 
 class _PaymentsView extends StatelessWidget
 {
+  final String taxCode;
   final StudentPaymentsItem payments;
   final bool tablet;
 
@@ -750,6 +800,7 @@ class _PaymentsView extends StatelessWidget
 
   const _PaymentsView({
     super.key,
+    required this.taxCode,
     required this.payments,
     required this.tablet,
     required this.name,
@@ -785,7 +836,12 @@ class _PaymentsView extends StatelessWidget
                 child: MobileGoldButton(
                   label: kPayLabel,
                   icon: Icons.payments_outlined,
-                  onPressed: () => showMobileFamilyPaySheet(context: context, payments: payments, name: name),
+                  onPressed: () => showMobileFamilyPaySheet(
+                    context: context,
+                    taxCode: taxCode,
+                    payments: payments,
+                    name: name,
+                  ),
                 ),
               ),
             ),

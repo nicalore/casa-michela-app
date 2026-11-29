@@ -17,16 +17,21 @@ _FEE_NOT_FOUND_ERROR: Final[Bilingual] = Bilingual(
     "Fee not found.",
 )
 _FEE_PAID_ERROR: Final[Bilingual] = Bilingual(
-    "Questa quota è già pagata.",
+    "Questa voce è già pagata.",
     "This fee is already paid.",
 )
 _FEE_NOT_PAID_ERROR: Final[Bilingual] = Bilingual(
-    "Questa quota non è pagata.",
+    "Questa voce non è pagata.",
     "This fee is not paid.",
 )
 _PAID_IN_FUTURE_ERROR: Final[Bilingual] = Bilingual(
     "La data del pagamento è nel futuro.",
     "The payment date is in the future.",
+)
+_THIS_YEARS_FEE_ERROR: Final[Bilingual] = Bilingual(
+    "Le quote dell'anno in corso fanno parte dell'iscrizione: "
+    "il pagamento non si può revocare.",
+    "This year's fees are part of the enrolment: their payment cannot be revoked.",
 )
 
 # The order the history and the wizard list them in.
@@ -66,7 +71,7 @@ def first_fees(
     method_other: str | None,
     today: date,
 ) -> list[MembershipFee]:
-    """A new member's fees of the year: paid today with their method, or owed."""
+    """A new member's fees of the year: no enrolment without them paid."""
     fees: list[MembershipFee] = []
 
     for kind, fee in (
@@ -79,12 +84,10 @@ def first_fees(
                 year=year,
                 kind=kind,
                 amount_cents=fee.amount_cents,
-                paid_on=today if fee.paid else None,
-                payment_method=method if fee.paid else None,
+                paid_on=today,
+                payment_method=method,
                 payment_method_other=(
-                    method_other
-                    if fee.paid and method == PaymentMethodEnum.OTHER
-                    else None
+                    method_other if method == PaymentMethodEnum.OTHER else None
                 ),
             )
         )
@@ -145,11 +148,21 @@ async def settle_fee(
     return fee
 
 
-# A fee paid by mistake: owed again.
+# No one is enrolled without the year's fees paid: those stay paid.
+def refuse_revoking_this_year(fee: MembershipFee, today: date) -> None:
+    if fee.year == today.year:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=_THIS_YEARS_FEE_ERROR.for_request(),
+        )
+
+
+# A fee of a past year paid by mistake: owed again.
 async def cancel_fee_payment(
     db: AsyncSession,
     tax_code: str,
     fee_id: int,
+    today: date,
 ) -> MembershipFee:
     fee = await _fee_of(db, tax_code, fee_id)
 
@@ -159,9 +172,12 @@ async def cancel_fee_payment(
             detail=_FEE_NOT_PAID_ERROR.for_request(),
         )
 
+    refuse_revoking_this_year(fee, today)
+
     fee.paid_on = None
     fee.payment_method = None
     fee.payment_method_other = None
+    fee.online_payment_id = None
     await db.flush()
 
     return fee

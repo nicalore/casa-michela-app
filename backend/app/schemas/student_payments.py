@@ -181,6 +181,76 @@ class SettlementsData(BaseModel):
         return self
 
 
+# A family's line of hours: the days ticked, at the line's own rate.
+class FamilyHoursChoice(BaseModel):
+    hours_kind: HoursKindEnum
+    days: list[date] = Field(..., min_length=1, max_length=_MAX_DAYS)
+    # The line's minutes the window showed, as HoursChoice.
+    expected_minutes: int | None = Field(None, ge=0)
+
+
+# What a family pays on Stripe; the server prices it.
+class CheckoutData(BaseModel):
+    hours: list[FamilyHoursChoice] = Field(
+        default_factory=list,
+        max_length=len(HoursKindEnum),
+    )
+    fee_ids: list[Annotated[int, Field(ge=1, le=2**31 - 1)]] = Field(
+        default_factory=list,
+        max_length=_MAX_FEES,
+    )
+    # The package or month running, bought again as it stands.
+    renewal: bool = False
+    ahead_minutes: int | None = Field(
+        None,
+        gt=0,
+        le=_MAX_PACKAGE_HOURS * 60,
+        multiple_of=_QUARTER_HOUR,
+    )
+    weekend_ahead_minutes: int | None = Field(
+        None,
+        gt=0,
+        le=_MAX_PACKAGE_HOURS * 60,
+        multiple_of=_QUARTER_HOUR,
+    )
+    # Where Stripe sends the payer back: the web app, or the page the phone app
+    # closes.
+    return_to: Literal["WEB", "APP"] = "WEB"
+
+    @model_validator(mode="after")
+    def _something_once(self) -> Self:
+        chosen = (
+            self.hours
+            or self.fee_ids
+            or self.renewal
+            or self.ahead_minutes
+            or self.weekend_ahead_minutes
+        )
+
+        if not chosen:
+            raise ValueError(tr(*_NOTHING_CHOSEN_ERROR))
+
+        kinds = [choice.hours_kind for choice in self.hours]
+
+        if len(set(kinds)) != len(kinds) or len(set(self.fee_ids)) != len(self.fee_ids):
+            raise ValueError(tr(*_CHOSEN_TWICE_ERROR))
+
+        return self
+
+
+class CheckoutResponse(BaseModel):
+    id: int
+    # Stripe's page, where the payer goes.
+    url: str
+
+
+class OnlinePaymentResponse(BaseModel):
+    id: int
+    state: Literal["OPEN", "PROCESSING", "PAID", "EXPIRED", "FAILED", "REFUNDED"]
+    # Whose payments it was for.
+    tax_code: str
+
+
 class StudentTariffResponse(BaseModel):
     kind: TariffKindEnum
     # What the next package or month costs: the last bought, else the agreed one.
@@ -282,6 +352,8 @@ class HistoryRowResponse(BaseModel):
     interleaved: bool = False
     # Annual fees: the day the fee was recorded.
     recorded_on: date | None = None
+    # Paid in the app: revoking it refunds it on Stripe.
+    in_app_refund: bool = False
 
 
 class StudentPaymentsResponse(BaseModel):
@@ -322,3 +394,7 @@ class StudentPaymentsResponse(BaseModel):
     queued_tariff: StudentTariffResponse | None = None
     # Every payment of every year, those still to pay first, then the newest.
     history: list[HistoryRowResponse]
+    # The reader is a family that can pay in the app, on Stripe.
+    pays_in_app: bool = False
+    # A family is on Stripe's page: recording a payment now closes it.
+    paying_in_app: bool = False

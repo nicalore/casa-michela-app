@@ -14,6 +14,11 @@ _BODY_METHODS: Final[frozenset[str]] = frozenset({"POST", "PUT", "PATCH"})
 
 _JSON_CONTENT_TYPE: Final[str] = "application/json"
 
+# Signed by their sender: the body must reach the endpoint byte for byte.
+_UNTOUCHED_PATHS: Final[frozenset[str]] = frozenset(
+    {"/online-payments/stripe-webhook"}
+)
+
 
 def _is_json(headers: Headers) -> bool:
     return headers.get("content-type", "").startswith(_JSON_CONTENT_TYPE)
@@ -70,7 +75,7 @@ class PersonRefsMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
+        if scope["type"] != "http" or scope["path"] in _UNTOUCHED_PATHS:
             await self.app(scope, receive, send)
             return
 

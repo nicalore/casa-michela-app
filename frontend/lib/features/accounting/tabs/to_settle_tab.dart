@@ -25,7 +25,7 @@ import '../../people/models/person_item.dart';
 import '../../people/models/student_payments_item.dart';
 import '../../people/utils/payments_strings.dart'
     show atOpeningDay, feeDueSince, hoursText, kHoursTitles, kPaymentsSection, kSettleLabel, kSettled, lessonDaysText;
-import '../../people/widgets/student_payment_dialogs.dart' show showSettleDialog;
+import '../../people/widgets/student_payment_dialogs.dart' show confirmOverInAppPayment, showSettleDialog;
 import '../accounting_page.dart';
 import '../models/to_settle_items.dart';
 import '../utils/accounting_strings.dart';
@@ -265,7 +265,18 @@ class _ToSettleTabState extends State<ToSettleTab> with DestinationRefresh
       return;
     }
 
-    final StudentPaymentsItem? saved = await showSettleDialog(context: context, person: person, payments: payments);
+    final StudentPaymentsItem? fresh = await confirmOverInAppPayment(
+      context: context,
+      person: person,
+      payments: payments,
+    );
+
+    if (fresh == null || !mounted)
+    {
+      return;
+    }
+
+    final StudentPaymentsItem? saved = await showSettleDialog(context: context, person: person, payments: fresh);
 
     if (!mounted)
     {

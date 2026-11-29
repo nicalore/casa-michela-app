@@ -52,6 +52,7 @@ String tariffCost(String kind, int cents, int? packageHours)
 Map<String, String> get kPaymentMethodLabels => {
   'CASH': tr('Contanti', 'Cash'),
   'BANK_TRANSFER': tr('Bonifico bancario', 'Bank transfer'),
+  'IN_APP': tr('In App', 'In-app'),
 };
 
 // Minutes alone agree in the masculine: «30m usati», but «2h 30m usate» (his wording).
@@ -165,6 +166,11 @@ String get kPayAheadTitle => tr('Paga in anticipo', 'Pay in advance');
 
 String get kAheadHoursLabel => tr('Ore', 'Hours');
 String get kAheadHoursHint => tr('Es. 10', 'E.g. 10');
+
+// Hours ahead's price, a dash until hours are written.
+String amountOrDash(int cents) => cents > 0 ? formatAmount(cents) : '—';
+String get kAheadHoursMissing =>
+    tr('Indica quante ore vuoi pagare in anticipo.', 'Enter how many hours you want to pay in advance.');
 String get kAheadMinutesLabel => tr('Minuti', 'Minutes');
 
 // The minutes beside the hours: a lesson is booked by the quarter hour.
@@ -298,6 +304,15 @@ String cancelPaymentMessage(PaymentHistoryRow row)
 {
   final String amount = formatAmount(row.amountCents);
 
+  // Paid in the app: given back on Stripe as it is revoked.
+  if (row.refundsInApp)
+  {
+    return tr(
+      'Il pagamento di $amount verrà revocato e rimborsato, e dovrà essere nuovamente saldato.',
+      'The payment of $amount will be revoked and refunded, and will have to be settled again.',
+    );
+  }
+
   return tr(
     'Il pagamento di $amount verrà revocato e dovrà essere nuovamente saldato.',
     'The payment of $amount will be revoked and will have to be settled again.',
@@ -312,6 +327,41 @@ String get kDoneTakenByPackage => tr(
 );
 String get kUnsettledTakenNow =>
     tr('Le ore non pagate verranno scalate immediatamente.', 'The unpaid hours will be deducted straight away.');
+
+// The renewed package takes at once the hours done since the last one ended.
+String overPackageTakenNow(int minutes, DateTime from)
+{
+  final String hours = formatMinutes(minutes);
+  final String since = fromDayInSentence(from);
+  final String english =
+      'The $hours done since ${formatDayMonthFull(from)} and not yet paid will be deducted from the new package '
+      'straight away.';
+
+  if (_onlyMinutes(minutes))
+  {
+    return tr('I $hours svolti $since e non ancora pagati verranno scalati subito dal nuovo pacchetto.', english);
+  }
+
+  return _one(minutes)
+      ? tr('La $hours svolta $since e non ancora pagata verrà scalata subito dal nuovo pacchetto.', english)
+      : tr('Le $hours svolte $since e non ancora pagate verranno scalate subito dal nuovo pacchetto.', english);
+}
+
+// Hours paid ahead take at once those already done.
+String doneTakenByAhead(int minutes)
+{
+  final String hours = formatMinutes(minutes);
+  final String english = 'The $hours already done and not yet paid will be deducted from the hours bought straight away.';
+
+  if (_onlyMinutes(minutes))
+  {
+    return tr('I $hours già svolti e non ancora pagati verranno scalati subito dalle ore acquistate.', english);
+  }
+
+  return _one(minutes)
+      ? tr('La $hours già svolta e non ancora pagata verrà scalata subito dalle ore acquistate.', english)
+      : tr('Le $hours già svolte e non ancora pagate verranno scalate subito dalle ore acquistate.', english);
+}
 
 String aheadKeepsItsPrice(int minutes)
 {
@@ -381,6 +431,7 @@ String? paymentMethodPhrase(String? method, String? other)
     null => null,
     'CASH' => tr('in contanti', 'in cash'),
     'BANK_TRANSFER' => tr('con bonifico bancario', 'by bank transfer'),
+    'IN_APP' => tr('in App', 'in the app'),
     _ => typed == null || typed.isEmpty ? null : tr('con $typed', 'by $typed'),
   };
 }
@@ -659,6 +710,22 @@ String get kPaymentsLoadFailed => tr('Non è stato possibile caricare i pagament
 // A family's payments: what is not owed yet, and the way to Stripe.
 String get kOtherPayments => tr('Altri pagamenti', 'Other payments');
 String get kProceedToPayment => tr('PROCEDI AL PAGAMENTO', 'PROCEED TO PAYMENT');
+
+// Back from Stripe.
+String get kInAppPaid => tr('Pagamento ricevuto. Grazie!', 'Payment received. Thank you!');
+String get kInAppCancelled => tr('Pagamento annullato.', 'Payment cancelled.');
+String get kInAppProcessing => tr('Pagamento in attesa di conferma.', 'Payment awaiting confirmation.');
+String get kInAppRefunded => tr(
+  'Il pagamento non è stato registrato ed è stato rimborsato.',
+  "The payment couldn't be recorded and has been refunded.",
+);
+
+// An administrator about to record a payment while a family is on Stripe's page.
+String inAppUnderWay(String firstName) => tr(
+  'È in corso un pagamento in App per $firstName: se continui, verrà annullato.',
+  'An in-app payment for $firstName is under way: if you continue, it will be cancelled.',
+);
+String get kContinueLabel => tr('CONTINUA', 'CONTINUE');
 
 // A payment's window and sheet: the lessons it covers.
 String get kLessonsCard => tr('Lezioni', 'Lessons');

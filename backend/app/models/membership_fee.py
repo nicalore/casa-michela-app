@@ -78,3 +78,10 @@ class MembershipFee(CreatedAtMixin, Base):
         String(255),
         nullable=True,
     )
+
+    # The payment made in the app it came from: revoking it refunds that much.
+    online_payment_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("online_payments.id", ondelete="SET NULL"),
+        nullable=True,
+    )

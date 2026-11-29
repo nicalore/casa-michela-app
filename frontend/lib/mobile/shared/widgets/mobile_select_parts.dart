@@ -318,8 +318,11 @@ class MobileSelectLine extends StatelessWidget
   final bool selected;
   final VoidCallback onTap;
 
-  // A price, on its own line under the title.
+  // A price, on the last line.
   final String? amount;
+
+  // Taken by something else: the ring ticked as a select-all toggle, the row left unfilled.
+  final bool tickOnly;
 
   const MobileSelectLine({
     super.key,
@@ -328,6 +331,7 @@ class MobileSelectLine extends StatelessWidget
     required this.selected,
     required this.onTap,
     this.amount,
+    this.tickOnly = false,
   });
 
   @override
@@ -375,14 +379,6 @@ class MobileSelectLine extends StatelessWidget
                           color: Color.lerp(AppTheme.trialInk, Colors.white, t),
                         ),
                       ),
-                      if (amount != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 1),
-                          child: Text(
-                            amount,
-                            style: mobileSelectAmountStyle(Color.lerp(AppTheme.modifiedAccent, Colors.white, t)!),
-                          ),
-                        ),
                       if (subtitle != null && subtitle.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(top: 2),
@@ -396,11 +392,19 @@ class MobileSelectLine extends StatelessWidget
                             ),
                           ),
                         ),
+                      if (amount != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            amount,
+                            style: mobileSelectAmountStyle(Color.lerp(AppTheme.modifiedAccent, Colors.white, t)!),
+                          ),
+                        ),
                     ],
                   ),
                 ),
                 const SizedBox(width: 12),
-                _Ring(t: t),
+                tickOnly ? const _TickedRing() : _Ring(t: t),
               ],
             ),
           ),
@@ -422,6 +426,23 @@ TextStyle mobileSelectAmountStyle(Color color)
   );
 }
 
+
+// The select-all toggle's full disc, at a row ring's size.
+class _TickedRing extends StatelessWidget
+{
+  const _TickedRing();
+
+  @override
+  Widget build(BuildContext context)
+  {
+    return Container(
+      width: _ringSize,
+      height: _ringSize,
+      decoration: BoxDecoration(shape: BoxShape.circle, gradient: mobileSelectFill(Colors.white.withValues(alpha: 0), 1)),
+      child: const Icon(Icons.check_rounded, size: 16, color: Colors.white),
+    );
+  }
+}
 
 class _Ring extends StatelessWidget
 {

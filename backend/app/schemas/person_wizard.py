@@ -253,8 +253,8 @@ class PersonWizardPayload(PersonWizardPayloadBase):
 
         return self
 
-    # The method goes with this year's fees, paid or owed (the enrolment form prints
-    # it): whoever is not enrolled this year has none to give.
+    # The method goes with this year's fees, always paid with the enrolment:
+    # whoever is not enrolled this year has none to give.
     @model_validator(mode="after")
     def _method_with_the_fees(self) -> Self:
         member = self.member_data

@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_colours.dart';
+import '../../../core/utils/error_message.dart';
 import '../../../core/utils/money.dart';
 import '../../../core/utils/week_range.dart';
 import '../../../shared/widgets/app_check_mark.dart';
@@ -13,8 +14,10 @@ import '../../../shared/widgets/app_gradient_button.dart';
 import '../../../shared/widgets/app_text_field.dart';
 import '../../../shared/widgets/desktop_tour.dart';
 import '../../../shared/widgets/dialog_components.dart';
+import '../../../shared/widgets/snackbar.dart';
 import '../../settings/utils/settings_strings.dart' show kComingSoon;
 import '../family_payments_tour.dart';
+import '../in_app_payments.dart';
 import '../models/person_item.dart';
 import '../models/student_payments_item.dart';
 import '../utils/payments_strings.dart';
@@ -69,11 +72,14 @@ class _FamilyPayDialogState extends State<_FamilyPayDialog>
   final TextEditingController _weekendHours = TextEditingController();
   int _weekendMinutes = 0;
 
+  bool _paying = false;
+
   // Its parts told the first time they show.
   @override
   void initState()
   {
     super.initState();
+    InAppPayments.ended.addListener(_onEnded);
 
     WidgetsBinding.instance.addPostFrameCallback((_) async
     {
@@ -94,9 +100,58 @@ class _FamilyPayDialogState extends State<_FamilyPayDialog>
   @override
   void dispose()
   {
+    InAppPayments.ended.removeListener(_onEnded);
+    InAppPayments.abandon();
     _hours.dispose();
     _weekendHours.dispose();
     super.dispose();
+  }
+
+  // Paid or closed on Stripe: the page says how it went.
+  void _onEnded()
+  {
+    if (mounted)
+    {
+      Navigator.of(context).pop();
+    }
+  }
+
+  Future<void> _proceed() async
+  {
+    if (_choice.aheadWithoutHours)
+    {
+      CustomSnackBar.show(context: context, message: kAheadHoursMissing, isError: true);
+
+      return;
+    }
+
+    if (!_choice.chosenAnything)
+    {
+      CustomSnackBar.show(context: context, message: kNothingChosen, isError: true);
+
+      return;
+    }
+
+    setState(() => _paying = true);
+
+    try
+    {
+      await InAppPayments.pay(taxCode: widget.person.fiscalCode, choice: _choice.payload);
+    }
+    catch (error)
+    {
+      if (mounted)
+      {
+        CustomSnackBar.show(context: context, message: readableApiError(error), isError: true);
+      }
+    }
+    finally
+    {
+      if (mounted)
+      {
+        setState(() => _paying = false);
+      }
+    }
   }
 
   void _readAhead()
@@ -138,7 +193,7 @@ class _FamilyPayDialogState extends State<_FamilyPayDialog>
     final Set<int> chosen = _choice.chosen(index);
     final int free = [for (var i = 0; i < item.count; i++) if (!_choice.covered(index, i)) i].length;
     final bool whole = _choice.wholeCovered(index);
-    final int cents = chosen.isEmpty ? item.cents : _choice.cents(index);
+    final int cents = _choice.shownCents(index);
     final String? period = item.period;
 
     return Column(
@@ -226,7 +281,7 @@ class _FamilyPayDialogState extends State<_FamilyPayDialog>
             SizedBox(
               width: 96,
               child: Text(
-                formatAmount(day.cents),
+                formatAmount(_choice.dayCents(index, i)),
                 textAlign: TextAlign.right,
                 style: _text(14.5, FontWeight.w600, ticked ? AppTheme.trialOceanText : AppTheme.trialMutedText),
               ),
@@ -250,6 +305,7 @@ class _FamilyPayDialogState extends State<_FamilyPayDialog>
   {
     final bool ticked = _choice.renewalTicked;
     final String? note = renewal.note;
+    final String? when = renewal.when;
     final String? cover = renewal.coverNote;
 
     return _tickRow(
@@ -267,11 +323,12 @@ class _FamilyPayDialogState extends State<_FamilyPayDialog>
                 children: [
                   Text(renewal.title, style: _text(15.5, FontWeight.w700, AppTheme.trialOceanText)),
                   _under(renewal.detail),
-                  _under(
-                    note == null ? renewal.when : '${renewal.when} (${note[0].toLowerCase()}${note.substring(1)})',
-                    color: renewal.later ? AppTheme.laterBlueText : AppTheme.trialTealDeepText,
-                  ),
-                  if (ticked && cover != null) _under(cover),
+                  if (when != null)
+                    _under(
+                      note == null ? when : '$when (${note[0].toLowerCase()}${note.substring(1)})',
+                      color: renewal.later ? AppTheme.laterBlueText : AppTheme.trialTealDeepText,
+                    ),
+                  if (ticked && cover != null) PaymentCoverNote(cover, margin: const EdgeInsets.only(top: 8)),
                 ],
               ),
             ),
@@ -329,13 +386,13 @@ class _FamilyPayDialogState extends State<_FamilyPayDialog>
                         style: _text(15.5, FontWeight.w700, AppTheme.trialOceanText),
                       ),
                       _under(cost),
-                      if (note != null) _under(note),
+                      if (note != null) PaymentCoverNote(note, margin: const EdgeInsets.only(top: 8)),
                     ],
                   ),
                 ),
                 const SizedBox(width: 12),
                 Text(
-                  formatAmount(weekend ? _choice.weekendAheadCents : _choice.aheadCents),
+                  amountOrDash(weekend ? _choice.weekendAheadCents : _choice.aheadCents),
                   style: _text(15.5, FontWeight.w800, ticked ? AppTheme.modifiedAccent : AppTheme.trialMutedText),
                 ),
               ],
@@ -402,17 +459,17 @@ class _FamilyPayDialogState extends State<_FamilyPayDialog>
       eyebrow: kPaymentEyebrow,
       title: '${widget.person.firstName} ${widget.person.lastName}',
       maxWidth: _width,
-      // Stripe is not linked yet.
       footer: AppDialogFooter.single(
         DesktopTourTarget(
           id: kTourPayButton,
           child: AppGradientButton(
             label: kProceedToPayment,
-            icon: Icons.lock_rounded,
+            icon: Icons.credit_card_rounded,
             height: 52,
             fontSize: 14,
-            disabledReason: kComingSoon,
-            onPressed: () {},
+            busy: _paying,
+            disabledReason: widget.payments.paysInApp ? null : kComingSoon,
+            onPressed: _proceed,
           ),
         ),
         maxWidth: _footerWidth,

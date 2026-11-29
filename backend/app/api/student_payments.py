@@ -14,13 +14,15 @@ from app.core.booking_window import now_in_rome
 from app.core.i18n import tr
 from app.models.member import Member
 from app.models.membership_fee import MembershipFee, MembershipFeeKindEnum
-from app.models.person import GenderEnum
+from app.models.person import GenderEnum, Person
 from app.models.student import Student
 from app.models.student_payment import StudentPayment
 from app.repositories.person_repository import PersonRepository
 from app.schemas.student_payments import (
     AheadData,
     AheadStatusResponse,
+    CheckoutData,
+    CheckoutResponse,
     HistoryLessonResponse,
     HistoryRowResponse,
     HoursLineResponse,
@@ -35,11 +37,13 @@ from app.schemas.student_payments import (
     StudentTariffResponse,
     TariffChangeData,
 )
+from app.services import online_payments
 from app.services import student_payments as payments_service
 from app.services.accounting_lock import lock_account
 from app.services.membership_fees import (
     cancel_fee_payment,
     member_fees,
+    refuse_revoking_this_year,
     settle_fee,
 )
 from app.services.opening_state import refuse_pending_pupil
@@ -153,6 +157,7 @@ def _fee_row(fee: MembershipFee) -> HistoryRowResponse:
         year=fee.year,
         fee_id=fee.id,
         recorded_on=fee.created_at.astimezone(_ROME).date(),
+        in_app_refund=fee.paid_on is not None and fee.online_payment_id is not None,
     )
 
 
@@ -227,11 +232,13 @@ def _history_row(row: HistoryRow) -> HistoryRowResponse:
             for lesson in row.lessons
         ],
         payment_id=payment.id if payment is not None else None,
+        in_app_refund=payment is not None and payment.online_payment_id is not None,
     )
 
 
 async def _response(db: AsyncSession, member: Member) -> StudentPaymentsResponse:
     student = await db.get(Student, member.tax_code) is not None
+    paying = await online_payments.paying(db, member.tax_code, now_in_rome())
     fees = await member_fees(db, member.tax_code)
     owed = sum(fee.amount_cents for fee in fees if fee.paid_on is None)
     found = (
@@ -280,6 +287,7 @@ async def _response(db: AsyncSession, member: Member) -> StudentPaymentsResponse
     if payment is None:
         return StudentPaymentsResponse(
             student=student,
+            paying_in_app=paying,
             opening=opening,
             opening_day=opening_day,
             read_only=read_only,
@@ -303,6 +311,7 @@ async def _response(db: AsyncSession, member: Member) -> StudentPaymentsResponse
 
     return StudentPaymentsResponse(
         student=student,
+        paying_in_app=paying,
         opening=opening,
         opening_day=opening_day,
         read_only=read_only,
@@ -476,7 +485,63 @@ async def student_payments(
     if view == "FEES":
         return await _fees_response(db, member)
 
-    return await _response(db, member)
+    response = await _response(db, member)
+    family = _family(identity, code) and not identity.reads_everything
+
+    return response.model_copy(
+        update={"pays_in_app": family and online_payments.available()},
+    )
+
+
+# A family's choice, priced here and paid on Stripe's page.
+@router.post(
+    "/{tax_code}/payments/checkout",
+    response_model=CheckoutResponse,
+)
+async def checkout(
+    tax_code: str,
+    payload: CheckoutData,
+    db: DbSession,
+    identity: Reader,
+) -> CheckoutResponse:
+    code = tax_code.upper()
+
+    if not _family(identity, code):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=tr(*_FORBIDDEN_ERROR),
+        )
+
+    await lock_account(db, code)
+    buys = bool(
+        payload.renewal or payload.ahead_minutes or payload.weekend_ahead_minutes
+    )
+    member = await _member_or_404(db, code, student=bool(payload.hours) or buys)
+
+    # As an administrator's: nothing new for whoever is not enrolled, and only
+    # fees while the set-up waits.
+    if buys:
+        await _writable(db, member)
+
+    if payload.hours or buys:
+        await refuse_pending_pupil(db, code)
+
+    payer = await db.get(Person, identity.tax_code)
+    pupil = await db.get(Person, code)
+    parent = "PARENT" in identity.roles and code in identity.child_tax_codes
+    row, url = await online_payments.start_checkout(
+        db,
+        tax_code=code,
+        payer_tax_code=identity.tax_code,
+        payer_email=payer.email if payer is not None else None,
+        pupil_name=f"{pupil.first_name} {pupil.last_name}" if pupil else "",
+        home="/parent" if parent else "/student",
+        choice=payload,
+        now=now_in_rome(),
+    )
+    await db.commit()
+
+    return CheckoutResponse(id=row.id, url=url)
 
 
 # Renewing is paying: the package or month bought starts when the running one ends.
@@ -492,6 +557,7 @@ async def renew(
 ) -> StudentPaymentsResponse:
     await lock_account(db, tax_code.upper())
     member = await _member_or_404(db, tax_code.upper(), student=True)
+    await online_payments.close_open(db, member.tax_code, now_in_rome())
     await _writable(db, member)
     await refuse_pending_pupil(db, member.tax_code)
     await payments_service.renew(db, member.tax_code, payload, now_in_rome())
@@ -512,6 +578,7 @@ async def change_tariff(
 ) -> StudentPaymentsResponse:
     await lock_account(db, tax_code.upper())
     member = await _member_or_404(db, tax_code.upper(), student=True)
+    await online_payments.close_open(db, member.tax_code, now_in_rome())
     await _writable(db, member)
     await refuse_pending_pupil(db, member.tax_code)
     await payments_service.change_tariff(db, member.tax_code, payload, now_in_rome())
@@ -534,6 +601,7 @@ async def pay_ahead(
 ) -> StudentPaymentsResponse:
     await lock_account(db, tax_code.upper())
     member = await _member_or_404(db, tax_code.upper(), student=True)
+    await online_payments.close_open(db, member.tax_code, now_in_rome())
     await _writable(db, member)
     await refuse_pending_pupil(db, member.tax_code)
     await payments_service.pay_ahead(db, member.tax_code, payload, now_in_rome())
@@ -554,6 +622,7 @@ async def settle(
 ) -> StudentPaymentsResponse:
     await lock_account(db, tax_code.upper())
     member = await _member_or_404(db, tax_code.upper(), student=True)
+    await online_payments.close_open(db, member.tax_code, now_in_rome())
     await refuse_pending_pupil(db, member.tax_code)
     await payments_service.settle(db, member.tax_code, payload, now_in_rome())
     await db.commit()
@@ -575,6 +644,7 @@ async def settle_items(
     await lock_account(db, tax_code.upper())
     member = await _member_or_404(db, tax_code.upper(), student=bool(payload.hours))
     now = now_in_rome()
+    await online_payments.close_open(db, member.tax_code, now)
 
     # Fees are paid whatever the initial set-up; hours wait for it.
     if payload.hours:
@@ -610,10 +680,24 @@ async def settle_membership_fee(
 ) -> StudentPaymentsResponse:
     await lock_account(db, tax_code.upper())
     member = await _member_or_404(db, tax_code.upper())
+    await online_payments.close_open(db, member.tax_code, now_in_rome())
     await settle_fee(db, member.tax_code, fee_id, payload, now_in_rome().date())
     await db.commit()
 
     return await _response(db, member)
+
+
+# Revoking what was paid in the app gives it back on Stripe first: refused, nothing
+# is revoked. Only a paid item of the member's is linked, so revoking it passes.
+async def _refund(
+    db: AsyncSession,
+    paid_in_app: tuple[int | None, int],
+    item: str,
+) -> None:
+    link, cents = paid_in_app
+
+    if link is not None:
+        await online_payments.refund_part(db, link, cents, f"revoke-{link}-{item}")
 
 
 # A payment taken back: the hours it covered or settled are to settle again.
@@ -630,13 +714,20 @@ async def cancel_payment(
     await lock_account(db, tax_code.upper())
     member = await _member_or_404(db, tax_code.upper(), student=True)
     await refuse_pending_pupil(db, member.tax_code)
+    payment = await db.get(StudentPayment, payment_id)
+    paid_in_app = (
+        (payment.online_payment_id, payment.amount_cents)
+        if payment is not None and payment.student_tax_code == member.tax_code
+        else (None, 0)
+    )
+    await _refund(db, paid_in_app, f"payment-{payment_id}")
     await payments_service.cancel_payment(db, member.tax_code, payment_id)
     await db.commit()
 
     return await _response(db, member)
 
 
-# An annual fee paid by mistake: owed again.
+# An annual fee of a past year paid by mistake: owed again.
 @router.delete(
     "/{tax_code}/payments/fees/{fee_id}/settlement",
     response_model=StudentPaymentsResponse,
@@ -649,7 +740,17 @@ async def cancel_membership_fee_payment(
 ) -> StudentPaymentsResponse:
     await lock_account(db, tax_code.upper())
     member = await _member_or_404(db, tax_code.upper())
-    await cancel_fee_payment(db, member.tax_code, fee_id)
+    today = now_in_rome().date()
+    fee = await db.get(MembershipFee, fee_id)
+    paid_in_app: tuple[int | None, int] = (None, 0)
+
+    # Refused before anything goes back on Stripe.
+    if fee is not None and fee.member_tax_code == member.tax_code:
+        refuse_revoking_this_year(fee, today)
+        paid_in_app = (fee.online_payment_id, fee.amount_cents)
+
+    await _refund(db, paid_in_app, f"fee-{fee_id}")
+    await cancel_fee_payment(db, member.tax_code, fee_id, today)
     await db.commit()
 
     return await _response(db, member)

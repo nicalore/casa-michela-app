@@ -328,7 +328,7 @@ class PersonEditForm
       tariffKindValue != null &&
       tariffKindValue != kHourlyTariff;
 
-  // A new member enrolled this year owes the year's membership and insurance fees.
+  // Enrolling this year means paying its membership and insurance fees there and then.
   bool get asksFees =>
       (isCreation || reEnrolling) && asksPaymentStep && isEnrolledByRows && standardTariffs != null;
 
@@ -364,8 +364,8 @@ class PersonEditForm
     }
 
     return {
-      'membership': {'amount_cents': membership, 'paid': membershipFeePaid},
-      'insurance': {'amount_cents': insurance, 'paid': insuranceFeePaid},
+      'membership': {'amount_cents': membership},
+      'insurance': {'amount_cents': insurance},
     };
   }
 
@@ -628,8 +628,6 @@ class PersonEditForm
   // The first package or month, paid with the enrolment.
   bool firstPaymentPaid = true;
 
-  bool membershipFeePaid = true;
-  bool insuranceFeePaid = true;
   final TextEditingController membershipFeeCtrl = TextEditingController();
   final TextEditingController insuranceFeeCtrl = TextEditingController();
   bool _feeDefaultsSet = false;

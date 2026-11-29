@@ -1,5 +1,7 @@
 // A member's «Pagamenti» tab as GET /people/{tax_code}/payments sends it: a pupil's tariff, everyone's fees.
 
+import '../../../core/utils/rome_clock.dart';
+
 class StudentTariffItem
 {
   // HOURLY, PACKAGE or MONTHLY.
@@ -282,6 +284,9 @@ class PaymentHistoryRow
   // A payment made, which can be cancelled.
   final int? paymentId;
 
+  // Paid in the app: revoking it refunds it on Stripe.
+  final bool refundsInApp;
+
   const PaymentHistoryRow({
     required this.kind,
     this.paidOn,
@@ -299,10 +304,12 @@ class PaymentHistoryRow
     this.recordedOn,
     this.interleaved = false,
     this.paymentId,
+    this.refundsInApp = false,
   });
 
   bool get isPaid => paidOn != null;
-  bool get canCancel => isPaid && (isFee ? feeId != null : paymentId != null);
+  // The year's fees are part of the enrolment: never revoked.
+  bool get canCancel => isPaid && (isFee ? feeId != null && year != romeNow().year : paymentId != null);
   bool get isFee => kind == 'MEMBERSHIP_FEE' || kind == 'INSURANCE_FEE';
   bool get isPackage => kind == 'PACKAGE';
   bool get isMonth => kind == 'MONTH';
@@ -355,6 +362,7 @@ class PaymentHistoryRow
       recordedOn: json['recorded_on'] == null ? null : DateTime.parse(json['recorded_on'] as String),
       interleaved: json['interleaved'] as bool? ?? false,
       paymentId: json['payment_id'] as int?,
+      refundsInApp: json['in_app_refund'] as bool? ?? false,
     );
   }
 }
@@ -417,6 +425,12 @@ class StudentPaymentsItem
   // The day the set-up describes, while listed.
   final DateTime? openingDay;
 
+  // The reader is a family that can pay in the app, on Stripe.
+  final bool paysInApp;
+
+  // A family is on Stripe's page: a payment recorded now closes it.
+  final bool payingInApp;
+
   const StudentPaymentsItem({
     this.student = true,
     this.readOnly = false,
@@ -438,6 +452,8 @@ class StudentPaymentsItem
     this.history = const [],
     this.opening,
     this.openingDay,
+    this.paysInApp = false,
+    this.payingInApp = false,
   });
 
   // Until the set-up says how the pupil stood, nothing but the fees is paid here.
@@ -529,6 +545,8 @@ class StudentPaymentsItem
           .toList(),
       opening: json['opening'] as String?,
       openingDay: json['opening_day'] == null ? null : DateTime.parse(json['opening_day'] as String),
+      paysInApp: json['pays_in_app'] as bool? ?? false,
+      payingInApp: json['paying_in_app'] as bool? ?? false,
     );
   }
 }

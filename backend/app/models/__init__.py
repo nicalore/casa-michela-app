@@ -42,6 +42,7 @@ from app.models.ministry_subject import MinistrySubject
 from app.models.muted_notification_kind import MutedNotificationKind
 from app.models.notice import Notice, NoticeExclusion, NoticeFile, NoticePin
 from app.models.notification import Notification
+from app.models.online_payment import OnlinePayment
 from app.models.opening_day import OpeningDay
 from app.models.parent import Parent
 from app.models.parental_responsibility import ParentalResponsibility
@@ -134,6 +135,7 @@ __all__ = [
     "NoticeFile",
     "NoticePin",
     "Notification",
+    "OnlinePayment",
     "OpeningDay",
     "Parent",
     "ParentalResponsibility",

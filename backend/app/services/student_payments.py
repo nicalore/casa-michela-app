@@ -1732,6 +1732,14 @@ async def _running(db: AsyncSession, tax_code: str, now: datetime) -> StudentPay
     return payments
 
 
+# The tariff's state for a purchase; refused without a tariff.
+async def running(db: AsyncSession, tax_code: str, now: datetime) -> PaymentStatus:
+    current = (await _running(db, tax_code, now)).status
+    assert current is not None
+
+    return current
+
+
 def _refuse_queued(current: PaymentStatus) -> None:
     if current.queued == "CHANGE":
         raise _conflict(_ALREADY_CHANGED_ERROR.for_request())
@@ -1946,8 +1954,13 @@ async def settle(
     current = payments.status
     assert current is not None
     line = current.line(data.hours_kind)
+    owed = line.minutes if line is not None else 0
 
-    if line is None or line.minutes == 0:
+    # Paid meanwhile elsewhere: the window still shows them.
+    if data.expected_minutes and owed == 0:
+        raise _conflict(_LINE_CHANGED_ERROR.for_request())
+
+    if line is None or owed == 0:
         raise _bad_request(_NOTHING_TO_SETTLE_ERROR.for_request())
 
     if data.expected_minutes is not None and data.expected_minutes != line.minutes:

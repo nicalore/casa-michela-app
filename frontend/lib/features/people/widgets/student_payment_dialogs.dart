@@ -88,11 +88,28 @@ class _WhenBox extends StatelessWidget
   final String title;
   final String? note;
   final bool later;
+  // Hours it takes over at once, on gold under the box.
+  final String? cover;
 
-  const _WhenBox({required this.title, this.note, required this.later});
+  const _WhenBox({required this.title, this.note, required this.later, this.cover});
 
   @override
   Widget build(BuildContext context)
+  {
+    final String? cover = this.cover;
+
+    if (cover == null)
+    {
+      return _box();
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [_box(), PaymentCoverNote(cover, margin: const EdgeInsets.only(top: 10))],
+    );
+  }
+
+  Widget _box()
   {
     final Color accent = later ? AppTheme.laterBlueText : AppTheme.trialTealDeepText;
     final String? note = this.note;
@@ -166,6 +183,44 @@ Future<StudentPaymentsItem?> _send(BuildContext context, Future<StudentPaymentsI
 
     return null;
   }
+}
+
+// ---------------------------------------------------------------- in-app payment under way
+
+// Read afresh before an administrator's payment: a family on Stripe's page is told about, and the window opens
+// only if the administrator goes on, which closes that page. Null: not going on.
+Future<StudentPaymentsItem?> confirmOverInAppPayment({
+  required BuildContext context,
+  required PersonItem person,
+  required StudentPaymentsItem payments,
+}) async
+{
+  StudentPaymentsItem fresh = payments;
+
+  try
+  {
+    fresh = await ApiService().getStudentPayments(person.fiscalCode);
+  }
+  catch (_)
+  {
+    // What was read stays: the server closes Stripe's page whatever happens.
+  }
+
+  if (!fresh.payingInApp || !context.mounted)
+  {
+    return context.mounted ? fresh : null;
+  }
+
+  final bool confirmed = await askPersonConfirmation(
+    context,
+    eyebrow: kPaymentEyebrow,
+    message: [TextSpan(text: inAppUnderWay(person.firstName))],
+    confirmLabel: kContinueLabel,
+    confirmIcon: Icons.arrow_forward_rounded,
+    danger: false,
+  );
+
+  return confirmed && context.mounted ? fresh : null;
 }
 
 // ---------------------------------------------------------------- cancel
@@ -289,8 +344,10 @@ class _RenewDialogState extends State<_RenewDialog>
 
       return _WhenBox(
         title: startsFromDay(over.isEmpty ? _today0 : over.first.day),
-        note: over.isEmpty ? null : kUnsettledTakenNow,
         later: false,
+        cover: over.isEmpty
+            ? null
+            : overPackageTakenNow(over.fold(0, (sum, part) => sum + part.minutes), over.first.day),
       );
     }
 
@@ -306,8 +363,8 @@ class _RenewDialogState extends State<_RenewDialog>
 
     return _WhenBox(
       title: startsFromMonth(_month),
-      note: covered > 0 ? coveredByFee(covered) : null,
       later: false,
+      cover: covered > 0 ? coveredByFee(covered) : null,
     );
   }
 
@@ -503,8 +560,8 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
     return widget.payments.line(kind)?.minutesWhere(test) ?? 0;
   }
 
-  // What happens to the hours not settled yet, as the choice now stands.
-  String? _note()
+  // What happens to the hours not settled yet, as the choice now stands; [takes] when the new tariff pays them.
+  ({String text, bool takes})? _note()
   {
     final String? kind = _kind;
     final DateTime month = _monthOf(_today0);
@@ -519,7 +576,7 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
       final DateTime? day = _pickedDay;
       final int before = day == null ? 0 : _minutes('HOURLY', (part) => part.day.isBefore(day));
 
-      return before > 0 ? doneBeforeToSettle(before) : null;
+      return before > 0 ? (text: doneBeforeToSettle(before), takes: false) : null;
     }
 
     if (_tariff.isMonthly)
@@ -536,7 +593,7 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
         return null;
       }
 
-      return kind == 'PACKAGE' ? kDoneTakenByPackage : kDoneStillToSettle;
+      return kind == 'PACKAGE' ? (text: kDoneTakenByPackage, takes: true) : (text: kDoneStillToSettle, takes: false);
     }
 
     // From hours or from a package that ended: those hours stay apart.
@@ -551,14 +608,14 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
     {
       final int over = _minutes(line, (_) => true);
 
-      return over > 0 ? doneBeforeToSettle(over) : null;
+      return over > 0 ? (text: doneBeforeToSettle(over), takes: false) : null;
     }
 
     if (_thisMonth)
     {
       final int covered = _minutes(line, (part) => _sameMonth(part.day, month));
 
-      return covered > 0 ? coveredByFee(covered) : null;
+      return covered > 0 ? (text: coveredByFee(covered), takes: true) : null;
     }
 
     final int left = _minutes(line, (_) => true);
@@ -569,7 +626,7 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
       return null;
     }
 
-    return allThisMonth ? doneInMonthToSettle(left, month) : doneBeforeToSettle(left);
+    return (text: allThisMonth ? doneInMonthToSettle(left, month) : doneBeforeToSettle(left), takes: false);
   }
 
   Widget? _start()
@@ -732,7 +789,7 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
   {
     final String? kind = _kind;
     final Widget? start = _start();
-    final String? note = _note();
+    final ({String text, bool takes})? note = _note();
     final String? paymentTitle = _paymentTitle;
 
     return AppDialogStack(
@@ -761,7 +818,7 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
                 _ConditionFields(conditions: _conditions, kind: kind, onChanged: () => setState(() {})),
               ],
               ?start,
-              if (note != null) _Note(note),
+              if (note != null) note.takes ? PaymentCoverNote(note.text) : _Note(note.text),
               if (paymentTitle != null)
                 _PaymentFields(input: _payment, title: paymentTitle, onChanged: () => setState(() {})),
             ],
@@ -1722,7 +1779,7 @@ class _PayAheadDialogState extends State<_PayAheadDialog>
                   ),
                 ],
               ),
-              if (unsettled > 0) _Note(kUnsettledTakenNow),
+              if (unsettled > 0) PaymentCoverNote(doneTakenByAhead(unsettled)),
               _PaymentFields(input: _payment, title: kPaymentBlock, onChanged: () => setState(() {})),
             ],
           ),

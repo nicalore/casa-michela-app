@@ -1,3 +1,4 @@
+import '../../../core/utils/json_parsing.dart' show formatDateOnly;
 import '../models/student_payments_item.dart';
 import '../utils/payments_strings.dart';
 import 'payment_dialog_parts.dart' show paymentToday;
@@ -8,7 +9,8 @@ class FamilyRenewal
 {
   final String title;
   final String detail;
-  final String when;
+  // When a package starts; a month's fee says its month in the detail already.
+  final String? when;
   final String? note;
   // Starting when the running package or the paid month ends.
   final bool later;
@@ -22,7 +24,7 @@ class FamilyRenewal
   const FamilyRenewal({
     required this.title,
     required this.detail,
-    required this.when,
+    this.when,
     this.note,
     required this.later,
     required this.cents,
@@ -95,7 +97,6 @@ FamilyRenewal? familyRenewalOf(StudentPaymentsItem payments)
   return FamilyRenewal(
     title: kRenewMonthTitle,
     detail: feeTitle(bought),
-    when: startsFromMonth(bought),
     later: paid,
     cents: tariff.amountCents,
     covers: over.isEmpty ? null : 'OVER_FEE',
@@ -152,17 +153,28 @@ class FamilyPayChoice
   bool weekendAheadTicked = false;
   int weekendAheadMinutes = 0;
 
-  // Hours ahead take the unsettled hourly lessons at once.
-  late final Set<DateTime> _aheadCovers = {
-    for (final LessonPartItem part in payments.line('HOURLY')?.parts ?? const <LessonPartItem>[])
-      if (part.current) _dayOf(part.day),
-  };
+  // The oldest owed days the minutes bought pay for whole: the server takes them in order.
+  Set<DateTime> _paidAhead(String kind, int minutes)
+  {
+    final List<SettleDay> days = items.where((item) => item.line?.kind == kind).firstOrNull?.days ?? const [];
+    final Set<DateTime> paid = {};
+    var left = minutes;
 
-  // Online at the weekend, under no tariff: every unsettled one.
-  late final Set<DateTime> _weekendCovers = {
-    for (final LessonPartItem part in payments.line('WEEKEND_ONLINE')?.parts ?? const <LessonPartItem>[])
-      _dayOf(part.day),
-  };
+    for (final SettleDay day in days)
+    {
+      if (day.minutes > left)
+      {
+        break;
+      }
+
+      left -= day.minutes;
+      paid.add(day.day);
+    }
+
+    return paid;
+  }
+
+  bool _owes(String kind) => items.any((item) => item.line?.kind == kind);
 
   // What is owed starts ticked; the renewal too when it is due.
   FamilyPayChoice(this.payments)
@@ -196,12 +208,12 @@ class FamilyPayChoice
       return true;
     }
 
-    if (weekendAheadTicked && line.kind == 'WEEKEND_ONLINE' && _weekendCovers.contains(date))
+    if (weekendAheadTicked && line.kind == 'WEEKEND_ONLINE' && _paidAhead(line.kind, weekendAheadMinutes).contains(date))
     {
       return true;
     }
 
-    return aheadTicked && line.kind == 'HOURLY' && _aheadCovers.contains(date) && settle.days[day].current;
+    return aheadTicked && line.kind == 'HOURLY' && _paidAhead(line.kind, aheadMinutes).contains(date);
   }
 
   // Why the covered days of an item are not to tick.
@@ -235,6 +247,27 @@ class FamilyPayChoice
     return [for (final i in days) settle.days[i].cents].fold(0, (a, b) => a + b);
   }
 
+  // A covered day costs nothing here.
+  int dayCents(int item, int day) => covered(item, day) ? 0 : items[item].days[day].cents;
+
+  // The ticked days, or with none ticked what is left to tick.
+  int shownCents(int item)
+  {
+    final SettleItem settle = items[item];
+
+    if (chosen(item).isNotEmpty)
+    {
+      return cents(item);
+    }
+
+    if (settle.line == null || ![for (var i = 0; i < settle.count; i++) covered(item, i)].contains(true))
+    {
+      return settle.cents;
+    }
+
+    return [for (var i = 0; i < settle.count; i++) dayCents(item, i)].fold(0, (a, b) => a + b);
+  }
+
   int get aheadCents =>
       aheadTicked && aheadMinutes > 0 ? settleHourCents(aheadMinutes, payments.tariff!.amountCents) : 0;
 
@@ -248,9 +281,57 @@ class FamilyPayChoice
       aheadCents +
       weekendAheadCents;
 
-  String? get aheadNote => aheadTicked && _aheadCovers.isNotEmpty ? kUnsettledTakenNow : null;
+  String? get aheadNote => aheadTicked && _owes('HOURLY') ? kUnsettledTakenNow : null;
 
-  String? get weekendAheadNote => weekendAheadTicked && _weekendCovers.isNotEmpty ? kUnsettledTakenNow : null;
+  String? get weekendAheadNote => weekendAheadTicked && _owes('WEEKEND_ONLINE') ? kUnsettledTakenNow : null;
+
+  // Something with a price: the server refuses an empty choice too.
+  bool get chosenAnything => total > 0;
+
+  // Hours ahead ticked with none written.
+  bool get aheadWithoutHours => (aheadTicked && aheadMinutes == 0) || (weekendAheadTicked && weekendAheadMinutes == 0);
+
+  // What the server prices and Stripe takes. [app]: back to the phone app's page, not the web app.
+  Map<String, dynamic> payload({required bool app})
+  {
+    final List<Map<String, dynamic>> hours = [];
+    final List<int> fees = [];
+
+    for (var i = 0; i < items.length; i++)
+    {
+      final SettleItem item = items[i];
+      final List<int> days = chosen(i).toList()..sort();
+      final HoursLineItem? line = item.line;
+      final int? feeId = item.fee?.feeId;
+
+      if (days.isEmpty)
+      {
+        continue;
+      }
+
+      if (line != null)
+      {
+        hours.add({
+          'hours_kind': line.kind,
+          'days': [for (final int day in days) formatDateOnly(item.days[day].day)],
+          'expected_minutes': line.minutes,
+        });
+      }
+      else if (feeId != null)
+      {
+        fees.add(feeId);
+      }
+    }
+
+    return {
+      'hours': hours,
+      'fee_ids': fees,
+      'renewal': renewalTicked && renewal != null,
+      'ahead_minutes': aheadCents > 0 ? aheadMinutes : null,
+      'weekend_ahead_minutes': weekendAheadCents > 0 ? weekendAheadMinutes : null,
+      'return_to': app ? 'APP' : 'WEB',
+    };
+  }
 
   void toggleItem(int item)
   {

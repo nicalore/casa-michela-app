@@ -313,6 +313,16 @@ AUDIT_RULES: Final[dict[RouteKey, AuditRule]] = {
         path_params=("tax_code", "fee_id"),
         body_fields=("paid_on", "payment_method"),
     ),
+    ("POST", "/people/{tax_code}/payments/checkout"): AuditRule(
+        "Online payment started",
+        path_params=("tax_code",),
+        response_field="id",
+    ),
+    ("POST", "/online-payments/{payment_id}/close"): AuditRule(
+        "Online payment closed",
+        path_params=("payment_id",),
+        response_field="state",
+    ),
     ("DELETE", "/people/{tax_code}/payments/{payment_id}"): AuditRule(
         "Student payment cancellation",
         path_params=("tax_code", "payment_id"),
@@ -592,6 +602,8 @@ IGNORED_ROUTES: Final[frozenset[RouteKey]] = frozenset(
         ("PUT", "/notifications/compensation/seen"),
         ("PUT", "/push/devices"),
         ("DELETE", "/push/devices"),
+        # Stripe's, with nobody signed in: the online payment's row records it.
+        ("POST", "/online-payments/stripe-webhook"),
     }
 )
 

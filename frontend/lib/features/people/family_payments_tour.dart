@@ -54,6 +54,7 @@ const (String, int) _daysSeen = ('payments.mark.paying.days', 1);
 // 2: online hours at the weekend paid ahead.
 const (String, int) _othersSeen = ('payments.mark.paying.others', 2);
 const (String, int) _proceedSeen = ('payments.mark.paying.proceed', 1);
+const (String, int) _methodsSeen = ('payments.mark.paying.methods', 1);
 
 const List<DesktopTourSide> _below = [DesktopTourSide.below, DesktopTourSide.above, DesktopTourSide.right];
 const List<DesktopTourSide> _over = [DesktopTourSide.above, DesktopTourSide.below];
@@ -417,6 +418,15 @@ Future<DesktopTour?> familyPayWindowTour(StudentTariffItem? tariff, {bool weeken
         radius: 12,
         present: () => _shown(kTourPayButton),
         seen: _proceedSeen,
+      ),
+      DesktopTourStep(
+        targets: const [kTourPayButton],
+        text: kPayTourMethods,
+        sides: _leftFirst,
+        pad: 6,
+        radius: 17,
+        present: () => _shown(kTourPayButton),
+        seen: _methodsSeen,
       ),
     ],
   );

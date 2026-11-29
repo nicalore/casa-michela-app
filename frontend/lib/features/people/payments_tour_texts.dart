@@ -237,3 +237,12 @@ String get kPayTourProceed => tr(
   'Con «PROCEDI AL PAGAMENTO» passerai a Stripe, dove potrai pagare in modo sicuro.',
   'With “PROCEED TO PAYMENT” you will go to Stripe, where you can pay securely.',
 );
+
+String get kPayTourMethods => tr(
+  'Su Stripe puoi pagare con carta, PayPal, Google Pay, Apple Pay, Amazon Pay, Satispay, Revolut Pay, Klarna e '
+      "Scalapay, a seconda del dispositivo e dell'importo. Con Klarna e Scalapay puoi anche dividere il pagamento in "
+      'rate. Se preferisci altri metodi, puoi pagare tramite bonifico o recarti di persona in Associazione.',
+  'On Stripe you can pay by card, PayPal, Google Pay, Apple Pay, Amazon Pay, Satispay, Revolut Pay, Klarna and '
+      'Scalapay, depending on the device and the amount. With Klarna and Scalapay you can also split the payment '
+      'into instalments. If you prefer other methods, you can pay by bank transfer or go to the Association in person.',
+);

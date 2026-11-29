@@ -76,6 +76,11 @@ class Settings(BaseSettings):
     # The iOS app's bundle id, which every push to it is addressed to.
     apns_topic: str = "it.casamichela.app"
 
+    # Stripe's secret key and the signing secret of its webhook. Unset, families
+    # cannot pay in the app.
+    stripe_secret_key: str | None = None
+    stripe_webhook_secret: str | None = None
+
     audit_log_path: str = "logs/audit_{date}.log"
 
     # Off while the legal documents are drafts; on, whoever has not accepted is asked.

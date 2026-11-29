@@ -238,22 +238,46 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
     }
   }
 
+  // A window over the payments read afresh, after the administrator heard of a family paying in the app.
+  Future<void> _openFresh(
+    StudentPaymentsItem payments,
+    Future<StudentPaymentsItem?> Function(StudentPaymentsItem fresh) window,
+    String saved,
+  ) async
+  {
+    final StudentPaymentsItem? fresh = await confirmOverInAppPayment(
+      context: context,
+      person: widget.person,
+      payments: payments,
+    );
+
+    if (fresh == null || !mounted)
+    {
+      return;
+    }
+
+    setState(() => _payments = fresh);
+    await _open(window(fresh), saved);
+  }
+
   void _renew(StudentPaymentsItem payments)
   {
-    _open(
-      showRenewDialog(context: context, person: widget.person, payments: payments),
+    _openFresh(
+      payments,
+      (fresh) => showRenewDialog(context: context, person: widget.person, payments: fresh),
       payments.tariff?.isPackage == true ? kPackageRenewed : kFeeRenewed,
     );
   }
 
   void _changeTariff(StudentPaymentsItem payments)
   {
-    _open(
-      showChangeTariffDialog(
+    _openFresh(
+      payments,
+      (fresh) => showChangeTariffDialog(
         context: context,
         person: widget.person,
-        payments: payments,
-        standard: _standard?.of(payments.schoolLevel),
+        payments: fresh,
+        standard: _standard?.of(fresh.schoolLevel),
       ),
       kTariffChanged,
     );
@@ -274,12 +298,20 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
 
   void _changeRate(StudentPaymentsItem payments)
   {
-    _open(showChangeRateDialog(context: context, person: widget.person, payments: payments), kRateChanged);
+    _openFresh(
+      payments,
+      (fresh) => showChangeRateDialog(context: context, person: widget.person, payments: fresh),
+      kRateChanged,
+    );
   }
 
   void _payAhead(StudentPaymentsItem payments)
   {
-    _open(showPayAheadDialog(context: context, person: widget.person, payments: payments), kHoursPaidAhead);
+    _openFresh(
+      payments,
+      (fresh) => showPayAheadDialog(context: context, person: widget.person, payments: fresh),
+      kHoursPaidAhead,
+    );
   }
 
   // Everything owed in one window, all ticked.
@@ -293,7 +325,11 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
       return;
     }
 
-    _open(showSettleDialog(context: context, person: widget.person, payments: payments), kSettled);
+    _openFresh(
+      payments,
+      (fresh) => showSettleDialog(context: context, person: widget.person, payments: fresh),
+      kSettled,
+    );
   }
 
   // Paid rows can be revoked there; those still to pay are only read.

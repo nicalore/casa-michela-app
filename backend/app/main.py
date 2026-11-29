@@ -32,6 +32,7 @@ from app.api import (
     ministry_subjects,
     notices,
     notifications,
+    online_payments,
     opening_days,
     payments_month,
     people,
@@ -164,6 +165,7 @@ app.include_router(to_settle.router)
 app.include_router(accounting_opening.router)
 app.include_router(payments_month.router)
 app.include_router(student_payments.router)
+app.include_router(online_payments.router)
 app.include_router(standard_tariffs.router)
 app.include_router(booking_history.router)
 app.include_router(teacher_hours.router)

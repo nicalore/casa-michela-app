@@ -5,10 +5,13 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_colours.dart';
 import '../../../core/utils/money.dart';
+import '../../../core/utils/error_message.dart';
 import '../../../core/utils/week_range.dart';
+import '../../../features/people/in_app_payments.dart';
 import '../../../features/people/models/student_payments_item.dart';
 import '../../../features/people/utils/payments_strings.dart';
 import '../../../features/people/widgets/family_pay_choice.dart';
+import '../../../features/people/widgets/payment_dialog_parts.dart' show PaymentCoverNote;
 import '../../../features/people/widgets/settle_items.dart';
 import '../../../features/settings/utils/settings_strings.dart' show kComingSoon;
 import '../../../services/api_service.dart';
@@ -32,6 +35,8 @@ const double _coveredOpacity = 0.45;
 // Tour holes: the part's corner plus what they grow by.
 const EdgeInsets _tourGroupInflate = EdgeInsets.all(6);
 const double _tourGroupRadius = _panelRadius + 6;
+const EdgeInsets _tourButtonInflate = EdgeInsets.all(4);
+const double _tourButtonRadius = 18 + 4;
 const EdgeInsets _tourArrowInflate = EdgeInsets.all(6);
 const double _tourArrowRadius = 18;
 
@@ -40,11 +45,15 @@ Color get _panelFill => ThemeColours.fixed(0xB8FFFFFF);
 // A parent or a pupil nobody answers for: what is owed, the renewal, hours ahead; then Stripe.
 Future<void> showMobileFamilyPaySheet({
   required BuildContext context,
+  required String taxCode,
   required StudentPaymentsItem payments,
   required String name,
 })
 {
-  return showMobileSheet<void>(context: context, builder: (context) => _PaySheet(payments: payments, name: name));
+  return showMobileSheet<void>(
+    context: context,
+    builder: (context) => _PaySheet(taxCode: taxCode, payments: payments, name: name),
+  );
 }
 
 class _Head extends StatelessWidget
@@ -97,7 +106,7 @@ class _Panel extends StatelessWidget
 class _DaysLine extends StatelessWidget
 {
   final String title;
-  final String amount;
+  final int cents;
   final int chosen;
   final int total;
   final bool open;
@@ -109,7 +118,7 @@ class _DaysLine extends StatelessWidget
 
   const _DaysLine({
     required this.title,
-    required this.amount,
+    required this.cents,
     required this.chosen,
     required this.total,
     required this.open,
@@ -165,7 +174,7 @@ class _DaysLine extends StatelessWidget
                           color: open ? AppTheme.trialTealDeepText : AppTheme.trialInk,
                         ),
                       ),
-                      Text(amount, style: mobileSelectAmountStyle(AppTheme.modifiedAccent)),
+                      Text(formatAmount(cents), style: mobileSelectAmountStyle(AppTheme.modifiedAccent)),
                     ],
                   ),
                 ),
@@ -187,10 +196,11 @@ class _DaysLine extends StatelessWidget
 
 class _PaySheet extends StatefulWidget
 {
+  final String taxCode;
   final StudentPaymentsItem payments;
   final String name;
 
-  const _PaySheet({required this.payments, required this.name});
+  const _PaySheet({required this.taxCode, required this.payments, required this.name});
 
   @override
   State<_PaySheet> createState() => _PaySheetState();
@@ -210,10 +220,13 @@ class _PaySheetState extends State<_PaySheet>
   late final int _firstDays = _choice.items.indexWhere((item) => item.days.length > 1);
   final ValueNotifier<bool> _daysOpen = ValueNotifier(false);
 
+  bool _paying = false;
+
   @override
   void initState()
   {
     super.initState();
+    InAppPayments.ended.addListener(_onEnded);
     _hours.addListener(() => setState(() => _choice.aheadMinutes = (int.tryParse(_hours.text.trim()) ?? 0) * 60));
     _weekendHours.addListener(
       () => setState(() => _choice.weekendAheadMinutes = (int.tryParse(_weekendHours.text.trim()) ?? 0) * 60),
@@ -223,10 +236,59 @@ class _PaySheetState extends State<_PaySheet>
   @override
   void dispose()
   {
+    InAppPayments.ended.removeListener(_onEnded);
+    InAppPayments.abandon();
     _hours.dispose();
     _weekendHours.dispose();
     _daysOpen.dispose();
     super.dispose();
+  }
+
+  // Paid or closed on Stripe: the page says how it went.
+  void _onEnded()
+  {
+    if (mounted)
+    {
+      Navigator.of(context).pop();
+    }
+  }
+
+  Future<void> _proceed() async
+  {
+    if (_choice.aheadWithoutHours)
+    {
+      MobileNotice.show(context, kAheadHoursMissing, error: true);
+
+      return;
+    }
+
+    if (!_choice.chosenAnything)
+    {
+      MobileNotice.show(context, kNothingChosen, error: true);
+
+      return;
+    }
+
+    setState(() => _paying = true);
+
+    try
+    {
+      await InAppPayments.pay(taxCode: widget.taxCode, choice: _choice.payload);
+    }
+    catch (error)
+    {
+      if (mounted)
+      {
+        MobileNotice.show(context, readableApiError(error), error: true);
+      }
+    }
+    finally
+    {
+      if (mounted)
+      {
+        setState(() => _paying = false);
+      }
+    }
   }
 
   void _unfold(int index, bool open)
@@ -258,8 +320,17 @@ class _PaySheetState extends State<_PaySheet>
     );
   }
 
-  // The subtitle and, while it applies, what the choice takes over.
-  String _subtitle(String text, String? note) => note == null ? text : '$text\n$note';
+  // What a ticked choice takes over, unfolded under it.
+  Widget _coverNote(String text, bool open)
+  {
+    return UnfoldingRows(
+      open: open,
+      animate: !MediaQuery.disableAnimationsOf(context),
+      children: [
+        PaymentCoverNote(text, margin: const EdgeInsets.fromLTRB(_lineInset, 4, _lineInset, 4), fontSize: 12.5),
+      ],
+    );
+  }
 
   Widget _line({
     required String title,
@@ -267,11 +338,19 @@ class _PaySheetState extends State<_PaySheet>
     required String amount,
     required bool selected,
     required VoidCallback onTap,
+    bool tickOnly = false,
   })
   {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: _lineInset, vertical: 2),
-      child: MobileSelectLine(title: title, subtitle: subtitle, amount: amount, selected: selected, onTap: onTap),
+      child: MobileSelectLine(
+        title: title,
+        subtitle: subtitle,
+        amount: amount,
+        selected: selected,
+        onTap: onTap,
+        tickOnly: tickOnly,
+      ),
     );
   }
 
@@ -280,8 +359,9 @@ class _PaySheetState extends State<_PaySheet>
     final bool covered = _choice.covered(index, i);
     final Widget line = MobileSelectLine(
       title: day.opening ? atOpeningDay(day.day) : formatWeekdayColumnLabel(day.day),
-      subtitle: '${hoursText(day.minutes)} – ${formatAmount(day.cents)}',
+      subtitle: '${hoursText(day.minutes)} – ${formatAmount(_choice.dayCents(index, i))}',
       selected: !covered && _choice.chosen(index).contains(i),
+      tickOnly: covered,
       // Paid by the ticked renewal or hours ahead: the reason, nothing taken.
       onTap: covered
           ? () => MobileNotice.show(context, cover ?? kUnsettledTakenNow)
@@ -306,8 +386,9 @@ class _PaySheetState extends State<_PaySheet>
       final Widget line = _line(
         title: item.name,
         subtitle: item.period,
-        amount: formatAmount(item.cents),
+        amount: formatAmount(_choice.shownCents(index)),
         selected: chosen.isNotEmpty,
+        tickOnly: covered,
         onTap: covered
             ? () => MobileNotice.show(context, cover)
             : () => setState(() => _choice.toggleItem(index)),
@@ -321,7 +402,7 @@ class _PaySheetState extends State<_PaySheet>
     final bool whole = _choice.wholeCovered(index);
     final Widget line = _DaysLine(
       title: item.name,
-      amount: formatAmount(chosen.isEmpty ? item.cents : _choice.cents(index)),
+      cents: _choice.shownCents(index),
       chosen: whole ? item.count : chosen.length,
       total: whole ? item.count : free,
       open: _open.contains(index),
@@ -377,11 +458,12 @@ class _PaySheetState extends State<_PaySheet>
           children: [
             _line(
               title: renewal.title,
-              subtitle: _subtitle(renewal.detail, _choice.renewalTicked ? renewal.coverNote : null),
+              subtitle: renewal.detail,
               amount: formatAmount(renewal.cents),
               selected: _choice.renewalTicked,
               onTap: () => setState(() => _choice.renewalTicked = !_choice.renewalTicked),
             ),
+            if (renewal.coverNote != null) _coverNote(renewal.coverNote!, _choice.renewalTicked),
           ],
         ),
       if (_choice.ahead && tariff != null)
@@ -389,11 +471,12 @@ class _PaySheetState extends State<_PaySheet>
           children: [
             _line(
               title: kPayAheadTitle,
-              subtitle: _subtitle(tariffCost(tariff.kind, tariff.amountCents, tariff.packageHours), _choice.aheadNote),
-              amount: formatAmount(_choice.aheadCents),
+              subtitle: tariffCost(tariff.kind, tariff.amountCents, tariff.packageHours),
+              amount: amountOrDash(_choice.aheadCents),
               selected: _choice.aheadTicked,
               onTap: () => setState(() => _choice.aheadTicked = !_choice.aheadTicked),
             ),
+            _coverNote(kUnsettledTakenNow, _choice.aheadNote != null),
             _hoursField(_hours, _choice.aheadTicked),
           ],
         ),
@@ -402,11 +485,12 @@ class _PaySheetState extends State<_PaySheet>
           children: [
             _line(
               title: kPayWeekendAheadTitle,
-              subtitle: _subtitle(weekendCost, _choice.weekendAheadNote),
-              amount: formatAmount(_choice.weekendAheadCents),
+              subtitle: weekendCost,
+              amount: amountOrDash(_choice.weekendAheadCents),
               selected: _choice.weekendAheadTicked,
               onTap: () => setState(() => _choice.weekendAheadTicked = !_choice.weekendAheadTicked),
             ),
+            _coverNote(kUnsettledTakenNow, _choice.weekendAheadNote != null),
             _hoursField(_weekendHours, _choice.weekendAheadTicked),
           ],
         ),
@@ -487,11 +571,16 @@ class _PaySheetState extends State<_PaySheet>
                 ),
               ),
               const SizedBox(height: 18),
-              // Stripe is not linked yet.
-              MobileGoldButton(
-                label: kProceedToPayment,
-                icon: Icons.lock_rounded,
-                onPressed: () => MobileNotice.show(context, kComingSoon),
+              MobileTourTarget(
+                id: kFamilyPayTourButton,
+                inflate: _tourButtonInflate,
+                radius: _tourButtonRadius,
+                child: MobileGoldButton(
+                  label: kProceedToPayment,
+                  icon: Icons.credit_card_rounded,
+                  busy: _paying,
+                  onPressed: () => widget.payments.paysInApp ? _proceed() : MobileNotice.show(context, kComingSoon),
+                ),
               ),
             ],
           ),

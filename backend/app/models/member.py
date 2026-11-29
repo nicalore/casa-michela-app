@@ -35,6 +35,8 @@ class PaymentMethodEnum(StrEnum):
     CASH = "CASH"
     BANK_TRANSFER = "BANK_TRANSFER"
     OTHER = "OTHER"
+    # Paid by the family on Stripe.
+    IN_APP = "IN_APP"
 
 
 class Member(UpdatedAtMixin, Base):

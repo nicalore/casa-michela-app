@@ -125,6 +125,52 @@ class PaymentNote extends StatelessWidget
   }
 }
 
+// Hours the payment takes over at once, on gold so it is read.
+class PaymentCoverNote extends StatelessWidget
+{
+  final String text;
+  final EdgeInsetsGeometry margin;
+  final double fontSize;
+
+  const PaymentCoverNote(
+    this.text, {
+    super.key,
+    this.margin = const EdgeInsets.only(top: 12),
+    this.fontSize = 13.5,
+  });
+
+  @override
+  Widget build(BuildContext context)
+  {
+    return Container(
+      margin: margin,
+      padding: const EdgeInsets.fromLTRB(12, 10, 14, 10),
+      decoration: BoxDecoration(
+        color: AppTheme.trialGoldSurface,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_rounded, size: fontSize + 4.5, color: AppTheme.trialGold),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Text(
+              text,
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: fontSize,
+                fontWeight: FontWeight.w700,
+                height: 1.4,
+                color: AppTheme.modifiedAccent,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class PaymentBlockTitle extends StatelessWidget
 {
   final String text;
