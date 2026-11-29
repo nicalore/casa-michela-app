@@ -19,8 +19,15 @@ from app.schemas.person import SchoolEnrollmentUpdateItem
 from app.schemas.re_enrollment import ReEnrollmentPayload
 from app.schemas.student_payments import PaymentData, RenewalData
 from app.services.bilingual import Bilingual
-from app.services.membership_fees import first_fees
-from app.services.student_payments import first_tariffs, renew, student_payment_status
+from app.services.membership_fees import FEES_NOW_ERROR, enrolled_year, first_fees
+from app.services.payment_balances import pay_enrolment
+from app.services.student_payments import (
+    MONTH_PART_PAID_ERROR,
+    first_tariffs,
+    month_part_paid,
+    renew,
+    student_payment_status,
+)
 
 _NOT_A_MEMBER_ERROR: Final[Bilingual] = Bilingual(
     "L'utente non possiede un profilo da associato.",
@@ -88,8 +95,8 @@ async def _member(db: AsyncSession, tax_code: str) -> Member:
     return member
 
 
-def _check_year(member: Member, start: date, year: int) -> None:
-    latest = max(member.memberships, key=lambda row: row.year, default=None)
+def _check_year(memberships: Sequence[Membership], start: date, year: int) -> None:
+    latest = max(memberships, key=lambda row: row.year, default=None)
 
     if latest is not None and latest.revocation != MembershipRevocationEnum.NO:
         raise _refused(status.HTTP_409_CONFLICT, _REVOKED_ERROR.for_request())
@@ -170,7 +177,8 @@ async def _new_tariff(
     tax_code: str,
     payload: ReEnrollmentPayload,
     now: datetime,
-) -> None:
+) -> StudentPayment | None:
+    """The new row from today; the first package or fee when paid."""
     today = now.date()
 
     if payload.school_enrollments is not None:
@@ -182,7 +190,7 @@ async def _new_tariff(
     # A change already chosen and waiting to start stays the pupil's tariff: one
     # more row would jump over it, and over what was paid for it.
     if before is not None and before.queued == "CHANGE":
-        return
+        return None
 
     tariff = payload.tariff
 
@@ -195,7 +203,7 @@ async def _new_tariff(
     await db.flush()
 
     if not tariff.paid:
-        return
+        return None
 
     paid = PaymentData(
         paid_on=today,
@@ -207,9 +215,15 @@ async def _new_tariff(
     if running is not None and running.tariff.id == row.id:
         # Renewing a month already paid would buy the one after it.
         if tariff.kind == TariffKindEnum.MONTHLY and running.month_paid:
-            raise _refused(status.HTTP_409_CONFLICT, _MONTH_PAID_ERROR.for_request())
+            refusal = (
+                MONTH_PART_PAID_ERROR
+                if await month_part_paid(db, tax_code, today.replace(day=1))
+                else _MONTH_PAID_ERROR
+            )
 
-        await renew(
+            raise _refused(status.HTTP_409_CONFLICT, refusal.for_request())
+
+        return await renew(
             db,
             tax_code,
             RenewalData(
@@ -220,24 +234,23 @@ async def _new_tariff(
             now,
         )
 
-        return
-
     # Bought now, used from the row's first day: a fee then pays its first month.
     package = tariff.kind == TariffKindEnum.PACKAGE
     kind = StudentPaymentKindEnum.PACKAGE if package else StudentPaymentKindEnum.MONTH
-    db.add(
-        StudentPayment(
-            student_tax_code=tax_code,
-            kind=kind,
-            tariff_id=row.id,
-            package_hours=tariff.package_hours if package else None,
-            amount_cents=tariff.amount_cents,
-            paid_on=paid.paid_on,
-            payment_method=paid.payment_method,
-            payment_method_other=paid.payment_method_other,
-        )
+    payment = StudentPayment(
+        student_tax_code=tax_code,
+        kind=kind,
+        tariff_id=row.id,
+        package_hours=tariff.package_hours if package else None,
+        amount_cents=tariff.amount_cents,
+        paid_on=paid.paid_on,
+        payment_method=paid.payment_method,
+        payment_method_other=paid.payment_method_other,
     )
+    db.add(payment)
     await db.flush()
+
+    return payment
 
 
 async def re_enroll(
@@ -246,11 +259,13 @@ async def re_enroll(
     payload: ReEnrollmentPayload,
     now: datetime,
 ) -> None:
+    """The year in course, its fees and, for a pupil, the tariff."""
     member = await _member(db, tax_code)
+    memberships = list(member.memberships)
     today = now.date()
     year = today.year
 
-    _check_year(member, payload.start_date, year)
+    _check_year(memberships, payload.start_date, year)
 
     recorded = await db.scalar(
         select(MembershipFee.id)
@@ -264,6 +279,13 @@ async def re_enroll(
             _FEES_RECORDED_ERROR.for_request().format(year=year),
         )
 
+    # Paid there and then, whole; only January's renewal (the previous year still
+    # in its window, the register's rule) may leave them owed.
+    owed = not (payload.fees.membership.paid and payload.fees.insurance.paid)
+
+    if owed and enrolled_year(memberships, today) != year - 1:
+        raise _refused(status.HTTP_409_CONFLICT, FEES_NOW_ERROR.for_request())
+
     db.add(
         Membership(
             member_tax_code=tax_code,
@@ -276,18 +298,21 @@ async def re_enroll(
     member.payment_method = payload.payment_method
     member.payment_method_other = payload.payment_method_other
     member.updated_at = now
-    db.add_all(
-        first_fees(
-            tax_code,
-            year,
-            payload.fees,
-            payload.payment_method,
-            payload.payment_method_other,
-            today,
-        )
+    fees = first_fees(
+        tax_code,
+        year,
+        payload.fees,
+        payload.payment_method,
+        payload.payment_method_other,
+        today,
     )
+    db.add_all(fees)
     await db.flush()
-
-    if await db.get(Student, tax_code) is not None:
+    first = (
         await _new_tariff(db, tax_code, payload, now)
+        if await db.get(Student, tax_code) is not None
+        else None
+    )
 
+    # The fees paid now whole, the first package or fee perhaps in part.
+    await pay_enrolment(db, fees, first, payload.paid_cents)

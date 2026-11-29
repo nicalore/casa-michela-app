@@ -113,6 +113,8 @@ class RenewalData(BaseModel):
     amount_cents: int = Field(..., gt=0, le=_MAX_AMOUNT_CENTS)
     package_hours: int | None = Field(None, gt=0, le=_MAX_PACKAGE_HOURS)
     payment: PaymentData
+    # An administrator's part payment: the money received; the rest is a balance.
+    paid_cents: int | None = Field(None, gt=0, le=_MAX_AMOUNT_CENTS)
 
 
 class TariffChangeData(StudentTariffData):
@@ -122,6 +124,8 @@ class TariffChangeData(StudentTariffData):
     next_month: bool = False
     # Required when the new tariff is a package or a monthly fee.
     payment: PaymentData | None = None
+    # The package or fee paid in part: the money received.
+    paid_cents: int | None = Field(None, gt=0, le=_MAX_AMOUNT_CENTS)
 
 
 # Hours paid before they are done, by the quarter hour, as lessons are booked.
@@ -137,6 +141,8 @@ class AheadData(BaseModel):
     # Online hours at the weekend rather than lessons by the hour.
     weekend_online: bool = False
     payment: PaymentData
+    # Paid in part: the money received; the rest is a balance.
+    paid_cents: int | None = Field(None, gt=0, le=_MAX_AMOUNT_CENTS)
 
 
 # A line of hours, or the days of it that were chosen, paid by the hour.
@@ -166,19 +172,37 @@ class SettlementsData(BaseModel):
         default_factory=list,
         max_length=_MAX_FEES,
     )
+    balance_ids: list[Annotated[int, Field(ge=1, le=2**31 - 1)]] = Field(
+        default_factory=list,
+        max_length=_MAX_FEES,
+    )
     payment: PaymentData
+    # A part payment: the money received, which pays the items in order (fees
+    # whole, then hours, then balances); what it leaves of the last is a balance.
+    paid_cents: int | None = Field(None, gt=0, le=_MAX_AMOUNT_CENTS)
 
     @model_validator(mode="after")
     def _something_once(self) -> Self:
-        if not self.hours and not self.fee_ids:
+        if not self.hours and not self.fee_ids and not self.balance_ids:
             raise ValueError(tr(*_NOTHING_CHOSEN_ERROR))
 
-        kinds = [choice.hours_kind for choice in self.hours]
-
-        if len(set(kinds)) != len(kinds) or len(set(self.fee_ids)) != len(self.fee_ids):
-            raise ValueError(tr(*_CHOSEN_TWICE_ERROR))
+        _refuse_twice(
+            [choice.hours_kind for choice in self.hours],
+            self.fee_ids,
+            self.balance_ids,
+        )
 
         return self
+
+
+def _refuse_twice(
+    kinds: list[HoursKindEnum],
+    fee_ids: list[int],
+    balance_ids: list[int],
+) -> None:
+    for chosen in (kinds, fee_ids, balance_ids):
+        if len(set(chosen)) != len(chosen):
+            raise ValueError(tr(*_CHOSEN_TWICE_ERROR))
 
 
 # A family's line of hours: the days ticked, at the line's own rate.
@@ -196,6 +220,11 @@ class CheckoutData(BaseModel):
         max_length=len(HoursKindEnum),
     )
     fee_ids: list[Annotated[int, Field(ge=1, le=2**31 - 1)]] = Field(
+        default_factory=list,
+        max_length=_MAX_FEES,
+    )
+    # Balances paid whole: families never pay in part.
+    balance_ids: list[Annotated[int, Field(ge=1, le=2**31 - 1)]] = Field(
         default_factory=list,
         max_length=_MAX_FEES,
     )
@@ -222,6 +251,7 @@ class CheckoutData(BaseModel):
         chosen = (
             self.hours
             or self.fee_ids
+            or self.balance_ids
             or self.renewal
             or self.ahead_minutes
             or self.weekend_ahead_minutes
@@ -230,10 +260,11 @@ class CheckoutData(BaseModel):
         if not chosen:
             raise ValueError(tr(*_NOTHING_CHOSEN_ERROR))
 
-        kinds = [choice.hours_kind for choice in self.hours]
-
-        if len(set(kinds)) != len(kinds) or len(set(self.fee_ids)) != len(self.fee_ids):
-            raise ValueError(tr(*_CHOSEN_TWICE_ERROR))
+        _refuse_twice(
+            [choice.hours_kind for choice in self.hours],
+            self.fee_ids,
+            self.balance_ids,
+        )
 
         return self
 
@@ -296,7 +327,8 @@ class AheadStatusResponse(BaseModel):
 
 class MonthStateResponse(BaseModel):
     month: date
-    state: Literal["PAID", "DUE", "NONE"]
+    # PART_PAID: paid in part, the rest still owed.
+    state: Literal["PAID", "PART_PAID", "DUE", "NONE"]
 
 
 class HistoryLessonResponse(BaseModel):
@@ -316,6 +348,12 @@ class HistoryLessonResponse(BaseModel):
     opening: bool = False
 
 
+# A step of what a part payment left: a balance paid (in part or whole), or owed.
+class BalanceStepResponse(BaseModel):
+    paid_on: date | None
+    cents: int
+
+
 class HistoryRowResponse(BaseModel):
     kind: Literal[
         "PACKAGE",
@@ -328,6 +366,7 @@ class HistoryRowResponse(BaseModel):
         "WEEKEND_ONLINE",
         "MEMBERSHIP_FEE",
         "INSURANCE_FEE",
+        "BALANCE",
     ]
     # Null while still to pay.
     paid_on: date | None
@@ -354,6 +393,22 @@ class HistoryRowResponse(BaseModel):
     recorded_on: date | None = None
     # Paid in the app: revoking it refunds it on Stripe.
     in_app_refund: bool = False
+    # Paid in part: what the item cost; amount_cents is what was paid.
+    whole_cents: int | None = None
+    # Balances: the row to settle, what it is of (the hours' line or the fee,
+    # year in year), and the part payment that left it.
+    balance_id: int | None = None
+    balance_of: str | None = None
+    left_by_paid_on: date | None = None
+    left_by_paid_cents: int | None = None
+    left_by_whole_cents: int | None = None
+    # Paid in part: the balances it left in turn, and what of them is already paid
+    # (revoking it revokes those too).
+    balance_steps: list[BalanceStepResponse] = []
+    later_paid_cents: int = 0
+    later_in_app: bool = False
+    # Newer on the same day: a balance's payment above the payment it is left of.
+    order: int = Field(0, exclude=True)
 
 
 class StudentPaymentsResponse(BaseModel):

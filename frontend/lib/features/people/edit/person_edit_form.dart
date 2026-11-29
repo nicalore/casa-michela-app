@@ -14,6 +14,7 @@ import '../../association/models/school_item.dart';
 import '../../association/models/service_item.dart';
 import '../../association/models/standard_tariffs_item.dart';
 import '../models/student_payments_item.dart';
+import '../utils/payments_strings.dart' show feeItemWords, firstPaymentWords;
 import '../../association/models/study_program_item.dart';
 import '../models/early_exit_schedule_item.dart';
 import '../models/parental_relationship_draft.dart';
@@ -283,7 +284,7 @@ class PersonEditForm
   {
     final PersonItem? person = this.person;
 
-    return person != null && !person.isEnrolled && !reEnrolling;
+    return person != null && !person.isEnrolled && !reEnrolling && !firstEnrolment;
   }
 
   // Only a paid collaboration has an hourly rate; the wizard neither asks nor sends one otherwise.
@@ -295,7 +296,7 @@ class PersonEditForm
 
   // The method goes with this year's fees, paid or owed (the enrolment form prints it): asked at creation and
   // re-enrolment of whoever is enrolled this year, never in an edit.
-  bool get asksPaymentStep => asksPayment && (isCreation || reEnrolling) && isEnrolledByRows;
+  bool get asksPaymentStep => asksPayment && (isCreation || reEnrolling || firstEnrolment) && isEnrolledByRows;
 
   // A re-enrolling pupil's tariff change already waiting to start: it stays, and none is asked.
   StudentPaymentsItem? paymentsOnFile;
@@ -323,19 +324,19 @@ class PersonEditForm
 
   // Paid at creation: a package or this month's fee; an hourly tariff has nothing to pay first.
   bool get asksFirstPayment =>
-      (isCreation || reEnrolling) &&
+      (isCreation || reEnrolling || firstEnrolment) &&
       asksTariff &&
       tariffKindValue != null &&
       tariffKindValue != kHourlyTariff;
 
   // Enrolling this year means paying its membership and insurance fees there and then.
   bool get asksFees =>
-      (isCreation || reEnrolling) && asksPaymentStep && isEnrolledByRows && standardTariffs != null;
+      (isCreation || reEnrolling || firstEnrolment) && asksPaymentStep && isEnrolledByRows && standardTariffs != null;
 
   // The newest typed year, the one the fees are for.
   int? get feesYear
   {
-    if (reEnrolling)
+    if (reEnrolling || firstEnrolment)
     {
       return int.tryParse(reEnrollYearCtrl.text);
     }
@@ -364,9 +365,78 @@ class PersonEditForm
     }
 
     return {
-      'membership': {'amount_cents': membership},
-      'insurance': {'amount_cents': insurance},
+      'membership': {'amount_cents': membership, if (!membershipFeePaid) 'paid': false},
+      'insurance': {'amount_cents': insurance, if (!insuranceFeePaid) 'paid': false},
     };
+  }
+
+  // What enrolling pays now, in the order a part payment covers it: the fees, then the package or this month's fee.
+  // Null while an amount is not a number.
+  List<({String words, int cents})>? get enrolmentItems
+  {
+    final List<({String words, int cents})> items = [];
+
+    if (asksFees)
+    {
+      final int? membership = parseAmountCents(membershipFeeCtrl.text);
+      final int? insurance = parseAmountCents(insuranceFeeCtrl.text);
+
+      if (membership == null || insurance == null)
+      {
+        return null;
+      }
+
+      if (membershipFeePaid)
+      {
+        items.add((words: feeItemWords('MEMBERSHIP_FEE', feesYear), cents: membership));
+      }
+
+      if (insuranceFeePaid)
+      {
+        items.add((words: feeItemWords('INSURANCE_FEE', feesYear), cents: insurance));
+      }
+    }
+
+    if (asksFirstPayment && firstPaymentPaid)
+    {
+      final int? cents = parseAmountCents(tariffAmountCtrl(tariffKindValue!).text);
+
+      if (cents == null)
+      {
+        return null;
+      }
+
+      items.add((words: firstPaymentWords(package: tariffKindValue == kPackageTariff, month: romeNow()), cents: cents));
+    }
+
+    return items;
+  }
+
+  // Null while an amount is not a number.
+  int? get enrolmentTotal => enrolmentItems?.fold<int>(0, (sum, item) => sum + item.cents);
+
+  // The fees are paid whole with the enrolment: only a package or this month's fee paid with them may be paid in
+  // part.
+  bool get asksPartialPayment =>
+      (isCreation || reEnrolling || firstEnrolment) && asksPaymentStep && asksFirstPayment && firstPaymentPaid;
+
+  // What the money of a part payment must at least cover: the fees paid now.
+  int get enrolmentFeesCents => asksFees
+      ? (membershipFeePaid ? parseAmountCents(membershipFeeCtrl.text) ?? 0 : 0) +
+          (insuranceFeePaid ? parseAmountCents(insuranceFeeCtrl.text) ?? 0 : 0)
+      : 0;
+
+  // The money received in a part payment; null when whole, or not one.
+  int? get paidCentsPayload
+  {
+    if (!asksPartialPayment || !partialPaid)
+    {
+      return null;
+    }
+
+    final int? paid = parseAmountCents(paidNowCtrl.text);
+
+    return paid == null || paid == enrolmentTotal ? null : paid;
   }
 
   // The standard fees are written in once, when the card first shows them.
@@ -417,7 +487,7 @@ class PersonEditForm
   // Same rule as the register, on the typed rows: newest unrevoked one inside its renewal window.
   bool get isEnrolledByRows
   {
-    if (reEnrolling)
+    if (reEnrolling || firstEnrolment)
     {
       return true;
     }
@@ -632,6 +702,10 @@ class PersonEditForm
   final TextEditingController insuranceFeeCtrl = TextEditingController();
   bool _feeDefaultsSet = false;
 
+  // A part payment of what enrolling pays: the fees first, then the package or this month's fee.
+  bool partialPaid = false;
+  final TextEditingController paidNowCtrl = TextEditingController();
+
   final TextEditingController otherPaymentMethodCtrl = TextEditingController();
 
   // Certification labels, asked on creation only; empty means none held.
@@ -694,6 +768,21 @@ class PersonEditForm
   }
 
   // The year in course for someone on file: asked like at creation, method included.
+  // ISCRIVI: the edit of someone who is no member yet, roles included, who joins with the year in course, the
+  // member's consents and the year's fees.
+  factory PersonEditForm.enrollment(PersonItem person)
+  {
+    final PersonEditForm form = PersonEditForm.fromPerson(person);
+    form.firstEnrolment = true;
+    form.parentIsMember = true;
+    form.paymentMethodValue = null;
+    form.otherPaymentMethodCtrl.clear();
+    form.reEnrollYearCtrl.text = romeNow().year.toString();
+    form.reEnrollStartCtrl.text = DateFormat('dd/MM').format(romeNow());
+
+    return form;
+  }
+
   factory PersonEditForm.reEnrollment(PersonItem person)
   {
     final PersonEditForm form = PersonEditForm._(person);
@@ -709,6 +798,24 @@ class PersonEditForm
 
   // Set by PersonEditForm.reEnrollment.
   bool reEnrolling = false;
+
+  // Set by PersonEditForm.enrollment: someone on file who is no member yet joins.
+  bool firstEnrolment = false;
+
+  // An edit cannot make a member of someone who is none: ISCRIVI does.
+  bool get joinsOnlyThroughEnrol =>
+      !isCreation &&
+      !reEnrolling &&
+      !firstEnrolment &&
+      !(person?.roles.any((role) => role.toUpperCase() == 'ASSOCIATO') ?? false);
+
+  // RINNOVA ISCRIZIONE in January, the year before still in its window: the fees may stay owed.
+  bool get januaryRenewal =>
+      reEnrolling && !firstEnrolment && romeNow().month == DateTime.january && (person?.isEnrolled ?? false);
+
+  // Paid now unless left owed in January's renewal.
+  bool membershipFeePaid = true;
+  bool insuranceFeePaid = true;
 
   final TextEditingController reEnrollYearCtrl = TextEditingController();
   final TextEditingController reEnrollStartCtrl = TextEditingController();
@@ -732,8 +839,10 @@ class PersonEditForm
       'fees': feesPayload,
       if (activeRoles.contains('STUDENTE')) 'tariff': tariffPayload,
       if (asksSchoolYear) 'school_enrollments': schoolEnrollmentsPayload,
+      'paid_cents': paidCentsPayload,
     };
   }
+
 
   List<Map<String, dynamic>> get schoolEnrollmentsPayload => schoolRows
       .map((row) => {
@@ -1100,6 +1209,10 @@ class PersonEditForm
   // «Solo socio» would take every role away.
   bool get keepsSomeRole => (person?.keptRoles.isNotEmpty ?? false) || (person?.keepsStaff ?? false);
 
+  // ISCRIVI of a parent: the parent's role stays, so neither «Solo socio» nor taking it off.
+  bool get keepsParentRole =>
+      firstEnrolment && (person?.roles.any((role) => role.toUpperCase() == 'GENITORE') ?? false);
+
   // Paid periods keep the person a member: a parent cannot stop being one.
   bool get keepsMembership => person?.memberships?.any((membership) => membership.locked) ?? false;
 
@@ -1152,7 +1265,8 @@ class PersonEditForm
       involvementType == 0 &&
       activeRoles.length == 1 &&
       activeRoles.contains('GENITORE') &&
-      !wasMember;
+      !wasMember &&
+      !firstEnrolment;
 
   // Must be called on every role change; a question never shown counts as yes.
   void normaliseAssociationAnswer()
@@ -1359,7 +1473,21 @@ class PersonEditForm
 
     final List<Map<String, dynamic>> membershipsData = [];
 
-    if (!onlyParentNotMember)
+    // ISCRIVI: only the year in course, from the day it starts.
+    if (!onlyParentNotMember && firstEnrolment)
+    {
+      final List<String> parts = reEnrollStartCtrl.text.trim().split('/');
+      final String year = reEnrollYearCtrl.text;
+
+      membershipsData.add({
+        'year': int.parse(year),
+        'start_date': '$year-${parts[1]}-${parts[0]}',
+        'end_date': '$year-12-31',
+        'renewal_period_days': MembershipItem.defaultRenewalPeriodDays,
+        'revocation': MembershipItem.revocationNone,
+      });
+    }
+    else if (!onlyParentNotMember)
     {
       for (final row in membershipRows)
       {
@@ -1402,6 +1530,15 @@ class PersonEditForm
         'founder': founderValue,
         if (person?.memberUpdatedAt != null)
           'expected_updated_at': person!.memberUpdatedAt!.toIso8601String(),
+        // ISCRIVI: the joining declarations and the way of paying the fees.
+        if (firstEnrolment) ...{
+          'statute_acknowledged': statuteAcknowledged,
+          'regulation_acknowledged': regulationAcknowledged,
+          'video_surveillance_acknowledged': videoSurveillanceAcknowledged,
+          'payment_method': kPaymentMethods[paymentMethodValue],
+          'payment_method_other':
+              kPaymentMethods[paymentMethodValue] == 'OTHER' ? otherPaymentMethodCtrl.text.trim() : null,
+        },
       };
     }
 
@@ -1521,6 +1658,12 @@ class PersonEditForm
         'minors_tax_codes': selectedMinors.values.map((draft) => draft.toJson()).toList(),
         'parents_tax_codes': selectedParents.values.map((draft) => draft.toJson()).toList(),
       },
+      if (firstEnrolment)
+        'joining': {
+          'fees': feesPayload,
+          'first_paid': asksFirstPayment && firstPaymentPaid,
+          'paid_cents': paidCentsPayload,
+        },
     };
   }
 
@@ -1575,6 +1718,7 @@ class PersonEditForm
       memberData = {
         'memberships': membershipsData,
         'fees': feesPayload,
+        'paid_cents': paidCentsPayload,
         'payment_method': paymentMethod,
         'payment_method_other':
             paymentMethod == 'OTHER' ? otherPaymentMethodCtrl.text.trim() : null,
@@ -1883,6 +2027,7 @@ class PersonEditForm
     tariffMonthlyCtrl.dispose();
     membershipFeeCtrl.dispose();
     insuranceFeeCtrl.dispose();
+    paidNowCtrl.dispose();
     otherCertificationCtrl.dispose();
     dsaCertificationCtrl.dispose();
     psychologicalSupportStartDateCtrl.dispose();

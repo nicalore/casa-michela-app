@@ -354,7 +354,7 @@ class _PaySheetState extends State<_PaySheet>
     );
   }
 
-  Widget _day(int index, int i, SettleDay day, String? cover)
+  Widget _day(int index, int i, SettleDay day)
   {
     final bool covered = _choice.covered(index, i);
     final Widget line = MobileSelectLine(
@@ -362,10 +362,8 @@ class _PaySheetState extends State<_PaySheet>
       subtitle: '${hoursText(day.minutes)} – ${formatAmount(_choice.dayCents(index, i))}',
       selected: !covered && _choice.chosen(index).contains(i),
       tickOnly: covered,
-      // Paid by the ticked renewal or hours ahead: the reason, nothing taken.
-      onTap: covered
-          ? () => MobileNotice.show(context, cover ?? kUnsettledTakenNow)
-          : () => setState(() => _choice.toggleDay(index, i)),
+      // Paid by the ticked renewal or hours ahead: the yellow note says why, a touch does nothing.
+      onTap: covered ? () {} : () => setState(() => _choice.toggleDay(index, i)),
     );
 
     return Padding(
@@ -378,7 +376,6 @@ class _PaySheetState extends State<_PaySheet>
   {
     final SettleItem item = _choice.items[index];
     final Set<int> chosen = _choice.chosen(index);
-    final String cover = _choice.coverNote(index);
 
     if (item.days.length <= 1)
     {
@@ -389,16 +386,14 @@ class _PaySheetState extends State<_PaySheet>
         amount: formatAmount(_choice.shownCents(index)),
         selected: chosen.isNotEmpty,
         tickOnly: covered,
-        onTap: covered
-            ? () => MobileNotice.show(context, cover)
-            : () => setState(() => _choice.toggleItem(index)),
+        onTap: covered ? () {} : () => setState(() => _choice.toggleItem(index)),
       );
 
       return _Panel(children: [covered ? Opacity(opacity: _coveredOpacity, child: line) : line]);
     }
 
     final int free = [for (var i = 0; i < item.count; i++) if (!_choice.covered(index, i)) i].length;
-    // Every day paid by the ticked renewal or hours ahead: all shown taken, dimmed, the reason on a touch.
+    // Every day paid by the ticked renewal or hours ahead: all shown taken, dimmed, the circle untouchable.
     final bool whole = _choice.wholeCovered(index);
     final Widget line = _DaysLine(
       title: item.name,
@@ -407,7 +402,7 @@ class _PaySheetState extends State<_PaySheet>
       total: whole ? item.count : free,
       open: _open.contains(index),
       onOpen: () => _unfold(index, !_open.contains(index)),
-      onToggle: whole ? () => MobileNotice.show(context, cover) : () => setState(() => _choice.toggleItem(index)),
+      onToggle: whole ? () {} : () => setState(() => _choice.toggleItem(index)),
       arrowTour: index == _firstDays ? kFamilyPayTourDays : null,
     );
 
@@ -418,7 +413,7 @@ class _PaySheetState extends State<_PaySheet>
           open: _open.contains(index),
           animate: !MediaQuery.disableAnimationsOf(context),
           padding: const EdgeInsets.only(bottom: 4),
-          children: [for (final (i, day) in item.days.indexed) _day(index, i, day, cover)],
+          children: [for (final (i, day) in item.days.indexed) _day(index, i, day)],
         ),
       ],
     );

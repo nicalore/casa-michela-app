@@ -18,6 +18,7 @@ from app.models.membership_revocation import ExpulsionGroundEnum
 from app.models.person import BORN_ABROAD_PROVINCE
 from app.models.student import CertificationTypeEnum
 from app.models.study_program import EducationLevelEnum, HighSchoolTrackEnum
+from app.schemas.membership_fees import JoiningData
 from app.schemas.student_note import StudentNoteResponse, TeacherNoteResponse
 from app.schemas.student_payments import StudentTariffData
 from app.schemas.validators import (
@@ -519,6 +520,8 @@ class PersonUpdatePayload(BaseModel):
     psychological_support_data: PsychologicalSupportUpdateData | None = None
     student_data: StudentUpdateData | None = None
     relationships: RelationshipsUpdate | None = None
+    # ISCRIVI: someone who is no member joins, with the year's fees.
+    joining: JoiningData | None = None
 
 
 class RevokeMembershipPayload(BaseModel):

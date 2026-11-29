@@ -9,7 +9,18 @@ import '../../../core/utils/time_bucket.dart';
 import '../../../core/utils/week_range.dart';
 import '../../lessons/export/calendar_pdf_palette.dart';
 import '../../people/utils/payments_strings.dart'
-    show hoursLineUnit, hoursText, kAheadExhaustedBadge, kCostColumn, kExhaustedBadge, kTariffKindLabels, leftLabel, tariffCost;
+    show
+        feeTitle,
+        hoursLineUnit,
+        hoursText,
+        kAheadExhaustedBadge,
+        kCostColumn,
+        kExhaustedBadge,
+        kHoursPartPaid,
+        kPackagePartPaid,
+        kTariffKindLabels,
+        leftLabel,
+        tariffCost;
 import '../models/student_hours_items.dart';
 import '../models/teacher_hours_items.dart';
 import '../utils/accounting_strings.dart';
@@ -160,7 +171,7 @@ pw.Widget _situation(AccountingPdfStyles styles, StudentSituation situation, Dat
   {
     StudentSituationKind.packageLeft => (
         text: leftLabel(minutes),
-        below: null,
+        below: situation.partPaid ? kPackagePartPaid : null,
         badge: situation.renewed ? kRenewalBadge : null,
         ahead: false,
       ),
@@ -171,10 +182,17 @@ pw.Widget _situation(AccountingPdfStyles styles, StudentSituation situation, Dat
         ahead: false,
       ),
     StudentSituationKind.monthPaid => (text: monthPaidSituation(day), below: null, badge: null, ahead: false),
+    StudentSituationKind.monthPartPaid => (text: kPartPaidSituation, below: feeTitle(day), badge: null, ahead: false),
     StudentSituationKind.monthUnpaid => (text: monthUnpaidSituation(day), below: null, badge: null, ahead: false),
     StudentSituationKind.settle => (text: kToSettleSituation, below: null, badge: null, ahead: false),
     StudentSituationKind.paid => (text: kPaidSituation, below: null, badge: null, ahead: false),
-    StudentSituationKind.aheadLeft => (text: leftLabel(minutes), below: null, badge: kAheadBadge, ahead: true),
+    StudentSituationKind.partPaid => (text: kPartPaidSituation, below: null, badge: null, ahead: false),
+    StudentSituationKind.aheadLeft => (
+        text: leftLabel(minutes),
+        below: situation.partPaid ? kHoursPartPaid : null,
+        badge: kAheadBadge,
+        ahead: true,
+      ),
     StudentSituationKind.aheadEnded => (
         text: kAheadExhaustedBadge,
         below: minutes == 0 ? null : '${hoursText(minutes)} ${kToSettleSituation.toLowerCase()}',

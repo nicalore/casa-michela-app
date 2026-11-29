@@ -44,6 +44,11 @@ async def to_settle(db: DbSession, _: Admin) -> ToSettleResponse:
                             "interleaved": item.interleaved,
                             "opening": item.opening,
                             "fee_id": item.fee_id,
+                            "balance_id": item.balance_id,
+                            "balance_of": item.balance_of,
+                            "package_hours": item.package_hours,
+                            "month": item.month,
+                            "ahead_minutes": item.ahead_minutes,
                         }
                     )
                     for item in row.items

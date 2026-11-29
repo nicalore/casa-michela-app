@@ -46,6 +46,7 @@ from app.models.online_payment import OnlinePayment
 from app.models.opening_day import OpeningDay
 from app.models.parent import Parent
 from app.models.parental_responsibility import ParentalResponsibility
+from app.models.payment_balance import PaymentBalance
 from app.models.payment_receipt import PaymentReceipt
 from app.models.person import Person
 from app.models.presence import Presence
@@ -139,6 +140,7 @@ __all__ = [
     "OpeningDay",
     "Parent",
     "ParentalResponsibility",
+    "PaymentBalance",
     "PaymentReceipt",
     "Person",
     "Presence",

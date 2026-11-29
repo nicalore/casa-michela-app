@@ -20,7 +20,7 @@ import '../../../features/people/models/person_item.dart';
 import '../../../features/people/models/student_payments_item.dart';
 import '../../../features/people/person_jump.dart';
 import '../../../features/people/utils/payments_strings.dart';
-import '../../../features/people/widgets/family_pay_choice.dart' show familyCanPay;
+import '../../../features/people/widgets/family_pay_choice.dart' show familyCanPay, renewInsteadLine;
 import '../../../features/people/widgets/person_detail_widgets.dart' show DetailRowData;
 import '../../../features/people/widgets/student_payment_history.dart' show PaymentDueFlag, hoursUse;
 import '../../../services/api_service.dart';
@@ -119,11 +119,40 @@ TextStyle _amountStyle(PaymentHistoryRow row, {double size = 17}) => GoogleFonts
 
 Widget _due({bool tablet = false}) => PaymentDueFlag(height: tablet ? 28 : 26, fontSize: tablet ? 13 : 12.5);
 
+// The amount, and «di € 91,00» under it when paid in part.
+Widget _amount(PaymentHistoryRow row, {double size = 17})
+{
+  final Widget amount = Text(formatAmount(row.amountCents), style: _amountStyle(row, size: size));
+  final int? whole = row.wholeCents;
+
+  if (whole == null)
+  {
+    return amount;
+  }
+
+  return Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.end,
+    children: [
+      amount,
+      Text(
+        ofWholeAmount(whole),
+        style: GoogleFonts.plusJakartaSans(
+          fontSize: size - 4.5,
+          fontWeight: FontWeight.w600,
+          color: MobilePalette.mutedText,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+    ],
+  );
+}
+
 // The days of its lessons, then their hours: «Dal 16 settembre al 2 ottobre (18h)».
 String? _period(PaymentHistoryRow row)
 {
   final String? line = historyLine(row);
-  final String? hours = row.isFee || row.minutes == 0 ? null : hoursText(row.minutes);
+  final String? hours = row.isFee || row.isBalance || row.minutes == 0 ? null : hoursText(row.minutes);
 
   if (line == null)
   {
@@ -962,7 +991,7 @@ class _StateLine extends StatelessWidget
   {
     final bool ok = payments.state == PaymentState.ok;
     final double badge = tablet ? 50 : 44;
-    final String? line = paymentStateLine(payments, romeNow());
+    final String? instead = renewInsteadLine(payments);
 
     return Row(
       children: [
@@ -991,23 +1020,39 @@ class _StateLine extends StatelessWidget
                   ),
                 ),
               ),
-              if (line != null) ...[
+              // The amount's other way: renewing takes the hours owed.
+              if (instead != null) ...[
                 const SizedBox(height: 3),
-                WholeWords(
-                  child: Text(
-                    withoutOrphans(line),
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: tablet ? 15 : 14,
-                      fontWeight: FontWeight.w600,
-                      color: MobilePalette.mutedText,
-                    ),
-                  ),
-                ),
+                _PartLine(instead, tablet: tablet),
               ],
             ],
           ),
         ),
       ],
+    );
+  }
+}
+
+// Over a part of the status card: each names itself under the hairline.
+class _PartLine extends StatelessWidget
+{
+  final String text;
+  final bool tablet;
+
+  const _PartLine(this.text, {required this.tablet});
+
+  @override
+  Widget build(BuildContext context)
+  {
+    return WholeWords(
+      child: Text(
+        withoutOrphans(text),
+        style: GoogleFonts.plusJakartaSans(
+          fontSize: tablet ? 15 : 14,
+          fontWeight: FontWeight.w600,
+          color: MobilePalette.mutedText,
+        ),
+      ),
     );
   }
 }
@@ -1034,33 +1079,35 @@ List<Widget> _details(StudentPaymentsItem payments, bool tablet)
   final AheadStatusItem? ahead = payments.ahead;
   final AheadStatusItem? weekend = payments.weekendAhead;
   final List<MonthStateItem>? months = payments.months;
+  final String? renewal = renewalLine(payments, romeNow());
 
   return [
-    if (package != null && payments.tariff?.isPackage == true) ...[
+    if (payments.tariff?.isPackage == true && (package != null || renewal != null)) ...[
       const _Hairline(),
-      _HoursBar(used: package.usedMinutes, total: package.totalMinutes, tablet: tablet),
+      if (renewal != null) _PartLine(renewal, tablet: tablet),
+      if (package != null) ...[
+        if (renewal != null) const SizedBox(height: 8),
+        _HoursBar(used: package.usedMinutes, total: package.totalMinutes, tablet: tablet),
+      ],
     ],
     if (ahead != null && payments.tariff?.isHourly == true) ...[
       const _Hairline(),
+      _PartLine(aheadPaidLine(ahead.totalMinutes), tablet: tablet),
+      const SizedBox(height: 8),
       _HoursBar(used: ahead.usedMinutes, total: ahead.totalMinutes, tablet: tablet),
     ],
     if (months != null) ...[
       const _Hairline(),
+      if (renewal != null) ...[
+        _PartLine(renewal, tablet: tablet),
+        const SizedBox(height: 8),
+      ],
       _MonthStrip(months: months, tablet: tablet),
     ],
     // Under any tariff: its own line names it.
     if (weekend != null) ...[
       const _Hairline(),
-      WholeWords(
-        child: Text(
-          withoutOrphans(weekendAheadPaidLine(weekend.totalMinutes)),
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: tablet ? 15 : 14,
-            fontWeight: FontWeight.w600,
-            color: MobilePalette.mutedText,
-          ),
-        ),
-      ),
+      _PartLine(weekendAheadPaidLine(weekend.totalMinutes), tablet: tablet),
       const SizedBox(height: 8),
       _HoursBar(used: weekend.usedMinutes, total: weekend.totalMinutes, tablet: tablet),
     ],
@@ -1214,7 +1261,7 @@ class _MonthCell extends StatelessWidget
         color: switch (state)
         {
           MonthState.paid => AppTheme.paidSurface,
-          MonthState.due => AppTheme.modifiedAccentSurface,
+          MonthState.partPaid || MonthState.due => AppTheme.modifiedAccentSurface,
           MonthState.none => AppTheme.quietSurface,
         },
         borderRadius: BorderRadius.circular(12),
@@ -1234,14 +1281,24 @@ class _MonthCell extends StatelessWidget
           if (marked) ...[
             const SizedBox(height: 3),
             Icon(
-              state == MonthState.paid ? Icons.check_rounded : Icons.autorenew_rounded,
+              switch (state)
+              {
+                MonthState.paid => Icons.check_rounded,
+                MonthState.partPaid => Icons.incomplete_circle_rounded,
+                _ => Icons.autorenew_rounded,
+              },
               size: tablet ? 16 : 14,
               color: accent,
             ),
             if (words) ...[
               const SizedBox(height: 2),
               Text(
-                state == MonthState.paid ? kMonthPaid : kFeeNotPaid,
+                switch (state)
+                {
+                  MonthState.paid => kMonthPaid,
+                  MonthState.partPaid => kMonthPartShort,
+                  _ => kFeeNotPaid,
+                },
                 maxLines: 1,
                 style: GoogleFonts.plusJakartaSans(fontSize: 9.5, fontWeight: FontWeight.w700, color: accent),
               ),
@@ -1371,7 +1428,7 @@ class _PhoneTiles extends StatelessWidget
               children: [
                 Expanded(child: WholeWords(child: Text(withoutOrphans(historyTitle(row)), style: _titleStyle()))),
                 const SizedBox(width: 12),
-                Text(formatAmount(row.amountCents), style: _amountStyle(row)),
+                _amount(row),
               ],
             ),
             if (period != null) ...[
@@ -1545,7 +1602,7 @@ class _TabletTable extends StatelessWidget
                               ],
                             ],
                           ),
-                          Text(formatAmount(row.amountCents), style: _amountStyle(row, size: 16)),
+                          _amount(row, size: 16),
                           row.isPaid ? WholeWords(child: Text(formatWeekdayColumnLabel(row.paidOn!), style: cell)) : _due(tablet: true),
                           // Still to pay: no way yet, as on the computer.
                           WholeWords(
@@ -1694,7 +1751,7 @@ class _PaymentSheetState extends State<_PaymentSheet>
   {
     final DateTime? day = row.paidOn;
 
-    return MobileDetailRows(
+    final Widget rows = MobileDetailRows(
       rows: [
         DetailRowData(kAmountLabel, formatAmount(row.amountCents)),
         if (day == null)
@@ -1703,6 +1760,97 @@ class _PaymentSheetState extends State<_PaymentSheet>
           DetailRowData(kPaidOnLabel, '${formatWeekdayColumnLabel(day)} ${day.year}'),
           DetailRowData(kPaymentMethodLabel, _method(row.paymentMethod, row.paymentMethodOther)),
         ],
+        // Paid in part: the balance it left.
+        if (row.isPartial) DetailRowData(kBalanceFact, formatAmount(row.leftCents)),
+      ],
+    );
+    final String? leftBy = row.isBalance ? balanceLeftByLine(row) : null;
+
+    if (leftBy == null && !row.partsUnderFacts)
+    {
+      return rows;
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        rows,
+        if (leftBy != null) ...[
+          const SizedBox(height: 12),
+          WholeWords(
+            child: Text(
+              withoutOrphans(leftBy),
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                height: 1.4,
+                color: MobilePalette.mutedText,
+              ),
+            ),
+          ),
+        ],
+        if (row.partsUnderFacts) ...[
+          const SizedBox(height: 12),
+          _parts(),
+        ],
+      ],
+    );
+  }
+
+  // A package, a fee or hours ahead paid in part: the whole, what was paid, each balance left.
+  Widget _parts()
+  {
+    final TextStyle cell = mobileFactValueStyle().copyWith(
+      fontSize: 15,
+      fontWeight: FontWeight.w600,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final TextStyle total = cell.copyWith(fontWeight: FontWeight.w800);
+    final Color line = AppTheme.trialInk.withValues(alpha: 0.09);
+    final Color closing = AppTheme.trialInk.withValues(alpha: 0.28);
+
+    Widget part(Widget label, int cents, TextStyle style, {Color? rule, double width = 1})
+    {
+      return Container(
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: rule ?? line, width: width))),
+        child: Row(
+          children: [
+            Expanded(child: Align(alignment: Alignment.centerLeft, child: label)),
+            const SizedBox(width: _cellGap),
+            _fitted(formatAmount(cents), style),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        part(Text(kSettleTotal, style: total), row.wholeCents ?? row.amountCents, total, rule: closing, width: 1.5),
+        if (row.paidOn case final DateTime paidOn)
+          part(
+            WholeWords(child: Text(withoutOrphans(paidOnWords(paidOn)), style: cell)),
+            row.amountCents,
+            cell.copyWith(color: AppTheme.trialTealDeepText),
+          ),
+        for (final BalanceStep step in row.balanceSteps)
+          part(
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(kBalanceFact, style: cell),
+                if (step.paidOn case final DateTime paid)
+                  Text(balancePaidOnWords(paid), style: cell.copyWith(color: MobilePalette.mutedText))
+                else
+                  _due(),
+              ],
+            ),
+            step.cents,
+            cell.copyWith(color: step.paidOn == null ? AppTheme.modifiedAccent : AppTheme.trialTealDeepText),
+          ),
       ],
     );
   }
@@ -1789,10 +1937,49 @@ class _PaymentSheetState extends State<_PaymentSheet>
             decoration: BoxDecoration(border: Border(top: BorderSide(color: closing, width: 1.5))),
             child: _cells(
               Text(kSettleTotal, style: total),
-              _fitted(hoursText(row.minutes), total),
-              third ? _fitted(formatAmount(row.amountCents), total) : null,
+              _fitted(hoursText(row.lessonsMinutes), total),
+              third ? _fitted(formatAmount(row.lessonsCents), total) : null,
             ),
           ),
+        // Hours paid in part: what this payment paid, then each balance it left.
+        if (row.partsUnderLessons) ...[
+          if (row.paidOn case final DateTime paidOn)
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 9),
+              decoration: BoxDecoration(border: Border(top: BorderSide(color: line))),
+              child: _cells(
+                WholeWords(child: Text(withoutOrphans(paidOnWords(paidOn)), style: day)),
+                const SizedBox(),
+                third ? _fitted(formatAmount(row.amountCents), day.copyWith(color: AppTheme.trialTealDeepText)) : null,
+              ),
+            ),
+          for (final BalanceStep step in row.balanceSteps)
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 9),
+              decoration: BoxDecoration(border: Border(top: BorderSide(color: line))),
+              child: _cells(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(kBalanceFact, style: day),
+                    if (step.paidOn case final DateTime paid)
+                      Text(balancePaidOnWords(paid), style: cell.copyWith(color: MobilePalette.mutedText))
+                    else
+                      _due(),
+                  ],
+                ),
+                const SizedBox(),
+                third
+                    ? _fitted(
+                        formatAmount(step.cents),
+                        day.copyWith(color: step.paidOn == null ? AppTheme.modifiedAccent : AppTheme.trialTealDeepText),
+                      )
+                    : null,
+              ),
+            ),
+        ],
       ],
     );
   }

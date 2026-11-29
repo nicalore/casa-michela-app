@@ -277,6 +277,8 @@ class _PersonDetailPageState extends State<PersonDetailPage>
         view: PersonInfoTab(
           person: person,
           onEdit: _openEditDialog,
+          // Someone on file who is no member joins here, never through an edit.
+          onEnroll: roles.contains('ASSOCIATO') || _isOwnProfile ? null : _openEnrollDialog,
           // Whoever is no longer enrolled gets the form of their last enrolment, dated then.
           onGenerateForm:
               roles.contains('ASSOCIATO') && person.latestMembership != null ? _generateEnrollmentForm : null,
@@ -574,6 +576,38 @@ class _PersonDetailPageState extends State<PersonDetailPage>
       {
         _fetchPersonData();
       }
+    }
+  }
+
+  // ISCRIVI: the edit with roles, consents, the year in course and its fees; the page reads itself again.
+  Future<void> _openEnrollDialog() async
+  {
+    final PersonItem? person = _person;
+
+    if (person == null)
+    {
+      return;
+    }
+
+    final String? saved = await showBlurredDialog<String>(
+      context: context,
+      barrierLabel: 'EnrollPerson',
+      builder: (context) => PersonEditDialog.enroll(person: person),
+    );
+
+    if (saved == null || !mounted)
+    {
+      return;
+    }
+
+    // The edit may have corrected the tax code: the page follows the record.
+    if (saved != _currentFiscalCode)
+    {
+      context.go(Uri(path: '/people/$saved', queryParameters: {'from': _origin}).toString());
+    }
+    else
+    {
+      _fetchPersonData();
     }
   }
 

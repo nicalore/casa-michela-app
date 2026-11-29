@@ -149,7 +149,7 @@ String _method(PaymentHistoryRow row)
   return kPaymentMethodLabels[method] ?? row.paymentMethodOther ?? '—';
 }
 
-String _hours(PaymentHistoryRow row) => row.isFee ? '' : (row.minutes == 0 ? '—' : hoursText(row.minutes));
+String _hours(PaymentHistoryRow row) => row.isFee || row.isBalance ? '' : (row.minutes == 0 ? '—' : hoursText(row.minutes));
 
 // Every size that steps down with the window, in one place.
 class PaymentHistoryMetrics
@@ -284,7 +284,7 @@ class PaymentHistoryTable extends StatelessWidget
   // The chevron's room, or only the side padding when rows open nothing.
   double get _end => readOnly ? metrics.sidePadding : _chevron;
 
-  bool _waiting(PaymentHistoryRow row) => openingPending && !row.isPaid && !row.isFee;
+  bool _waiting(PaymentHistoryRow row) => openingPending && !row.isPaid && !row.isFee && !row.isBalance;
 
   TextStyle _cell({Color? color, FontWeight weight = FontWeight.w500}) => GoogleFonts.plusJakartaSans(
         fontSize: metrics.cell,
@@ -387,17 +387,45 @@ class PaymentHistoryTable extends StatelessWidget
     );
   }
 
-  Widget _amount(PaymentHistoryRow row)
+  // Paid in part: «di € 91,00» under what was paid.
+  Widget? _ofWhole(PaymentHistoryRow row)
   {
-    final bool waiting = _waiting(row);
+    final int? whole = row.wholeCents;
+
+    if (whole == null)
+    {
+      return null;
+    }
 
     return Text(
+      ofWholeAmount(whole),
+      style: GoogleFonts.plusJakartaSans(
+        fontSize: metrics.line,
+        fontWeight: FontWeight.w600,
+        color: AppTheme.trialMutedText,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+  }
+
+  Widget _amount(PaymentHistoryRow row, {CrossAxisAlignment align = CrossAxisAlignment.end})
+  {
+    final bool waiting = _waiting(row);
+    final Widget amount = Text(
       waiting ? '—' : formatAmount(row.amountCents),
       style: _cell(
         color: waiting ? AppTheme.trialMutedText : (row.isPaid ? AppTheme.trialTealDeepText : AppTheme.modifiedAccent),
         weight: FontWeight.w800,
       ),
     );
+    final Widget? whole = _ofWhole(row);
+
+    if (whole == null)
+    {
+      return amount;
+    }
+
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: align, children: [amount, whole]);
   }
 
   // Payment and amount, then its period and hours, then when and how it was paid (or what is still to do).
@@ -495,18 +523,7 @@ class PaymentHistoryTable extends StatelessWidget
           SizedBox(width: metrics.sidePadding),
           _title(row),
           if (showHours) _centred(_hoursShare, Text(_hours(row), style: _cell())),
-          _centred(
-            _amountShare,
-            Text(
-              waiting ? '—' : formatAmount(row.amountCents),
-              style: _cell(
-                color: waiting
-                    ? AppTheme.trialMutedText
-                    : (paid ? AppTheme.trialTealDeepText : AppTheme.modifiedAccent),
-                weight: FontWeight.w800,
-              ),
-            ),
-          ),
+          _centred(_amountShare, _amount(row, align: CrossAxisAlignment.center)),
           _left(
             _paidShare,
             waiting
@@ -770,7 +787,7 @@ class _PaymentDetailsState extends State<_PaymentDetails>
         height: 52,
         fontSize: 14,
         busy: _cancelling,
-        disabledReason: widget.payments.openingPending && !row.isFee
+        disabledReason: widget.payments.openingPending && !row.isFee && !row.isBalance
             ? pendingReason(feminine: person.gender == 'F')
             : null,
         onPressed: () => unawaited(_cancel()),
@@ -829,8 +846,110 @@ class _PaymentDetailsState extends State<_PaymentDetails>
           ),
           _fact(kPaidOnColumn, paid),
           _fact(kMethodColumn, _figure(_method(row))),
+          // Paid in part: the balance it left.
+          if (row.isPartial) _fact(kBalanceFact, _figure(formatAmount(row.leftCents), color: AppTheme.modifiedAccent)),
         ],
       ),
+    );
+  }
+
+  // A package, a fee or hours ahead paid in part: under the facts, the whole, what was paid, each balance left.
+  Widget _purchaseParts()
+  {
+    final TextStyle cell = GoogleFonts.plusJakartaSans(
+      fontSize: 15,
+      fontWeight: FontWeight.w600,
+      color: AppTheme.trialOceanText,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final DateTime? paidOn = row.paidOn;
+
+    Widget line(Widget label, int cents, {required Color colour, bool total = false})
+    {
+      return Container(
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        decoration: BoxDecoration(
+          border: Border(top: total ? BorderSide.none : BorderSide(color: _rowRule)),
+        ),
+        child: Row(
+          children: [
+            Expanded(child: Align(alignment: Alignment.centerLeft, child: label)),
+            const SizedBox(width: 12),
+            Text(formatAmount(cents), style: cell.copyWith(fontWeight: total ? FontWeight.w800 : FontWeight.w700, color: colour)),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        line(
+          Text(kSettleTotal, style: cell.copyWith(fontWeight: FontWeight.w800)),
+          row.wholeCents ?? row.amountCents,
+          colour: AppTheme.trialOceanText,
+          total: true,
+        ),
+        if (paidOn != null)
+          line(Text(paidOnWords(paidOn), style: cell), row.amountCents, colour: AppTheme.trialTealDeepText),
+        for (final BalanceStep step in row.balanceSteps)
+          line(
+            Wrap(
+              spacing: 10,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(kBalanceFact, style: cell),
+                if (step.paidOn case final DateTime day)
+                  Text(
+                    balancePaidOnWords(day),
+                    style: cell.copyWith(fontWeight: FontWeight.w500, color: AppTheme.trialMutedText),
+                  )
+                else
+                  const PaymentDueFlag(height: 24, fontSize: 12.5),
+              ],
+            ),
+            step.cents,
+            colour: step.paidOn != null ? AppTheme.trialTealDeepText : AppTheme.modifiedAccent,
+          ),
+      ],
+    );
+  }
+
+  // A balance says which part payment left it; anything else paid in part, what it paid and left.
+  Widget _factsPill()
+  {
+    final String? leftBy = row.isBalance ? balanceLeftByLine(row) : null;
+    final bool parts = row.partsUnderFacts;
+
+    if (leftBy == null && !parts)
+    {
+      return _facts();
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _facts(),
+        if (leftBy != null) ...[
+          const SizedBox(height: 16),
+          Text(
+            leftBy,
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              height: 1.4,
+              color: AppTheme.trialMutedText,
+            ),
+          ),
+        ],
+        if (parts) ...[
+          const SizedBox(height: 16),
+          Divider(height: 1, thickness: 1.5, color: _closingRule),
+          _purchaseParts(),
+        ],
+      ],
     );
   }
 
@@ -861,8 +980,8 @@ class _PaymentDetailsState extends State<_PaymentDetails>
       child: Row(
         children: [
           Expanded(flex: 6, child: Text(kSettleTotal, style: total)),
-          centred(Text(hoursText(row.minutes), style: total)),
-          if (third) centred(Text(formatAmount(row.amountCents), style: total)),
+          centred(Text(hoursText(row.lessonsMinutes), style: total)),
+          if (third) centred(Text(formatAmount(row.lessonsCents), style: total)),
         ],
       ),
     );
@@ -952,8 +1071,74 @@ class _PaymentDetailsState extends State<_PaymentDetails>
             ),
           ),
         if (!row.countsDown) _totalRow(third),
+        // Hours paid in part: their cost column carries what was paid and left.
+        if (row.partsUnderLessons) ..._paidAndBalances(third),
       ],
     );
+  }
+
+  // Paid in part: under the lessons' total, what this payment paid, then each balance it left.
+  List<Widget> _paidAndBalances(bool third)
+  {
+    final TextStyle cell = GoogleFonts.plusJakartaSans(
+      fontSize: 15,
+      fontWeight: FontWeight.w600,
+      color: AppTheme.trialOceanText,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+
+    Widget line(Widget label, int cents, {required bool paid})
+    {
+      return Container(
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: _rowRule))),
+        child: Row(
+          children: [
+            Expanded(flex: 6, child: Align(alignment: Alignment.centerLeft, child: label)),
+            const Expanded(flex: 2, child: SizedBox()),
+            if (third)
+              Expanded(
+                flex: 2,
+                child: Center(
+                  child: Text(
+                    formatAmount(cents),
+                    style: cell.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: paid ? AppTheme.trialTealDeepText : AppTheme.modifiedAccent,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+
+    final DateTime? paidOn = row.paidOn;
+
+    return [
+      if (paidOn != null) line(Text(paidOnWords(paidOn), style: cell), row.amountCents, paid: true),
+      for (final BalanceStep step in row.balanceSteps)
+        line(
+          Wrap(
+            spacing: 10,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(kBalanceFact, style: cell),
+              if (step.paidOn case final DateTime day)
+                Text(
+                  balancePaidOnWords(day),
+                  style: cell.copyWith(fontWeight: FontWeight.w500, color: AppTheme.trialMutedText),
+                )
+              else
+                const PaymentDueFlag(height: 24, fontSize: 12.5),
+            ],
+          ),
+          step.cents,
+          paid: step.paidOn != null,
+        ),
+    ];
   }
 
   @override
@@ -967,7 +1152,7 @@ class _PaymentDetailsState extends State<_PaymentDetails>
       closeTourId: widget.readOnly ? kTourPaymentClose : null,
       // What was paid, then the lessons it covers: a package's hours as the status card's bar over them.
       children: [
-        DesktopTourTarget(id: widget.readOnly ? kTourPaymentFacts : null, child: AppDialogPill(child: _facts())),
+        DesktopTourTarget(id: widget.readOnly ? kTourPaymentFacts : null, child: AppDialogPill(child: _factsPill())),
         if (row.lessons.isNotEmpty)
           DesktopTourTarget(
             id: widget.readOnly ? kTourPaymentLessons : null,

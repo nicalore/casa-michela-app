@@ -12,8 +12,10 @@ import '../../../shared/widgets/app_dialog_footer.dart';
 import '../../../shared/widgets/app_dropdown_field.dart';
 import '../../../shared/widgets/app_field_label.dart';
 import '../../../shared/widgets/app_gradient_button.dart';
+import '../../../shared/widgets/app_segmented_switch.dart';
 import '../../../shared/widgets/app_text_field.dart';
 import '../../../shared/widgets/date_input_formatters.dart';
+import '../../../shared/widgets/snackbar.dart';
 import '../../association/tabs/opening_hours/calendar_bounds.dart' show kAssociationFoundedOn;
 import '../../association/tabs/opening_hours/hours_date_field.dart';
 import '../edit/homework_tariffs.dart';
@@ -498,6 +500,151 @@ class _QuarterMinutesFieldState extends State<QuarterMinutesField>
           ],
         ),
       ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------- part payment
+
+// An administrator's part payment: the money received pays what the window sells, the rest is a balance.
+class PartialPayment
+{
+  bool on = false;
+  final TextEditingController paid = TextEditingController();
+
+  // What the money received leaves due; the total while nothing valid is written.
+  int stillDue(int total)
+  {
+    final int? cents = parseAmountCents(paid.text);
+
+    return cents == null || cents <= 0 || cents > total ? total : total - cents;
+  }
+
+  // Null when refused, told by a snackbar; else the money received, null inside when it is the whole.
+  ({int? cents})? read(BuildContext context, int total)
+  {
+    if (!on)
+    {
+      return (cents: null);
+    }
+
+    final int? cents = parseAmountCents(paid.text);
+    final String? refusal = cents == null || cents <= 0
+        ? kInvalidAmountMessage
+        : (cents > total ? kPaidOverTotal : null);
+
+    if (refusal != null)
+    {
+      CustomSnackBar.show(context: context, message: refusal, isError: true);
+
+      return null;
+    }
+
+    return (cents: cents == total ? null : cents);
+  }
+
+  void dispose() => paid.dispose();
+}
+
+// The field of the money received in a part payment.
+const double kPaidNowWidth = 150;
+
+TextStyle _partialStyle(double size, FontWeight weight, Color color)
+{
+  return GoogleFonts.plusJakartaSans(
+    fontSize: size,
+    fontWeight: weight,
+    color: color,
+    fontFeatures: const [FontFeature.tabularFigures()],
+  );
+}
+
+// «Pagamento parziale» Sì / No, then «Importo pagato» and «Resta da pagare»: label at the left, value at the right.
+class PartialPaymentRows extends StatelessWidget
+{
+  final PartialPayment input;
+  // Null while the window's figures are not valid: the field starts empty then.
+  final int? total;
+  final VoidCallback onChanged;
+  final EdgeInsetsGeometry padding;
+
+  const PartialPaymentRows({
+    super.key,
+    required this.input,
+    required this.total,
+    required this.onChanged,
+    this.padding = EdgeInsets.zero,
+  });
+
+  Widget _row(String label, Widget value, {double top = 14})
+  {
+    return Padding(
+      padding: EdgeInsets.only(top: top),
+      child: Row(
+        children: [
+          Expanded(child: Text(label, style: _partialStyle(15.5, FontWeight.w700, AppTheme.trialOceanText))),
+          value,
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context)
+  {
+    final int? total = this.total;
+
+    return Padding(
+      padding: padding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _row(
+            kPartialPaymentLabel,
+            AppSegmentedSwitch(
+              value: input.on,
+              hugContent: true,
+              onChanged: (value)
+              {
+                input.on = value;
+
+                // Starts at the total: lowered, the rest stays due.
+                if (value && input.paid.text.trim().isEmpty && total != null)
+                {
+                  input.paid.text = formatAmount(total);
+                }
+
+                onChanged();
+              },
+            ),
+            top: 16,
+          ),
+          if (input.on) ...[
+            _row(
+              kPaidNowLabel,
+              SizedBox(
+                width: kPaidNowWidth,
+                child: AppTextField(
+                  controller: input.paid,
+                  label: kPaidNowLabel,
+                  showLabel: false,
+                  nothingAbove: true,
+                  hintText: tr('Es. 10,00', 'E.g. 10.00'),
+                  keyboardType: TextInputType.number,
+                  onChanged: (_) => onChanged(),
+                ),
+              ),
+            ),
+            _row(
+              kStillDueLabel,
+              Text(
+                formatAmount(total == null ? 0 : input.stillDue(total)),
+                style: _partialStyle(16.5, FontWeight.w800, AppTheme.modifiedAccent),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

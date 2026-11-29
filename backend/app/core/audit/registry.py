@@ -268,7 +268,7 @@ AUDIT_RULES: Final[dict[RouteKey, AuditRule]] = {
     ("POST", "/people/{tax_code}/re-enrollment"): AuditRule(
         "Re-enrollment",
         path_params=("tax_code",),
-        body_fields=("start_date", "payment_method"),
+        body_fields=("start_date", "payment_method", "paid_cents"),
     ),
     ("PUT", "/people/{tax_code}/collaboration"): AuditRule(
         "Collaboration change",
@@ -286,17 +286,17 @@ AUDIT_RULES: Final[dict[RouteKey, AuditRule]] = {
     ("POST", "/people/{tax_code}/payments/renewal"): AuditRule(
         "Student renewal",
         path_params=("tax_code",),
-        body_fields=("amount_cents", "package_hours"),
+        body_fields=("amount_cents", "package_hours", "paid_cents"),
     ),
     ("POST", "/people/{tax_code}/payments/tariff"): AuditRule(
         "Student tariff change",
         path_params=("tax_code",),
-        body_fields=("kind", "amount_cents", "package_hours"),
+        body_fields=("kind", "amount_cents", "package_hours", "paid_cents"),
     ),
     ("POST", "/people/{tax_code}/payments/ahead"): AuditRule(
         "Student hours paid ahead",
         path_params=("tax_code",),
-        body_fields=("minutes", "cents_per_hour"),
+        body_fields=("minutes", "cents_per_hour", "paid_cents"),
     ),
     ("POST", "/people/{tax_code}/payments/settlement"): AuditRule(
         "Student hours settlement",
@@ -306,7 +306,7 @@ AUDIT_RULES: Final[dict[RouteKey, AuditRule]] = {
     ("POST", "/people/{tax_code}/payments/settlements"): AuditRule(
         "Settlement of what is owed",
         path_params=("tax_code",),
-        body_fields=("fee_ids",),
+        body_fields=("fee_ids", "balance_ids", "paid_cents"),
     ),
     ("POST", "/people/{tax_code}/payments/fees/{fee_id}/settlement"): AuditRule(
         "Membership fee settlement",
@@ -330,6 +330,10 @@ AUDIT_RULES: Final[dict[RouteKey, AuditRule]] = {
     ("DELETE", "/people/{tax_code}/payments/fees/{fee_id}/settlement"): AuditRule(
         "Membership fee payment cancellation",
         path_params=("tax_code", "fee_id"),
+    ),
+    ("DELETE", "/people/{tax_code}/payments/balances/{balance_id}/settlement"): AuditRule(
+        "Balance payment cancellation",
+        path_params=("tax_code", "balance_id"),
     ),
     ("PUT", "/standard-tariffs/levels/{level}"): AuditRule(
         "Standard tariffs change",

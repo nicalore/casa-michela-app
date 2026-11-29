@@ -15,6 +15,7 @@ class OwedItemResponse(BaseModel):
         "WEEKEND_ONLINE",
         "MEMBERSHIP_FEE",
         "INSURANCE_FEE",
+        "BALANCE",
     ]
     # Null while the pupil's initial set-up is still to do.
     cents: int | None
@@ -33,6 +34,13 @@ class OwedItemResponse(BaseModel):
     opening: bool = False
     # Fees only.
     fee_id: int | None = None
+    # Balances only: the row, and what it is of (an hours' line, a purchase or a
+    # fee), with the purchase's figures.
+    balance_id: int | None = None
+    balance_of: str | None = None
+    package_hours: int | None = None
+    month: date | None = None
+    ahead_minutes: int | None = None
 
 
 class DebtorResponse(BaseModel):

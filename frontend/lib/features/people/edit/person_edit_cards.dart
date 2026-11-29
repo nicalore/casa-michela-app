@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/constants/field_limits.dart';
 import '../../../core/language/app_language.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/money.dart';
 import '../../../core/utils/phone_number.dart';
 import '../../../core/utils/rome_clock.dart';
 import '../../../shared/widgets/app_field_label.dart';
@@ -28,7 +29,15 @@ import '../../association/models/standard_tariffs_item.dart';
 import '../../association/tabs/tariffs/tariffs_strings.dart' show kTariffLevelLabels, tariffOffFor;
 import '../models/student_payments_item.dart';
 import '../utils/payments_strings.dart'
-    show changeQueuedReason, currentTariff, feePaymentBlock, kPackagePaymentBlock, tariffCost;
+    show
+        changeQueuedReason,
+        currentTariff,
+        feePaymentBlock,
+        kPackagePaymentBlock,
+        kPaidNowLabel,
+        kPartialPaymentLabel,
+        kStillDueLabel,
+        tariffCost;
 import 'homework_tariffs.dart';
 import 'person_edit_form.dart';
 import 'widgets/person_chip_group_field.dart';
@@ -98,6 +107,17 @@ String get kKeptMembershipNote => tr(
   'Non si può scegliere: ci sono pagamenti registrati nel periodo di iscrizione.',
   'Cannot be chosen: there are payments recorded in the enrolment period.',
 );
+// Someone who is no member joins through ISCRIVI, under the personal details: never in an edit.
+String get kEnrolFirstNote => tr('Per iscrivere questa persona usa ISCRIVI.', 'To enrol this person use ENROL.');
+// ISCRIVI of a parent: the parent's role stays.
+String get kParentStaysNote => tr(
+  'Non si può togliere: si sta iscrivendo un genitore.',
+  'Cannot be removed: a parent is being enrolled.',
+);
+String get kParentOnlyMemberNote => tr(
+  'Non si può scegliere: si sta iscrivendo un genitore.',
+  'Cannot be chosen: a parent is being enrolled.',
+);
 
 // An option off keeps its own words; the reason shows on hover.
 Widget _offWithReason(String? reason, Widget card)
@@ -148,7 +168,9 @@ class InvolvementCard extends StatelessWidget
           },
         ),
         _offWithReason(
-          ctx.form.keepsSomeRole ? kKeptRolesNote : null,
+          ctx.form.joinsOnlyThroughEnrol
+              ? kEnrolFirstNote
+              : (ctx.form.keepsParentRole ? kParentOnlyMemberNote : (ctx.form.keepsSomeRole ? kKeptRolesNote : null)),
           AppChoiceCard(
             icon: Icons.card_membership_rounded,
             title: feminine ? tr('Solo socia', 'Member only') : tr('Solo socio', 'Member only'),
@@ -158,7 +180,7 @@ class InvolvementCard extends StatelessWidget
               'Pays the membership fee regularly to support '
               'the Association, but holds no role.',
             ),
-            disabled: ctx.form.keepsSomeRole,
+            disabled: ctx.form.keepsSomeRole || ctx.form.joinsOnlyThroughEnrol || ctx.form.keepsParentRole,
             selected: ctx.form.involvementType == 1,
             onSelected: (_)
             {
@@ -251,14 +273,17 @@ class RolesCard extends StatelessWidget
   {
     final bool kept = ctx.form.isRoleKept(role.id);
     final bool feminine = ctx.form.genderValue == 'F';
+    // Every role but a parent's makes a member.
+    final bool enrolFirst = ctx.form.joinsOnlyThroughEnrol && role.id != 'GENITORE';
+    final bool parentStays = ctx.form.keepsParentRole && role.id == 'GENITORE';
 
     return _offWithReason(
-      kept ? kKeptRoleNote : null,
+      enrolFirst ? kEnrolFirstNote : (parentStays ? kParentStaysNote : (kept ? kKeptRoleNote : null)),
       AppChoiceCard(
         icon: _icons[role.id] ?? Icons.person_outline,
         title: role.labelFor(feminine: feminine),
         subtitle: role.descriptionFor(feminine: feminine),
-        disabled: kept,
+        disabled: kept || enrolFirst || parentStays,
         selected: ctx.form.selectedRoles.contains(role.id),
         onSelected: (selected)
         {
@@ -312,19 +337,23 @@ class AssociationCard extends StatelessWidget
       mainAxisSize: MainAxisSize.min,
       spacing: _choiceGap,
       children: [
-        AppChoiceCard(
-          icon: Icons.person_outlined,
-          title: tr('Sì', 'Yes'),
-          subtitle: tr(
-            'Il genitore aderisce all\'Associazione e versa la quota annuale.',
-            'The parent joins the Association and pays the annual fee.',
+        _offWithReason(
+          ctx.form.joinsOnlyThroughEnrol ? kEnrolFirstNote : null,
+          AppChoiceCard(
+            icon: Icons.person_outlined,
+            title: tr('Sì', 'Yes'),
+            subtitle: tr(
+              'Il genitore aderisce all\'Associazione e versa la quota annuale.',
+              'The parent joins the Association and pays the annual fee.',
+            ),
+            disabled: ctx.form.joinsOnlyThroughEnrol,
+            selected: ctx.form.parentIsMember == true,
+            onSelected: (_)
+            {
+              ctx.form.parentIsMember = true;
+              ctx.onChanged();
+            },
           ),
-          selected: ctx.form.parentIsMember == true,
-          onSelected: (_)
-          {
-            ctx.form.parentIsMember = true;
-            ctx.onChanged();
-          },
         ),
         _offWithReason(
           ctx.form.keepsMembership ? kKeptMembershipNote : null,
@@ -731,7 +760,7 @@ class ConsentsCard extends StatelessWidget
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (ctx.form.isCreation) ...[
+          if (ctx.form.isCreation || ctx.form.firstEnrolment) ...[
           _consent(
             label: tr('Statuto', 'Statute'),
             description: tr(
@@ -1424,11 +1453,13 @@ class _PaymentCardState extends State<PaymentCard>
     );
   }
 
-  // Always paid with the enrolment: only the amount is asked.
+  // Paid with the enrolment: only the amount is asked; January's renewal may leave it owed.
   Widget _fee({
     required String label,
     required TextEditingController controller,
     required String errorKey,
+    required bool paid,
+    required ValueChanged<bool> onPaid,
   })
   {
     return Column(
@@ -1446,9 +1477,13 @@ class _PaymentCardState extends State<PaymentCard>
             hintText: kRateHint,
             keyboardType: TextInputType.number,
             errorText: ctx.errors[errorKey],
-            onChanged: (_) => ctx.clearError(errorKey),
+            onChanged: (_) => _typed(errorKey),
           ),
         ),
+        if (ctx.form.januaryRenewal) ...[
+          const SizedBox(height: 12),
+          _paidSwitch(value: paid, feminine: true, onChanged: onPaid),
+        ],
       ],
     );
   }
@@ -1469,11 +1504,15 @@ class _PaymentCardState extends State<PaymentCard>
         label: membershipFeeLabel(year),
         controller: form.membershipFeeCtrl,
         errorKey: 'quotaIscrizione',
+        paid: form.membershipFeePaid,
+        onPaid: (paid) => form.membershipFeePaid = paid,
       ),
       _fee(
         label: insuranceFeeLabel(year),
         controller: form.insuranceFeeCtrl,
         errorKey: 'quotaAssicurazione',
+        paid: form.insuranceFeePaid,
+        onPaid: (paid) => form.insuranceFeePaid = paid,
       ),
     );
   }
@@ -1568,6 +1607,96 @@ class _PaymentCardState extends State<PaymentCard>
     );
   }
 
+  // Something paid with the enrolment: «Pagamento parziale» Sì / No, then the money received and what stays due.
+  Widget? _partial()
+  {
+    final PersonEditForm form = ctx.form;
+
+    if (!form.asksPartialPayment)
+    {
+      return null;
+    }
+
+    final int? total = form.enrolmentTotal;
+    final int? paid = parseAmountCents(form.paidNowCtrl.text);
+    final int due = total == null ? 0 : (paid == null || paid <= 0 || paid > total ? total : total - paid);
+
+    Widget block(String label, Widget child)
+    {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AppFieldLabel(label),
+          const SizedBox(height: 10),
+          child,
+        ],
+      );
+    }
+
+    return Wrap(
+      spacing: _paymentColumnGap,
+      runSpacing: _feeGap,
+      children: [
+        block(
+          kPartialPaymentLabel,
+          AppSegmentedSwitch(
+            value: form.partialPaid,
+            hugContent: true,
+            onChanged: (value)
+            {
+              form.partialPaid = value;
+
+              // Starts at the total: lowered, the rest stays due.
+              if (value && form.paidNowCtrl.text.trim().isEmpty && total != null)
+              {
+                form.paidNowCtrl.text = formatAmount(total);
+              }
+
+              _typed('importoPagato');
+            },
+          ),
+        ),
+        if (form.partialPaid) ...[
+          block(
+            kPaidNowLabel,
+            SizedBox(
+              width: _feeAmountWidth,
+              child: AppTextField(
+                controller: form.paidNowCtrl,
+                label: kPaidNowLabel,
+                showLabel: false,
+                hintText: kRateHint,
+                keyboardType: TextInputType.number,
+                errorText: ctx.errors['importoPagato'],
+                onChanged: (_) => _typed('importoPagato'),
+              ),
+            ),
+          ),
+          block(
+            kStillDueLabel,
+            SizedBox(
+              height: AppTextField.boxHeightOf(context),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                widthFactor: 1,
+                child: Text(
+                  formatAmount(due),
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.modifiedAccent,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context)
   {
@@ -1575,6 +1704,7 @@ class _PaymentCardState extends State<PaymentCard>
       builder: (context, constraints)
       {
         final Widget? top = _top(constraints.maxWidth >= _paymentColumnsWidth);
+        final Widget? partial = _partial();
 
         return Column(
           mainAxisSize: MainAxisSize.min,
@@ -1589,6 +1719,13 @@ class _PaymentCardState extends State<PaymentCard>
                   child: Divider(height: 1, thickness: 1, color: AppTheme.trialLine),
                 ),
               _method(),
+            ],
+            if (partial != null) ...[
+              Padding(
+                padding: EdgeInsets.symmetric(vertical: _paymentBlockGap),
+                child: Divider(height: 1, thickness: 1, color: AppTheme.trialLine),
+              ),
+              partial,
             ],
           ],
         );

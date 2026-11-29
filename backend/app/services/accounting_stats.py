@@ -13,6 +13,7 @@ from app.core.alphabetical_order import alphabetical_key
 from app.models.accounting_opening import TeacherOpening
 from app.models.confirmed_hours import ConfirmedBand, ConfirmedHours
 from app.models.membership_fee import MembershipFee
+from app.models.payment_balance import PaymentBalance
 from app.models.person import Person
 from app.models.staff import CollaborationTypeEnum
 from app.models.standard_tariff import StandardTariff
@@ -270,7 +271,7 @@ async def accounting_stats(
         select(
             MembershipFee.member_tax_code,
             MembershipFee.paid_on,
-            MembershipFee.amount_cents,
+            func.coalesce(MembershipFee.paid_cents, MembershipFee.amount_cents),
             Student.tax_code,
         )
         .outerjoin(Student, Student.tax_code == MembershipFee.member_tax_code)
@@ -287,6 +288,37 @@ async def accounting_stats(
 
             if in_period(paid_on):
                 paid_by[member] += cents
+
+    # Balances count as what they are left of: hours as payments, fees as fees.
+    balances = await db.execute(
+        select(
+            PaymentBalance.member_tax_code,
+            PaymentBalance.paid_on,
+            func.coalesce(PaymentBalance.paid_cents, PaymentBalance.amount_cents),
+            StudentPayment,
+            Student.tax_code,
+        )
+        .outerjoin(StudentPayment, StudentPayment.id == PaymentBalance.payment_id)
+        .outerjoin(Student, Student.tax_code == PaymentBalance.member_tax_code)
+        .where(PaymentBalance.paid_on >= start, PaymentBalance.paid_on < end),
+    )
+
+    for member, paid_on, cents, root, pupil in balances.tuples():
+        if paid_on is None:
+            continue
+
+        figures = figures_of(paid_on)
+        figures.total_income_cents += cents
+        figures.income_by_kind[_income_kind(root) if root else "FEES"] += cents
+
+        if pupil is not None:
+            figures.income_cents += cents
+
+            if in_period(paid_on):
+                paid_by[member] += cents
+
+        if root is not None and counted(paid_on):
+            counted_income += cents
 
     hours = await db.execute(
         select(
@@ -425,14 +457,19 @@ async def _fee_pupils(
     if not months or lesson_cost is None:
         return []
 
+    # Each month's fee at its price; what came in of it, balances paid included.
     fees: dict[str, dict[date, int]] = defaultdict(dict)
+    paid: dict[str, int] = defaultdict(int)
+    owners: dict[int, str] = {}
 
-    for pupil, month, cents in (
+    for payment_id, pupil, month, cash, whole in (
         await db.execute(
             select(
+                StudentPayment.id,
                 StudentPayment.student_tax_code,
                 StudentPayment.month,
                 StudentPayment.amount_cents,
+                StudentPayment.whole_cents,
             ).where(
                 StudentPayment.kind == StudentPaymentKindEnum.MONTH,
                 StudentPayment.month.in_(months),
@@ -440,10 +477,26 @@ async def _fee_pupils(
         )
     ).tuples():
         if month is not None:
-            fees[pupil][month] = fees[pupil].get(month, 0) + cents
+            fees[pupil][month] = fees[pupil].get(month, 0) + (whole or cash)
+            paid[pupil] += cash
+            owners[payment_id] = pupil
 
     if not fees:
         return []
+
+    for payment_id, cash in (
+        await db.execute(
+            select(
+                PaymentBalance.payment_id,
+                func.coalesce(PaymentBalance.paid_cents, PaymentBalance.amount_cents),
+            ).where(
+                PaymentBalance.payment_id.in_(owners),
+                PaymentBalance.paid_on.is_not(None),
+            ),
+        )
+    ).tuples():
+        if payment_id is not None:
+            paid[owners[payment_id]] += cash
 
     minutes: dict[str, int] = defaultdict(int)
 
@@ -475,7 +528,7 @@ async def _fee_pupils(
             tax_code=pupil,
             fee_cents=by_month[max(by_month)],
             months=len(by_month),
-            paid_cents=sum(by_month.values()),
+            paid_cents=paid[pupil],
             minutes=minutes[pupil],
             cost_cents=round(minutes[pupil] * lesson_cost / 60),
             even_minutes=_even_minutes(by_month[max(by_month)], lesson_cost),

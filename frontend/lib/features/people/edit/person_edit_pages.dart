@@ -15,6 +15,9 @@ enum PersonEditPurpose
 
   // The year in course for someone on file: start, school year, payments.
   reEnroll,
+
+  // Someone on file who is no member yet joins: the edit with roles, consents, the year in course and its fees.
+  enroll,
 }
 
 enum PersonEditStepId
@@ -93,9 +96,14 @@ List<PersonEditCard> associativeCardsFor(PersonEditForm form)
   final bool onlyParent = form.isOnlyParentNotMember;
   final bool feminine = form.genderValue == 'F';
 
+  // ISCRIVI: the year in course alone, from the day it starts.
   if (!onlyParent)
   {
-    cards.add(PersonEditCard(PersonEditCardId.memberships, label: tr('Iscrizioni', 'Enrolments')));
+    cards.add(
+      form.firstEnrolment
+          ? PersonEditCard(PersonEditCardId.reEnrollment, label: tr('Iscrizione', 'Enrolment'))
+          : PersonEditCard(PersonEditCardId.memberships, label: tr('Iscrizioni', 'Enrolments')),
+    );
   }
 
   if (roles.contains('AMMINISTRATORE'))
@@ -247,7 +255,8 @@ List<PersonEditStep> buildEditSteps(
   final bool feminine = form.genderValue == 'F';
 
   final bool asksType = purpose == PersonEditPurpose.edit ||
-      purpose == PersonEditPurpose.create;
+      purpose == PersonEditPurpose.create ||
+      purpose == PersonEditPurpose.enroll;
 
   if (asksType)
   {
@@ -322,7 +331,8 @@ List<PersonEditStep> buildEditSteps(
   }
 
   final bool asksRelations = purpose == PersonEditPurpose.edit ||
-      purpose == PersonEditPurpose.create;
+      purpose == PersonEditPurpose.create ||
+      purpose == PersonEditPurpose.enroll;
 
   if (asksRelations && form.isMinor)
   {

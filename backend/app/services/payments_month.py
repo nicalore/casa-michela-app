@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.member import PaymentMethodEnum
 from app.models.membership_fee import MembershipFee, MembershipFeeKindEnum
+from app.models.payment_balance import PaymentBalance
 from app.models.person import Person
 from app.models.student_payment import (
     StudentPayment,
@@ -14,6 +15,7 @@ from app.models.student_payment import (
     StudentPaymentKindEnum,
 )
 from app.services.member_roles import roles_of
+from app.services.payment_balances import origin_of
 from app.services.worked_hours import month_after
 
 _FEE_KINDS: Final[dict[MembershipFeeKindEnum, str]] = {
@@ -36,6 +38,8 @@ class MonthPayment:
     ahead_minutes: int | None = None
     minutes: int | None = None
     year: int | None = None
+    # Balances: what it is of (an hours' line, a purchase or a fee).
+    balance_of: str | None = None
     first_name: str = ""
     last_name: str = ""
     roles: tuple[str, ...] = ()
@@ -105,13 +109,14 @@ async def month_payments(db: AsyncSession, month: date) -> list[MonthPayment]:
                 created_at=fee.created_at,
                 tax_code=fee.member_tax_code,
                 kind=_FEE_KINDS[fee.kind],
-                amount_cents=fee.amount_cents,
+                amount_cents=fee.cash_cents,
                 payment_method=fee.payment_method,
                 payment_method_other=fee.payment_method_other,
                 year=fee.year,
             )
         )
 
+    rows += await _balances_paid(db, month, end)
     codes = {row.tax_code for row in rows}
 
     if not codes:
@@ -138,3 +143,54 @@ async def month_payments(db: AsyncSession, month: date) -> list[MonthPayment]:
         key=lambda row: (row.paid_on, row.created_at),
         reverse=True,
     )
+
+
+# Balances paid in the month, each with what it is of.
+async def _balances_paid(db: AsyncSession, month: date, end: date) -> list[MonthPayment]:
+    balances = list(
+        await db.scalars(
+            select(PaymentBalance).where(
+                PaymentBalance.paid_on >= month,
+                PaymentBalance.paid_on < end,
+            ),
+        ),
+    )
+    payment_ids = {balance.payment_id for balance in balances if balance.payment_id}
+    fee_ids = {balance.fee_id for balance in balances if balance.fee_id}
+    payments = {
+        payment.id: payment
+        for payment in await db.scalars(
+            select(StudentPayment).where(StudentPayment.id.in_(payment_ids)),
+        )
+    }
+    fees = {
+        fee.id: fee
+        for fee in await db.scalars(
+            select(MembershipFee).where(MembershipFee.id.in_(fee_ids)),
+        )
+    }
+    rows: list[MonthPayment] = []
+
+    for balance in balances:
+        if balance.paid_on is None:
+            continue
+
+        origin = origin_of(balance, payments, fees)
+        rows.append(
+            MonthPayment(
+                paid_on=balance.paid_on,
+                created_at=balance.created_at,
+                tax_code=balance.member_tax_code,
+                kind="BALANCE",
+                amount_cents=balance.cash_cents,
+                payment_method=balance.payment_method,
+                payment_method_other=balance.payment_method_other,
+                package_hours=origin.package_hours,
+                month=origin.month,
+                ahead_minutes=origin.ahead_minutes,
+                year=origin.year,
+                balance_of=origin.kind,
+            ),
+        )
+
+    return rows

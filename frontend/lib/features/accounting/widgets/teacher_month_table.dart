@@ -18,12 +18,13 @@ import '../../../shared/widgets/app_gradient_button.dart';
 import '../../../shared/widgets/app_segmented_tabs.dart';
 import '../../../shared/widgets/app_text_link.dart';
 import '../../../shared/widgets/app_tooltip.dart';
+import '../../../shared/widgets/hover_gold_frame.dart';
 import '../../../shared/widgets/page_density.dart';
 import '../models/teacher_month_items.dart';
 import '../utils/accounting_strings.dart';
 import 'receipt_cell.dart';
 import '../utils/opening_strings.dart' show kOpeningPending;
-import 'hours_table_parts.dart' show HoursPart;
+import 'hours_table_parts.dart' show HoursPart, hoursHoverRow;
 import 'opening_pending_pill.dart';
 import 'summary_search.dart';
 
@@ -178,21 +179,23 @@ class TeacherMonthTable extends StatelessWidget
 
         // Too narrow even with the menu: the names stay, the rest scrolls beside them.
         final Widget body = columns.scrolls
-            ? Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // The rule is drawn over the names' edge: it takes none of their room.
-                  Container(
-                    width: columns.name,
-                    foregroundDecoration: BoxDecoration(border: Border(right: _groupSide)),
-                    child: _part(columns, _Part.pinned),
-                  ),
-                  Expanded(
-                    child: _SideScroll(
-                      child: SizedBox(width: columns.width - columns.name, child: _part(columns, _Part.scrolled)),
+            ? HoverGoldRows(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // The rule is drawn over the names' edge: it takes none of their room.
+                    Container(
+                      width: columns.name,
+                      foregroundDecoration: BoxDecoration(border: Border(right: _groupSide)),
+                      child: _part(columns, _Part.pinned),
                     ),
-                  ),
-                ],
+                    Expanded(
+                      child: _SideScroll(
+                        child: SizedBox(width: columns.width - columns.name, child: _part(columns, _Part.scrolled)),
+                      ),
+                    ),
+                  ],
+                ),
               )
             : _part(columns, _Part.whole);
 
@@ -1072,7 +1075,13 @@ class _Row extends StatelessWidget
       child: _cellsOf(cells, part),
     );
 
-    final Widget line = SummarySearchRow(search: search, name: row.fullName, part: part, child: box);
+    // Under the pointer the whole line lights; only the name opens the record.
+    final Widget line = SummarySearchRow(
+      search: search,
+      name: row.fullName,
+      part: part,
+      child: hoursHoverRow(part: part, rowKey: row.taxCode, child: box),
+    );
 
     // A file dropped on a paid teacher's row is their receipt for the month.
     if (!_takesReceipt)

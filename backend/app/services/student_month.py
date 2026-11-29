@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.alphabetical_order import alphabetical_key
+from app.models.payment_balance import PaymentBalance
 from app.models.person import Person
 from app.models.student_hours import (
     StudentConfirmedBand,
@@ -22,6 +23,7 @@ from app.models.student_payment import (
 from app.models.student_tariff import StudentTariff, TariffKindEnum
 from app.services.enrollment_spans import EnrolledSpan, hours_spans, is_enrolled_on
 from app.services.opening_state import money_from
+from app.services.payment_balances import owed_payment_ids
 from app.services.standard_tariffs import PaymentRates
 from app.services.student_hours import pupil_band_ends
 from app.services.student_payments import (
@@ -42,6 +44,7 @@ StandingKind = Literal[
     "PACKAGE_LEFT",
     "PACKAGE_ENDED",
     "MONTH_PAID",
+    "MONTH_PART_PAID",
     "MONTH_UNPAID",
     "SETTLE",
     "SETTLED",
@@ -121,6 +124,8 @@ class _Ledger:
     spans: list[EnrolledSpan]
     pending: bool = False
     money_from: date | None = None
+    # What part payments of hours and purchases left, paid or not.
+    balances: tuple[PaymentBalance, ...] = ()
 
 
 def _arrived(day: date, end: time, now: datetime) -> bool:
@@ -222,12 +227,15 @@ async def _month_state(
 def standing_of(
     status: PaymentStatus | None,
     payments: Sequence[StudentPayment],
+    owed_cents: int = 0,
+    *,
+    fee_part_paid: bool = False,
 ) -> Standing:
     if status is None:
         return Standing("NONE")
 
     row = status.tariff
-    due = status.due_cents
+    due = status.due_cents + owed_cents
 
     if row.kind == TariffKindEnum.PACKAGE:
         package = status.package
@@ -250,7 +258,10 @@ def standing_of(
 
     if row.kind == TariffKindEnum.MONTHLY:
         if status.month_paid:
-            return Standing("MONTH_PAID", due_cents=due)
+            return Standing(
+                "MONTH_PART_PAID" if fee_part_paid else "MONTH_PAID",
+                due_cents=due,
+            )
 
         if status.state == "RENEW":
             return Standing("MONTH_UNPAID", due_cents=due)
@@ -304,7 +315,24 @@ def _standing(ledger: _Ledger, day: date) -> Standing:
         ledger.rates,
     )
 
-    return standing_of(status, payments)
+    # A balance is owed from the part payment that left it until it is paid.
+    owed = sum(
+        balance.amount_cents
+        for balance in ledger.balances
+        if balance.recorded_on <= day
+        and (balance.paid_on is None or balance.paid_on > day)
+    )
+
+    # The month's fee paid in part, its balance still owed that day.
+    still = owed_payment_ids(ledger.balances, day)
+    fee_part_paid = any(
+        item.id in still
+        and item.kind == StudentPaymentKindEnum.MONTH
+        and item.month == day.replace(day=1)
+        for item in payments
+    )
+
+    return standing_of(status, payments, owed, fee_part_paid=fee_part_paid)
 
 
 def _part(
@@ -394,7 +422,7 @@ def _parts(
             if picked:
                 package = max(picked, key=lambda item: (item.paid_on, item.id))
 
-                return package.amount_cents, package.package_hours
+                return package.price_cents, package.package_hours
 
             return row.amount_cents, row.package_hours
 
@@ -410,7 +438,7 @@ def _parts(
                 None,
             )
 
-            return (row.amount_cents if fee is None else fee.amount_cents), None
+            return (row.amount_cents if fee is None else fee.price_cents), None
 
         return row.amount_cents, None
 
@@ -483,6 +511,17 @@ async def _ledgers(
     tax_codes: Sequence[str],
     now: datetime,
 ) -> dict[str, _Ledger]:
+    # Fees stay out of the standing, and so do their balances.
+    balances: dict[str, list[PaymentBalance]] = defaultdict(list)
+
+    for balance in await db.scalars(
+        select(PaymentBalance).where(
+            PaymentBalance.member_tax_code.in_(tax_codes),
+            PaymentBalance.payment_id.is_not(None),
+        ),
+    ):
+        balances[balance.member_tax_code].append(balance)
+
     return {
         tax_code: _Ledger(
             book.tariffs,
@@ -493,6 +532,7 @@ async def _ledgers(
             book.spans,
             book.pending,
             book.money_from,
+            tuple(balances[tax_code]),
         )
         for tax_code, book in (await pupil_books(db, tax_codes, now)).items()
     }

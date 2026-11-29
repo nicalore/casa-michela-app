@@ -48,15 +48,21 @@ class PupilPaymentFigures(BaseModel):
     # (None) before any was bought.
     package_minutes: int | None
     used_minutes: int | None
+    # The package running was paid in part, the rest still owed.
+    package_part_paid: bool = False
 
-    # This month's fee; due only when it is owed.
+    # This month's fee; paid in part while its balance is owed; due only when it
+    # is owed.
     month_paid: bool
+    month_part_paid: bool = False
     month_due: bool
 
     # This month's confirmed hours, weekend online ones aside: paid by the hour, and
     # to settle (by the hour, past the package, or in a month without its fee).
     paid_minutes: int
     due_minutes: int
+    # Some of them in a day a part payment of hours stopped in.
+    hours_part_paid: bool = False
 
 
 class PupilMonthFigures(BaseModel):

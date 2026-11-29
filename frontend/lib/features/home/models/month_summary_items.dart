@@ -150,7 +150,13 @@ class PupilPaymentFiguresItem
   final int? packageMinutes;
   final int? usedMinutes;
 
+  // The package running was paid in part, the rest still owed.
+  final bool packagePartPaid;
+
   final bool monthPaid;
+
+  // Paid in part, its balance still owed.
+  final bool monthPartPaid;
 
   // Owed this month, not just unpaid.
   final bool monthDue;
@@ -159,14 +165,20 @@ class PupilPaymentFiguresItem
   final int paidMinutes;
   final int dueMinutes;
 
+  // Some of them in the day a part payment's money stopped in.
+  final bool hoursPartPaid;
+
   const PupilPaymentFiguresItem({
     required this.kind,
     this.packageMinutes,
     this.usedMinutes,
+    this.packagePartPaid = false,
     this.monthPaid = false,
+    this.monthPartPaid = false,
     this.monthDue = false,
     this.paidMinutes = 0,
     this.dueMinutes = 0,
+    this.hoursPartPaid = false,
   });
 
   bool get isPackage => kind == 'PACKAGE';
@@ -188,10 +200,13 @@ class PupilPaymentFiguresItem
       kind: json['kind'] as String,
       packageMinutes: json['package_minutes'] as int?,
       usedMinutes: json['used_minutes'] as int?,
+      packagePartPaid: json['package_part_paid'] as bool? ?? false,
       monthPaid: json['month_paid'] as bool? ?? false,
+      monthPartPaid: json['month_part_paid'] as bool? ?? false,
       monthDue: json['month_due'] as bool? ?? false,
       paidMinutes: json['paid_minutes'] as int? ?? 0,
       dueMinutes: json['due_minutes'] as int? ?? 0,
+      hoursPartPaid: json['hours_part_paid'] as bool? ?? false,
     );
   }
 }

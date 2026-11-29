@@ -25,6 +25,12 @@ class OwedItem
   // Every minute comes from the initial set-up.
   final bool opening;
 
+  // Balances: what it is of (an hours' line, a purchase or a fee), with the purchase's figures.
+  final String? balanceOf;
+  final int? packageHours;
+  final DateTime? month;
+  final int? aheadMinutes;
+
   const OwedItem({
     required this.kind,
     required this.cents,
@@ -35,9 +41,14 @@ class OwedItem
     this.days = const [],
     this.interleaved = false,
     this.opening = false,
+    this.balanceOf,
+    this.packageHours,
+    this.month,
+    this.aheadMinutes,
   });
 
   bool get isFee => kind == 'MEMBERSHIP_FEE' || kind == 'INSURANCE_FEE';
+  bool get isBalance => kind == 'BALANCE';
 
   factory OwedItem.fromJson(Map<String, dynamic> json)
   {
@@ -51,6 +62,10 @@ class OwedItem
       days: [for (final day in json['days'] as List<dynamic>? ?? const []) DateTime.parse(day as String)],
       interleaved: json['interleaved'] as bool? ?? false,
       opening: json['opening'] as bool? ?? false,
+      balanceOf: json['balance_of'] as String?,
+      packageHours: json['package_hours'] as int?,
+      month: json['month'] == null ? null : DateTime.parse(json['month'] as String),
+      aheadMinutes: json['ahead_minutes'] as int?,
     );
   }
 }

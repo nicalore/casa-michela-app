@@ -86,7 +86,8 @@ class AheadStatusItem
   }
 }
 
-enum MonthState { paid, due, none }
+// partPaid: paid in part, the rest still owed.
+enum MonthState { paid, partPaid, due, none }
 
 class MonthStateItem
 {
@@ -103,6 +104,7 @@ class MonthStateItem
       state: switch (json['state'])
       {
         'PAID' => MonthState.paid,
+        'PART_PAID' => MonthState.partPaid,
         'DUE' => MonthState.due,
         _ => MonthState.none,
       },
@@ -287,6 +289,22 @@ class PaymentHistoryRow
   // Paid in the app: revoking it refunds it on Stripe.
   final bool refundsInApp;
 
+  // Paid in part: what the item cost; amountCents is what was paid.
+  final int? wholeCents;
+
+  // A balance: the row to settle, what it is of (an hours' line or a fee, the year in year), and the part
+  // payment that left it.
+  final int? balanceId;
+  final String? balanceOf;
+  final DateTime? leftByPaidOn;
+  final int? leftByPaidCents;
+  final int? leftByWholeCents;
+
+  // Paid in part: the balances it left in turn, and what of them is already paid (revoked with it).
+  final List<BalanceStep> balanceSteps;
+  final int laterPaidCents;
+  final bool laterInApp;
+
   const PaymentHistoryRow({
     required this.kind,
     this.paidOn,
@@ -305,12 +323,26 @@ class PaymentHistoryRow
     this.interleaved = false,
     this.paymentId,
     this.refundsInApp = false,
+    this.wholeCents,
+    this.balanceId,
+    this.balanceOf,
+    this.leftByPaidOn,
+    this.leftByPaidCents,
+    this.leftByWholeCents,
+    this.balanceSteps = const [],
+    this.laterPaidCents = 0,
+    this.laterInApp = false,
   });
 
   bool get isPaid => paidOn != null;
   // The year's fees are part of the enrolment: never revoked.
-  bool get canCancel => isPaid && (isFee ? feeId != null && year != romeNow().year : paymentId != null);
+  bool get canCancel => isPaid &&
+      (isFee ? feeId != null && year != romeNow().year : (isBalance ? balanceId != null : paymentId != null));
   bool get isFee => kind == 'MEMBERSHIP_FEE' || kind == 'INSURANCE_FEE';
+  bool get isBalance => kind == 'BALANCE';
+  // Paid in part: the rest is a balance.
+  bool get isPartial => wholeCents != null;
+  int get leftCents => (wholeCents ?? amountCents) - amountCents;
   bool get isPackage => kind == 'PACKAGE';
   bool get isMonth => kind == 'MONTH';
   // By the hour or online at the weekend: both count down what was bought.
@@ -321,7 +353,16 @@ class PaymentHistoryRow
   bool get countsDown => isPackage || isAhead;
 
   // By the hour, so each lesson has its cost.
-  bool get isHours => !isPackage && !isMonth && !isAhead && !isFee;
+  bool get isHours => !isPackage && !isMonth && !isAhead && !isFee && !isBalance;
+
+  // Paid in part, what it paid and left told under its lessons' cost (hours) or under its facts (the rest).
+  bool get partsUnderLessons => isPartial && balanceSteps.isNotEmpty && lessons.isNotEmpty && isHours;
+  bool get partsUnderFacts => isPartial && balanceSteps.isNotEmpty && !partsUnderLessons;
+
+  // What the lessons add up to: a balance has no hours of its own, a part payment paid less than they cost.
+  int get lessonsMinutes => isBalance ? lessons.fold(0, (sum, lesson) => sum + lesson.minutes) : minutes;
+  int get lessonsCents =>
+      isBalance ? lessons.fold(0, (sum, lesson) => sum + (lesson.cents ?? 0)) : (wholeCents ?? amountCents);
 
   DateTime? get firstDay => lessons.isEmpty ? null : lessons.last.day;
   DateTime? get lastDay => lessons.isEmpty ? null : lessons.first.day;
@@ -363,7 +404,35 @@ class PaymentHistoryRow
       interleaved: json['interleaved'] as bool? ?? false,
       paymentId: json['payment_id'] as int?,
       refundsInApp: json['in_app_refund'] as bool? ?? false,
+      wholeCents: json['whole_cents'] as int?,
+      balanceId: json['balance_id'] as int?,
+      balanceOf: json['balance_of'] as String?,
+      leftByPaidOn: json['left_by_paid_on'] == null ? null : DateTime.parse(json['left_by_paid_on'] as String),
+      leftByPaidCents: json['left_by_paid_cents'] as int?,
+      leftByWholeCents: json['left_by_whole_cents'] as int?,
+      balanceSteps: [
+        for (final step in json['balance_steps'] as List<dynamic>? ?? const [])
+          BalanceStep.fromJson(step as Map<String, dynamic>),
+      ],
+      laterPaidCents: json['later_paid_cents'] as int? ?? 0,
+      laterInApp: json['later_in_app'] as bool? ?? false,
     );
+  }
+}
+
+// A balance a part payment left: paid (in part or whole) on a day, or still owed.
+class BalanceStep
+{
+  final DateTime? paidOn;
+  final int cents;
+
+  const BalanceStep({this.paidOn, required this.cents});
+
+  factory BalanceStep.fromJson(Map<String, dynamic> json)
+  {
+    final String? paidOn = json['paid_on'] as String?;
+
+    return BalanceStep(paidOn: paidOn == null ? null : DateTime.parse(paidOn), cents: json['cents'] as int);
   }
 }
 
@@ -472,18 +541,26 @@ class StudentPaymentsItem
     return null;
   }
 
-  // Whether this month's fee is paid, for a monthly tariff.
+  // Whether this month's fee is paid, whole or in part, for a monthly tariff.
   bool monthPaid(DateTime today)
+  {
+    final MonthState? state = monthState(today);
+
+    return state == MonthState.paid || state == MonthState.partPaid;
+  }
+
+  // The strip's state of the month [day] falls in; null outside the school year.
+  MonthState? monthState(DateTime day)
   {
     for (final MonthStateItem month in months ?? const <MonthStateItem>[])
     {
-      if (month.month.year == today.year && month.month.month == today.month)
+      if (month.month.year == day.year && month.month.month == day.month)
       {
-        return month.state == MonthState.paid;
+        return month.state;
       }
     }
 
-    return false;
+    return null;
   }
 
   static PaymentState? _state(String? raw)

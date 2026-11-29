@@ -8,11 +8,11 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_colours.dart';
 import '../../../core/utils/search_terms.dart';
 import '../../../core/utils/week_range.dart';
-import '../../../shared/widgets/app_text_link.dart';
+import '../../../shared/widgets/hover_gold_frame.dart';
 import '../../people/utils/payments_strings.dart' show kTariffKindLabels, tariffCost;
 import '../models/student_month_items.dart';
 import '../utils/accounting_strings.dart';
-import 'hours_table_parts.dart' show HoursPart;
+import 'hours_table_parts.dart' show HoursPart, hoursHoverRow, hoursRowArrow;
 import 'summary_search.dart';
 import 'teacher_month_table.dart' show PendingBandsNote;
 
@@ -50,6 +50,10 @@ const double _loneTitleSide = 12;
 
 // Under a scrolling table, room for its bar.
 const double _scrollBarRoom = 12;
+
+// The arrow closing every row: the whole row opens the record.
+const double _arrowWide = 44;
+const double _arrowCompact = 36;
 
 Color get _headSurface => ThemeColours.of(0xFFF5F8F8);
 Color get _rowLine => ThemeColours.of(0xFFEDF2F1);
@@ -109,20 +113,22 @@ class StudentMonthTable extends StatelessWidget
 
         // Too narrow even when compact: the names stay, the rest scrolls beside them.
         final Widget body = columns.scrolls
-            ? Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: columns.name,
-                    foregroundDecoration: BoxDecoration(border: Border(right: _groupSide)),
-                    child: _part(columns, _Part.pinned),
-                  ),
-                  Expanded(
-                    child: _SideScroll(
-                      child: SizedBox(width: columns.width - columns.name, child: _part(columns, _Part.scrolled)),
+            ? HoverGoldRows(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: columns.name,
+                      foregroundDecoration: BoxDecoration(border: Border(right: _groupSide)),
+                      child: _part(columns, _Part.pinned),
                     ),
-                  ),
-                ],
+                    Expanded(
+                      child: _SideScroll(
+                        child: SizedBox(width: columns.width - columns.name, child: _part(columns, _Part.scrolled)),
+                      ),
+                    ),
+                  ],
+                ),
               )
             : _part(columns, _Part.whole);
 
@@ -283,7 +289,9 @@ class _Columns
 
   _Type get type => _typeOf(fit);
 
-  double get width => cells.fold(0.0, (sum, cell) => sum + cell);
+  double get arrow => fit == _Fit.compact ? _arrowCompact : _arrowWide;
+
+  double get width => cells.fold(0.0, (sum, cell) => sum + cell) + arrow;
 
   double get name => cells[0];
 
@@ -625,6 +633,7 @@ class _Head extends StatelessWidget
           padding: const EdgeInsets.symmetric(horizontal: _loneTitleSide),
           child: Text(situation.toUpperCase(), maxLines: 2, textAlign: TextAlign.center, style: _groupStyle),
         ),
+      SizedBox(width: columns.arrow),
     ];
 
     // And the rule under it.
@@ -864,10 +873,9 @@ class _Row extends StatelessWidget
         width: c.name,
         alignment: Alignment.centerLeft,
         padding: const EdgeInsets.only(left: _nameInset, right: 8),
-        child: AppTextLink(
-          text: row.fullName,
+        child: Text(
+          row.fullName,
           style: GoogleFonts.plusJakartaSans(fontSize: c.cellFont, fontWeight: FontWeight.w700, color: AppTheme.trialOceanText),
-          onTap: () => onOpen(row),
         ),
       ),
       SizedBox(
@@ -878,24 +886,36 @@ class _Row extends StatelessWidget
           ],
         ),
       ),
-      if (row.situation case final StudentStanding standing when c.situation)
+      // Empty for one with no situation, so the arrows stay in line.
+      if (c.situation)
         _Cell(
           width: c.at(8),
           opensGroup: true,
           alignment: Alignment.centerLeft,
           padding: const EdgeInsets.only(left: _situationInset, right: 6),
-          child: _Situation(columns: c, situation: standing, month: month),
+          child: switch (row.situation)
+          {
+            final StudentStanding standing => _Situation(columns: c, situation: standing, month: month),
+            null => const SizedBox.shrink(),
+          },
         ),
+      SizedBox(width: c.arrow, child: hoursRowArrow()),
     ];
 
+    // Nothing in the line to press: all of it opens the record.
     return SummarySearchRow(
       search: search,
       name: row.fullName,
       part: part,
-      child: Container(
-        height: _partHeight * row.parts.length + (first ? 0 : 1),
-        decoration: first ? null : BoxDecoration(border: Border(top: BorderSide(color: _rowLine))),
-        child: _cellsOf(cells, part),
+      child: hoursHoverRow(
+        part: part,
+        rowKey: row.taxCode,
+        onTap: () => onOpen(row),
+        child: Container(
+          height: _partHeight * row.parts.length + (first ? 0 : 1),
+          decoration: first ? null : BoxDecoration(border: Border(top: BorderSide(color: _rowLine))),
+          child: _cellsOf(cells, part),
+        ),
       ),
     );
   }
@@ -945,6 +965,7 @@ class _Totals extends StatelessWidget
       _Cell(width: c.at(6), child: _value(c, _minutesOf(online), strong: true)),
       _Cell(width: c.at(7), opensGroup: true, child: none),
       if (c.situation) _Cell(width: c.at(8), opensGroup: true, child: none),
+      SizedBox(width: c.arrow),
     ];
 
     return Container(

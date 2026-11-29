@@ -105,6 +105,14 @@ FamilyRenewal? familyRenewalOf(StudentPaymentsItem payments)
   );
 }
 
+// Under «Da pagare» while renewing would take hours owed: the other way to pay them.
+String? renewInsteadLine(StudentPaymentsItem payments)
+{
+  final String? covers = payments.state == PaymentState.renew ? familyRenewalOf(payments)?.covers : null;
+
+  return covers == null ? null : insteadOfSettling(covers, paymentToday());
+}
+
 // Hours paid ahead: an hourly tariff, nothing waiting.
 bool familyPaysAhead(StudentPaymentsItem payments)
 {
@@ -216,19 +224,6 @@ class FamilyPayChoice
     return aheadTicked && line.kind == 'HOURLY' && _paidAhead(line.kind, aheadMinutes).contains(date);
   }
 
-  // Why the covered days of an item are not to tick.
-  String coverNote(int item)
-  {
-    final FamilyRenewal? renewal = this.renewal;
-
-    if (renewalTicked && renewal != null && renewal.covers == items[item].line?.kind)
-    {
-      return renewal.coverNote ?? kUnsettledTakenNow;
-    }
-
-    return kUnsettledTakenNow;
-  }
-
   bool wholeCovered(int item) => [for (var i = 0; i < items[item].count; i++) covered(item, i)].every((each) => each);
 
   // The ticked days left once the covered ones are out.
@@ -239,9 +234,11 @@ class FamilyPayChoice
     final SettleItem settle = items[item];
     final Set<int> days = chosen(item);
 
-    if (settle.fee != null)
+    final PaymentHistoryRow? whole = settle.whole;
+
+    if (whole != null)
     {
-      return days.isEmpty ? 0 : settle.fee!.amountCents;
+      return days.isEmpty ? 0 : whole.amountCents;
     }
 
     return [for (final i in days) settle.days[i].cents].fold(0, (a, b) => a + b);
@@ -296,6 +293,7 @@ class FamilyPayChoice
   {
     final List<Map<String, dynamic>> hours = [];
     final List<int> fees = [];
+    final List<int> balances = [];
 
     for (var i = 0; i < items.length; i++)
     {
@@ -303,6 +301,7 @@ class FamilyPayChoice
       final List<int> days = chosen(i).toList()..sort();
       final HoursLineItem? line = item.line;
       final int? feeId = item.fee?.feeId;
+      final int? balanceId = item.balance?.balanceId;
 
       if (days.isEmpty)
       {
@@ -321,11 +320,17 @@ class FamilyPayChoice
       {
         fees.add(feeId);
       }
+      else if (balanceId != null)
+      {
+        balances.add(balanceId);
+      }
     }
 
     return {
       'hours': hours,
       'fee_ids': fees,
+      // Always whole: families never pay in part.
+      'balance_ids': balances,
       'renewal': renewalTicked && renewal != null,
       'ahead_minutes': aheadCents > 0 ? aheadMinutes : null,
       'weekend_ahead_minutes': weekendAheadCents > 0 ? weekendAheadMinutes : null,

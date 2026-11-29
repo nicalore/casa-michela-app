@@ -1,3 +1,4 @@
+from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
@@ -16,6 +17,7 @@ from app.core.availability_thresholds import (
 from app.core.booking_window import now_in_rome
 from app.models.availability import Availability
 from app.models.parental_responsibility import ParentalResponsibility
+from app.models.payment_balance import PaymentBalance
 from app.models.student import Student
 from app.models.student_payment import HoursKindEnum
 from app.models.student_tariff import TariffKindEnum
@@ -51,11 +53,13 @@ from app.services.enrollment_spans import (
     enrolled_spans,
     enrolled_throughout,
 )
+from app.services.payment_balances import PartPaid, part_paid
 from app.services.student_payments import (
     PaymentStatus,
     PupilLesson,
     current_tariff_kinds,
     pupil_books,
+    unit_band,
 )
 from app.services.worked_hours import span_minutes
 
@@ -119,6 +123,7 @@ def _payment_figures(
     status: PaymentStatus,
     lessons: Sequence[PupilLesson],
     month: _Month,
+    part: PartPaid,
 ) -> PupilPaymentFigures:
     kind = status.tariff.kind
     package = status.package
@@ -134,6 +139,7 @@ def _payment_figures(
 
     due = 0
     done = 0
+    hours_part_paid = False
 
     if owed is not None:
         due = sum(
@@ -141,11 +147,13 @@ def _payment_figures(
         )
 
     if kind == TariffKindEnum.HOURLY:
-        done = sum(
-            lesson.minutes
+        shown = [
+            lesson
             for lesson in lessons
             if counted(lesson.day, lesson.opening) and not lesson.weekend_online
-        )
+        ]
+        done = sum(lesson.minutes for lesson in shown)
+        hours_part_paid = any(unit_band(lesson.id) in part.bands for lesson in shown)
 
     return PupilPaymentFigures(
         kind=kind,
@@ -154,9 +162,16 @@ def _payment_figures(
         ),
         used_minutes=None if package is None else package.used_minutes,
         month_paid=status.month_paid,
+        month_part_paid=status.month_paid and month.start in part.months,
+        package_part_paid=(
+            package is not None
+            and package.running
+            and package.payment_id in part.payments
+        ),
         month_due=states.get(month.start) == "DUE",
         paid_minutes=max(done - due, 0),
         due_minutes=due,
+        hours_part_paid=hours_part_paid,
     )
 
 
@@ -166,12 +181,19 @@ async def _payments(
     month: _Month,
 ) -> dict[str, PupilPaymentFigures]:
     figures: dict[str, PupilPaymentFigures] = {}
+    balances: dict[str, list[PaymentBalance]] = defaultdict(list)
+
+    for balance in await db.scalars(
+        select(PaymentBalance).where(PaymentBalance.member_tax_code.in_(tax_codes)),
+    ):
+        balances[balance.member_tax_code].append(balance)
 
     for tax_code, books in (await pupil_books(db, tax_codes, month.now)).items():
         status = None if books.pending else books.status(month.today)
 
         if status is not None:
-            figures[tax_code] = _payment_figures(status, books.lessons, month)
+            part = await part_paid(db, books.payments, balances[tax_code])
+            figures[tax_code] = _payment_figures(status, books.lessons, month, part)
 
     return figures
 

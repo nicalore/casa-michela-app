@@ -1,4 +1,5 @@
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Final
@@ -10,9 +11,16 @@ from sqlalchemy.orm import joinedload, selectinload
 
 from app.models.member import Member
 from app.models.membership_fee import MembershipFee, MembershipFeeKindEnum
-from app.models.student_payment import HoursKindEnum, StudentPaymentKindEnum
+from app.models.payment_balance import PaymentBalance
+from app.models.student_payment import (
+    HoursKindEnum,
+    StudentPayment,
+    StudentPaymentBand,
+    StudentPaymentKindEnum,
+)
 from app.models.student_tariff import StudentTariff
 from app.services.member_roles import roles_of
+from app.services.payment_balances import origin_of
 from app.services.role_service import RoleService
 from app.services.student_payments import (
     PupilBooks,
@@ -45,6 +53,13 @@ class OwedItem:
     # Every minute comes from the initial set-up.
     opening: bool = False
     fee_id: int | None = None
+    # Balances: the row and what it is of (an hours' line, a purchase or a fee),
+    # with the purchase's figures.
+    balance_id: int | None = None
+    balance_of: str | None = None
+    package_hours: int | None = None
+    month: date | None = None
+    ahead_minutes: int | None = None
 
 
 @dataclass
@@ -140,6 +155,8 @@ async def debtors(db: AsyncSession, now: datetime) -> list[Debtor]:
         )
         owing.since = min(owing.since, recorded)
 
+    await _balances(db, debtor)
+
     if not found:
         return []
 
@@ -162,3 +179,65 @@ async def debtors(db: AsyncSession, now: datetime) -> list[Debtor]:
         found.values(),
         key=lambda row: (row.last_name.casefold(), row.first_name.casefold()),
     )
+
+
+# Balances owed: by the days of the hours they are left of, or since they were left.
+async def _balances(db: AsyncSession, debtor: Callable[[str], Debtor]) -> None:
+    balances = list(
+        await db.scalars(
+            select(PaymentBalance)
+            .where(PaymentBalance.paid_on.is_(None))
+            .order_by(PaymentBalance.recorded_on, PaymentBalance.id),
+        ),
+    )
+
+    if not balances:
+        return
+
+    payment_ids = {balance.payment_id for balance in balances if balance.payment_id}
+    fee_ids = {balance.fee_id for balance in balances if balance.fee_id}
+    payments = {
+        payment.id: payment
+        for payment in await db.scalars(
+            select(StudentPayment).where(StudentPayment.id.in_(payment_ids)),
+        )
+    }
+    fees = {
+        fee.id: fee
+        for fee in await db.scalars(
+            select(MembershipFee).where(MembershipFee.id.in_(fee_ids)),
+        )
+    }
+    days: dict[int, set[date]] = defaultdict(set)
+
+    for payment_id, day in (
+        await db.execute(
+            select(StudentPaymentBand.payment_id, StudentPaymentBand.date).where(
+                StudentPaymentBand.payment_id.in_(payment_ids),
+            ),
+        )
+    ).tuples():
+        days[payment_id].add(day)
+
+    for balance in balances:
+        origin = origin_of(balance, payments, fees)
+        lessons = sorted(days.get(balance.payment_id or 0, set()))
+        first = lessons[0] if lessons else balance.recorded_on
+        last = lessons[-1] if lessons else balance.recorded_on
+        owing = debtor(balance.member_tax_code)
+        owing.items.append(
+            OwedItem(
+                "BALANCE",
+                balance.amount_cents,
+                first,
+                last,
+                year=origin.year,
+                days=tuple(lessons),
+                balance_id=balance.id,
+                balance_of=origin.kind,
+                package_hours=origin.package_hours,
+                month=origin.month,
+                ahead_minutes=origin.ahead_minutes,
+            ),
+        )
+        owing.since = min(owing.since, first)

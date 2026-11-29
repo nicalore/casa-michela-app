@@ -593,7 +593,9 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
         switch (payments.queued)
         {
           QueuedPayment.package => kPackageQueuedReason,
-          QueuedPayment.month => kMonthQueuedReason,
+          QueuedPayment.month => payments.monthState(DateTime(romeNow().year, romeNow().month + 1)) == MonthState.partPaid
+              ? kMonthQueuedPartReason
+              : kMonthQueuedReason,
           QueuedPayment.change => changeQueuedReason(payments.queuedStartsOn, ahead: tariff.isHourly),
           null => null,
         };
@@ -1008,11 +1010,9 @@ class _StatusCard extends StatelessWidget
 
   String get _title => paymentStateTitle(payments);
 
-  String? get _subtitle => paymentStateLine(payments, romeNow());
-
   Widget _header()
   {
-    final String? subtitle = _subtitle;
+    final String? instead = renewInsteadLine(payments);
 
     return Row(
       children: [
@@ -1043,21 +1043,28 @@ class _StatusCard extends StatelessWidget
                   color: _ok ? AppTheme.trialOceanText : AppTheme.modifiedAccent,
                 ),
               ),
-              if (subtitle != null) ...[
+              // The amount's other way: renewing takes the hours owed.
+              if (instead != null) ...[
                 const SizedBox(height: 4),
-                Text(
-                  subtitle,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: metrics.subtitleText,
-                    fontWeight: FontWeight.w500,
-                    color: AppTheme.trialMutedText,
-                  ),
-                ),
+                _line(instead),
               ],
             ],
           ),
         ),
       ],
+    );
+  }
+
+  // Each part under the rule names itself, so several read alike.
+  Widget _line(String text)
+  {
+    return Text(
+      text,
+      style: GoogleFonts.plusJakartaSans(
+        fontSize: metrics.subtitleText,
+        fontWeight: FontWeight.w500,
+        color: AppTheme.trialMutedText,
+      ),
     );
   }
 
@@ -1067,31 +1074,35 @@ class _StatusCard extends StatelessWidget
     final AheadStatusItem? ahead = payments.ahead;
     final AheadStatusItem? weekend = payments.weekendAhead;
     final List<MonthStateItem>? months = payments.months;
+    final String? renewal = renewalLine(payments, romeNow());
 
     return [
-      if (package != null && payments.tariff?.isPackage == true) ...[
+      if (payments.tariff?.isPackage == true && (package != null || renewal != null)) ...[
         _Rule(metrics: metrics),
-        _HoursBar(used: package.usedMinutes, total: package.totalMinutes, metrics: metrics),
+        if (renewal != null) _line(renewal),
+        if (package != null) ...[
+          if (renewal != null) const SizedBox(height: 10),
+          _HoursBar(used: package.usedMinutes, total: package.totalMinutes, metrics: metrics),
+        ],
       ],
       if (ahead != null && payments.tariff?.isHourly == true) ...[
         _Rule(metrics: metrics),
+        _line(aheadPaidLine(ahead.totalMinutes)),
+        const SizedBox(height: 10),
         _HoursBar(used: ahead.usedMinutes, total: ahead.totalMinutes, metrics: metrics),
       ],
       if (months != null) ...[
         _Rule(metrics: metrics),
+        if (renewal != null) ...[
+          _line(renewal),
+          const SizedBox(height: 10),
+        ],
         _MonthStrip(months: months, metrics: metrics),
       ],
       // Under any tariff: its own line names it.
       if (weekend != null) ...[
         _Rule(metrics: metrics),
-        Text(
-          weekendAheadPaidLine(weekend.totalMinutes),
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: metrics.subtitleText,
-            fontWeight: FontWeight.w500,
-            color: AppTheme.trialMutedText,
-          ),
-        ),
+        _line(weekendAheadPaidLine(weekend.totalMinutes)),
         const SizedBox(height: 10),
         _HoursBar(used: weekend.usedMinutes, total: weekend.totalMinutes, metrics: metrics),
       ],
@@ -1396,7 +1407,7 @@ class _MonthCell extends StatelessWidget
         color: switch (state)
         {
           MonthState.paid => AppTheme.paidSurface,
-          MonthState.due => AppTheme.modifiedAccentSurface,
+          MonthState.partPaid || MonthState.due => AppTheme.modifiedAccentSurface,
           MonthState.none => AppTheme.quietSurface,
         },
         borderRadius: BorderRadius.circular(16),
@@ -1415,14 +1426,14 @@ class _MonthCell extends StatelessWidget
           if (marked) ...[
             const SizedBox(height: 4),
             Icon(
-              state == MonthState.paid ? Icons.check_rounded : Icons.autorenew_rounded,
+              _monthIcon(state),
               size: metrics.monthText + 3,
               color: accent,
             ),
             if (words) ...[
               const SizedBox(height: 2),
               Text(
-                state == MonthState.paid ? kMonthPaid : kFeeNotPaid,
+                _monthWord(state),
                 maxLines: 1,
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: metrics.monthWord,
@@ -1437,3 +1448,17 @@ class _MonthCell extends StatelessWidget
     );
   }
 }
+
+IconData _monthIcon(MonthState state) => switch (state)
+{
+  MonthState.paid => Icons.check_rounded,
+  MonthState.partPaid => Icons.incomplete_circle_rounded,
+  _ => Icons.autorenew_rounded,
+};
+
+String _monthWord(MonthState state) => switch (state)
+{
+  MonthState.paid => kMonthPaid,
+  MonthState.partPaid => kMonthPartShort,
+  _ => kFeeNotPaid,
+};

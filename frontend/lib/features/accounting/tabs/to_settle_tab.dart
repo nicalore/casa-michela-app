@@ -15,6 +15,7 @@ import '../../../shared/widgets/app_empty_card.dart';
 import '../../../shared/widgets/app_gradient_button.dart';
 import '../../../shared/widgets/app_load_failed.dart';
 import '../../../shared/widgets/app_search_field.dart';
+import '../../../shared/widgets/app_text_link.dart';
 import '../../../shared/widgets/hover_gold_frame.dart';
 import '../../../shared/widgets/page_heading.dart';
 import '../../../shared/widgets/page_transition.dart';
@@ -24,7 +25,17 @@ import '../../association/tabs/tariffs/tariffs_strings.dart' show kInsuranceFee,
 import '../../people/models/person_item.dart';
 import '../../people/models/student_payments_item.dart';
 import '../../people/utils/payments_strings.dart'
-    show atOpeningDay, feeDueSince, hoursText, kHoursTitles, kPaymentsSection, kSettleLabel, kSettled, lessonDaysText;
+    show
+        atOpeningDay,
+        balanceDueSince,
+        balanceTitleOf,
+        feeDueSince,
+        hoursText,
+        kHoursTitles,
+        kPaymentsSection,
+        kSettleLabel,
+        kSettled,
+        lessonDaysText;
 import '../../people/widgets/student_payment_dialogs.dart' show confirmOverInAppPayment, showSettleDialog;
 import '../accounting_page.dart';
 import '../models/to_settle_items.dart';
@@ -41,7 +52,6 @@ const double _periodWidth = 190;
 const double _itemAmountWidth = 104;
 const double _totalWidth = 120;
 const double _settleWidth = 128;
-const double _chevronWidth = 44;
 
 // Below this the fixed columns narrow and the person gives room to what is owed.
 const double _narrowTable = 900;
@@ -49,17 +59,26 @@ const double _narrowPeriodWidth = 150;
 const double _narrowItemAmountWidth = 84;
 const double _narrowTotalWidth = 92;
 const double _narrowSettleWidth = 112;
-const double _narrowChevronWidth = 36;
 const double _itemAmountGap = 12;
 
 // Minimal windows: blocks on floors (name and total, the items with their days, «SALDA»).
 const double _stackedInset = 16;
-const double _stackedChevron = 30;
 const double _stackedGap = 4;
 
 // What is owed, one line each: "Ore oltre il pacchetto: 1h 30m", "Assicurazione 2026".
 String _itemLabel(OwedItem item)
 {
+  if (item.isBalance)
+  {
+    return balanceTitleOf(
+      item.balanceOf,
+      item.year,
+      packageHours: item.packageHours,
+      month: item.month,
+      aheadMinutes: item.aheadMinutes,
+    );
+  }
+
   if (item.isFee)
   {
     return '${item.kind == 'MEMBERSHIP_FEE' ? kMembershipFee : kInsuranceFee} ${item.year ?? ''}'.trim();
@@ -74,6 +93,12 @@ String _itemLabel(OwedItem item)
 // When an item ran: its lessons' days, or since when a fee is owed.
 String _itemPeriod(OwedItem item)
 {
+  // A balance of a fee: since its part payment; of hours: their days.
+  if (item.isBalance && item.days.isEmpty)
+  {
+    return balanceDueSince(item.first);
+  }
+
   if (item.isFee)
   {
     return feeDueSince(item.first);
@@ -438,7 +463,7 @@ class _ToSettleTable extends StatelessWidget
 
   double get _rowPad => dense ? 12 : 15;
 
-  static ({double period, double amount, double total, double settle, double chevron, int name, int owed}) _columns(
+  static ({double period, double amount, double total, double settle, int name, int owed}) _columns(
     bool narrow,
   )
   {
@@ -448,7 +473,6 @@ class _ToSettleTable extends StatelessWidget
             amount: _narrowItemAmountWidth,
             total: _narrowTotalWidth,
             settle: _narrowSettleWidth,
-            chevron: _narrowChevronWidth,
             name: 2,
             owed: 5,
           )
@@ -457,7 +481,6 @@ class _ToSettleTable extends StatelessWidget
             amount: _itemAmountWidth,
             total: _totalWidth,
             settle: _settleWidth,
-            chevron: _chevronWidth,
             name: 3,
             owed: 7,
           );
@@ -472,7 +495,7 @@ class _ToSettleTable extends StatelessWidget
 
     return Container(
       height: _headHeight,
-      padding: const EdgeInsets.only(left: _sideInset),
+      padding: const EdgeInsets.symmetric(horizontal: _sideInset),
       decoration: BoxDecoration(
         color: kHoursHeadSurface,
         border: Border(bottom: BorderSide(color: kHoursRowLine)),
@@ -492,7 +515,6 @@ class _ToSettleTable extends StatelessWidget
           ),
           SizedBox(width: c.total, child: _headText(kTotalColumn, right: true)),
           SizedBox(width: c.settle),
-          SizedBox(width: c.chevron),
         ],
       ),
     );
@@ -510,13 +532,15 @@ class _ToSettleTable extends StatelessWidget
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          row.fullName,
+        // The line holds the SALDA button: only the name opens the record.
+        AppTextLink(
+          text: row.fullName,
           style: GoogleFonts.plusJakartaSans(
             fontSize: _font + 1,
             fontWeight: FontWeight.w800,
             color: AppTheme.trialOceanText,
           ),
+          onTap: () => onOpen(row),
         ),
         if (!row.enrolled) ...[
           const SizedBox(height: 3),
@@ -575,11 +599,8 @@ class _ToSettleTable extends StatelessWidget
     );
   }
 
-  Widget _chevron(double width) =>
-      SizedBox(width: width, child: Icon(Icons.chevron_right_rounded, size: 26, color: AppTheme.trialTealDeepText));
-
   // One item: what, when, how much; a line above it when it is not the first.
-  Widget _item(OwedItem item, bool first, ({double period, double amount, double total, double settle, double chevron, int name, int owed}) c)
+  Widget _item(OwedItem item, bool first, ({double period, double amount, double total, double settle, int name, int owed}) c)
   {
     return Container(
       padding: EdgeInsets.symmetric(vertical: _rowPad),
@@ -604,7 +625,7 @@ class _ToSettleTable extends StatelessWidget
     final c = _columns(narrow);
 
     return Container(
-      padding: const EdgeInsets.only(left: _sideInset),
+      padding: const EdgeInsets.symmetric(horizontal: _sideInset),
       decoration: BoxDecoration(
         border: first ? null : Border(top: BorderSide(color: kHoursRowLine)),
       ),
@@ -625,7 +646,6 @@ class _ToSettleTable extends StatelessWidget
             width: c.settle,
             child: _payable(row) ? Align(alignment: Alignment.centerRight, child: _settleButton(row)) : null,
           ),
-          _chevron(c.chevron),
         ],
       ),
     );
@@ -635,7 +655,7 @@ class _ToSettleTable extends StatelessWidget
   Widget _stackedRow(Debtor row, {required bool first})
   {
     return Container(
-      padding: const EdgeInsets.fromLTRB(_stackedInset, 12, 8, 12),
+      padding: const EdgeInsets.fromLTRB(_stackedInset, 12, _stackedInset, 12),
       decoration: BoxDecoration(
         border: first ? null : Border(top: BorderSide(color: kHoursRowLine)),
       ),
@@ -648,17 +668,12 @@ class _ToSettleTable extends StatelessWidget
               Expanded(child: _name(row)),
               const SizedBox(width: _itemAmountGap),
               _total(row),
-              SizedBox(
-                width: _stackedChevron,
-                child: Icon(Icons.chevron_right_rounded, size: 24, color: AppTheme.trialTealDeepText),
-              ),
             ],
           ),
           const SizedBox(height: 6),
           for (final (index, item) in row.items.indexed)
             Container(
               padding: const EdgeInsets.symmetric(vertical: 8),
-              margin: const EdgeInsets.only(right: _stackedChevron),
               decoration: BoxDecoration(
                 border: index == 0 ? null : Border(top: BorderSide(color: kHoursRowLine)),
               ),
@@ -681,10 +696,7 @@ class _ToSettleTable extends StatelessWidget
             ),
           if (_payable(row)) ...[
             const SizedBox(height: 6),
-            Padding(
-              padding: const EdgeInsets.only(right: _stackedChevron),
-              child: Align(alignment: Alignment.centerRight, child: _settleButton(row)),
-            ),
+            Align(alignment: Alignment.centerRight, child: _settleButton(row)),
           ],
         ],
       ),
@@ -722,7 +734,6 @@ class _ToSettleTable extends StatelessWidget
                     cardRadius: _radius,
                     atTop: stacked && index == 0,
                     atBottom: index == rows.length - 1,
-                    onTap: () => onOpen(row),
                     child: stacked
                         ? _stackedRow(row, first: index == 0)
                         : _row(row, first: index == 0, narrow: narrow),

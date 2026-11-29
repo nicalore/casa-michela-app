@@ -12,9 +12,11 @@ class StudentSituationResponse(BaseModel):
         "PACKAGE_LEFT",
         "PACKAGE_ENDED",
         "MONTH_PAID",
+        "MONTH_PART_PAID",
         "MONTH_UNPAID",
         "SETTLE",
         "PAID",
+        "PART_PAID",
         "AHEAD_LEFT",
         "AHEAD_ENDED",
         "PENDING",
@@ -27,6 +29,8 @@ class StudentSituationResponse(BaseModel):
     minutes: int
     # The package running from this band is a renewal already paid.
     renewed: bool
+    # The package or the hours ahead it draws on were paid in part, the rest owed.
+    part_paid: bool = False
     # What this band's hours add to what is left to settle.
     cost_cents: int
 

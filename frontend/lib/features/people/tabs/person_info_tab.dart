@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../core/language/app_language.dart';
@@ -16,6 +18,9 @@ class PersonInfoTab extends StatelessWidget
   // Null when the person has no enrollment form to generate.
   final VoidCallback? onGenerateForm;
 
+  // Null for a member: ISCRIVI is for someone on file who is none.
+  final VoidCallback? onEnroll;
+
   final bool isGeneratingForm;
 
   const PersonInfoTab({
@@ -23,6 +28,7 @@ class PersonInfoTab extends StatelessWidget
     required this.person,
     required this.onEdit,
     this.onGenerateForm,
+    this.onEnroll,
     this.isGeneratingForm = false,
   });
 
@@ -34,6 +40,16 @@ class PersonInfoTab extends StatelessWidget
   @override
   Widget build(BuildContext context)
   {
+    final String editLabel = tr('MODIFICA ANAGRAFICA', 'EDIT PERSONAL DETAILS');
+    final String enrollLabel = tr('ISCRIVI', 'ENROL');
+    // Side by side, the two are as wide as the wider.
+    final double? pairWidth = onEnroll == null
+        ? null
+        : math.max(
+            AppGradientButton.oneLineWidth(context, editLabel, icon: true),
+            AppGradientButton.oneLineWidth(context, enrollLabel, icon: true),
+          );
+
     return ScrollEdgeFade(
       child: TransitionScrollView(
         padding: const EdgeInsets.only(top: 16, bottom: 32),
@@ -64,10 +80,18 @@ class PersonInfoTab extends StatelessWidget
                     runSpacing: 16,
                     children: [
                       AppGradientButton(
-                        label: tr('MODIFICA ANAGRAFICA', 'EDIT PERSONAL DETAILS'),
+                        label: editLabel,
                         icon: Icons.edit_rounded,
+                        width: pairWidth,
                         onPressed: onEdit,
                       ),
+                      if (onEnroll case final VoidCallback enroll)
+                        AppGradientButton(
+                          label: enrollLabel,
+                          icon: Icons.how_to_reg_rounded,
+                          width: pairWidth,
+                          onPressed: enroll,
+                        ),
                       if (onGenerateForm case final VoidCallback generate)
                         AppGradientButton(
                           label: tr('GENERA DOCUMENTI DI ISCRIZIONE', 'CREATE ENROLMENT DOCUMENTS'),

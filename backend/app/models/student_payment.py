@@ -83,6 +83,10 @@ class StudentPayment(CreatedAtMixin, Base):
             "kind NOT IN ('AHEAD', 'WEEKEND_AHEAD') OR cents_per_hour IS NOT NULL",
             name="student_payment_ahead_has_rate",
         ),
+        CheckConstraint(
+            "whole_cents IS NULL OR whole_cents > amount_cents",
+            name="student_payment_part_paid",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -126,6 +130,10 @@ class StudentPayment(CreatedAtMixin, Base):
 
     amount_cents: Mapped[int] = mapped_column(Integer, nullable=False)
 
+    # Paid in part: what it costs, while amount_cents is the money received; the
+    # rest is a balance.
+    whole_cents: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
     paid_on: Mapped[date] = mapped_column(Date, nullable=False)
 
     payment_method: Mapped[PaymentMethodEnum] = mapped_column(
@@ -144,6 +152,11 @@ class StudentPayment(CreatedAtMixin, Base):
         ForeignKey("online_payments.id", ondelete="SET NULL"),
         nullable=True,
     )
+
+    # What it costs, paid whole or in part.
+    @property
+    def price_cents(self) -> int:
+        return self.whole_cents or self.amount_cents
 
 
 # The minutes of a pupil's confirmed band a payment of hours settled. By day and

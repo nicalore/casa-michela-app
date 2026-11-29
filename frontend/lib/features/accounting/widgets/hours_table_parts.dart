@@ -10,6 +10,7 @@ import '../../../core/utils/week_range.dart';
 import '../../../shared/widgets/app_add_row_button.dart';
 import '../../../shared/widgets/app_dropdown_field.dart';
 import '../../../shared/widgets/app_menu.dart';
+import '../../../shared/widgets/hover_gold_frame.dart';
 import '../../../shared/widgets/page_density.dart';
 import '../models/teacher_hours_items.dart';
 
@@ -21,6 +22,9 @@ const double kHoursFieldWidth = 88;
 const double kHoursFieldHeight = 36;
 const double kHoursRowHeight = 54;
 const double kHoursStackGap = 6;
+
+// The summaries' cards round their corners this much.
+const double kHoursCardRadius = 24;
 
 const double _menuWidth = 140;
 
@@ -159,6 +163,22 @@ Widget hoursCellsOf(List<Widget> cells, HoursPart part)
   );
 }
 
+// A line that opens another page from anywhere ends with this arrow.
+Widget hoursRowArrow() => Icon(Icons.chevron_right_rounded, size: 26, color: AppTheme.trialTealDeepText);
+
+// A line under the pointer takes the gold frame, both its pieces when it is cut.
+Widget hoursHoverRow({required HoursPart part, required Object rowKey, VoidCallback? onTap, required Widget child})
+{
+  return HoverGoldFrame(
+    cardRadius: kHoursCardRadius,
+    openLeft: part == HoursPart.scrolled,
+    openRight: part == HoursPart.pinned,
+    rowKey: rowKey,
+    onTap: onTap,
+    child: child,
+  );
+}
+
 // The names stay while the rest of the table, [width] in all, scrolls beside them.
 class HoursSideScroll extends StatefulWidget
 {
@@ -186,33 +206,35 @@ class _HoursSideScrollState extends State<HoursSideScroll>
   @override
   Widget build(BuildContext context)
   {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // A rule on the names' edge once the rest has moved: at rest the first group draws its own.
-        ListenableBuilder(
-          listenable: _controller,
-          builder: (context, child) => Container(
-            width: widget.nameWidth,
-            foregroundDecoration: _controller.hasClients && _controller.offset > 0
-                ? BoxDecoration(border: Border(right: _groupSide))
-                : null,
-            child: child,
+    return HoverGoldRows(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // A rule on the names' edge once the rest has moved: at rest the first group draws its own.
+          ListenableBuilder(
+            listenable: _controller,
+            builder: (context, child) => Container(
+              width: widget.nameWidth,
+              foregroundDecoration: _controller.hasClients && _controller.offset > 0
+                  ? BoxDecoration(border: Border(right: _groupSide))
+                  : null,
+              child: child,
+            ),
+            child: widget.part(HoursPart.pinned),
           ),
-          child: widget.part(HoursPart.pinned),
-        ),
-        Expanded(
-          child: Scrollbar(
-            controller: _controller,
-            thumbVisibility: true,
-            child: SingleChildScrollView(
+          Expanded(
+            child: Scrollbar(
               controller: _controller,
-              scrollDirection: Axis.horizontal,
-              child: SizedBox(width: widget.width - widget.nameWidth, child: widget.part(HoursPart.scrolled)),
+              thumbVisibility: true,
+              child: SingleChildScrollView(
+                controller: _controller,
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(width: widget.width - widget.nameWidth, child: widget.part(HoursPart.scrolled)),
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

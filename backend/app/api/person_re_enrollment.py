@@ -28,3 +28,4 @@ async def re_enroll_person(
         await re_enroll(db, tax_code.upper(), payload, now_in_rome())
 
     await db.commit()
+

@@ -46,7 +46,7 @@ List<AccountingGroup> _lessonGroups(PaymentHistoryRow row)
       parts: [
         (label: kHoursColumn, width: 64),
         if (row.countsDown) (label: kLeftColumn, width: 72),
-        if (row.isHours) (label: kCostColumn, width: 72),
+        if (row.isHours || row.isBalance) (label: kCostColumn, width: 72),
       ],
     ),
   ];
@@ -70,7 +70,8 @@ List<PaymentHistoryRow> paymentsBetween(List<PaymentHistoryRow> rows, DateTime f
       return _within(paid, from, to);
     }
 
-    if (row.isFee)
+    // Owed with no lessons: a fee, or the balance of one.
+    if (row.isFee || (row.isBalance && row.lessons.isEmpty))
     {
       return !to.isBefore(today);
     }
@@ -263,7 +264,15 @@ pw.TableRow _paymentRow(AccountingPdfStyles styles, PaymentHistoryRow row)
     [_titled(styles, row)],
     [
       accountingText(styles, row.minutes == 0 ? null : hoursText(row.minutes)),
-      pw.Text(formatAmount(row.amountCents), style: styles.strong.copyWith(color: row.isPaid ? kPdfPresence : kPdfOnline)),
+      pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.Text(formatAmount(row.amountCents), style: styles.strong.copyWith(color: row.isPaid ? kPdfPresence : kPdfOnline)),
+          // Paid in part: what it cost.
+          if (row.wholeCents case final int whole)
+            pw.Text(ofWholeAmount(whole), style: styles.caption.copyWith(fontSize: 7.6)),
+        ],
+      ),
       paidOn == null ? _toPay(styles) : accountingText(styles, formatWeekdayColumnLabel(paidOn)),
       paidOn == null ? accountingDash(styles) : accountingText(styles, _method(row)),
     ],
@@ -330,7 +339,7 @@ pw.TableRow _lessonRow(
     [
       hours,
       if (row.countsDown) accountingText(styles, hoursText(lesson.leftMinutes ?? 0)),
-      if (row.isHours) accountingText(styles, formatAmount(lesson.cents ?? 0)),
+      if (row.isHours || row.isBalance) accountingText(styles, formatAmount(lesson.cents ?? 0)),
     ],
   ]);
 }

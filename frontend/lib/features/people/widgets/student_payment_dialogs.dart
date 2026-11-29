@@ -234,6 +234,7 @@ Future<StudentPaymentsItem?> cancelPayment({
 }) async
 {
   final int? feeId = row.feeId;
+  final int? balanceId = row.balanceId;
   final int? paymentId = row.paymentId;
 
   final bool confirmed = await askPersonConfirmation(
@@ -257,6 +258,14 @@ Future<StudentPaymentsItem?> cancelPayment({
     return _send(
       context,
       () => ApiService().cancelMembershipFeePayment(taxCode: person.fiscalCode, feeId: feeId),
+    );
+  }
+
+  if (row.isBalance && balanceId != null)
+  {
+    return _send(
+      context,
+      () => ApiService().cancelBalancePayment(taxCode: person.fiscalCode, balanceId: balanceId),
     );
   }
 
@@ -302,11 +311,20 @@ class _RenewDialogState extends State<_RenewDialog>
     amount: formatAmount(_tariff.amountCents),
   );
   late final _PaymentInput _payment = _PaymentInput(widget.payments);
+  final PartialPayment _partial = PartialPayment();
   final DateTime _today0 = _today();
 
   bool _saving = false;
 
   bool get _package => _tariff.isPackage;
+
+  // The price written, null while not valid.
+  int? get _price
+  {
+    final int? cents = parseAmountCents(_conditions.amount.text);
+
+    return cents == null || cents <= 0 ? null : cents;
+  }
 
   // The month bought: this one, or the next when this one is paid.
   DateTime get _month
@@ -321,6 +339,7 @@ class _RenewDialogState extends State<_RenewDialog>
   {
     _conditions.dispose();
     _payment.dispose();
+    _partial.dispose();
     super.dispose();
   }
 
@@ -380,6 +399,13 @@ class _RenewDialogState extends State<_RenewDialog>
       return;
     }
 
+    final ({int? cents})? paid = _partial.read(context, conditions.$1);
+
+    if (paid == null)
+    {
+      return;
+    }
+
     setState(() => _saving = true);
 
     final StudentPaymentsItem? saved = await _send(
@@ -389,6 +415,7 @@ class _RenewDialogState extends State<_RenewDialog>
         amountCents: conditions.$1,
         packageHours: conditions.$2,
         payment: payment,
+        paidCents: paid.cents,
       ),
     );
 
@@ -425,6 +452,7 @@ class _RenewDialogState extends State<_RenewDialog>
               _when(),
               const SizedBox(height: 4),
               _ConditionFields(conditions: _conditions, kind: _tariff.kind, onChanged: () => setState(() {})),
+              PartialPaymentRows(input: _partial, total: _price, onChanged: () => setState(() {})),
               _PaymentFields(input: _payment, title: kPaymentBlock, onChanged: () => setState(() {})),
             ],
           ),
@@ -468,6 +496,7 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
   late final StudentTariffItem _tariff = widget.payments.tariff!;
   final _Conditions _conditions = _Conditions();
   late final _PaymentInput _payment = _PaymentInput(widget.payments);
+  final PartialPayment _partial = PartialPayment();
   late final TextEditingController _day = TextEditingController(text: formatDateString(_today0));
   final DateTime _today0 = _today();
 
@@ -509,6 +538,7 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
   {
     _conditions.dispose();
     _payment.dispose();
+    _partial.dispose();
     _day.dispose();
     super.dispose();
   }
@@ -708,6 +738,14 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
     };
   }
 
+  // The price written, null while not valid.
+  int? get _price
+  {
+    final int? cents = parseAmountCents(_conditions.amount.text);
+
+    return cents == null || cents <= 0 ? null : cents;
+  }
+
   Future<void> _save() async
   {
     final String? kind = _kind;
@@ -754,6 +792,14 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
       return;
     }
 
+    // A package or a fee bought with the change may be paid in part.
+    final ({int? cents})? part = paid ? _partial.read(context, conditions.$1) : (cents: null);
+
+    if (part == null)
+    {
+      return;
+    }
+
     setState(() => _saving = true);
 
     final StudentPaymentsItem? saved = await _send(
@@ -766,6 +812,7 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
         startsOn: day,
         nextMonth: _byMonth && !_thisMonth,
         payment: payment,
+        paidCents: part.cents,
       ),
     );
 
@@ -819,8 +866,10 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
               ],
               ?start,
               if (note != null) note.takes ? PaymentCoverNote(note.text) : _Note(note.text),
-              if (paymentTitle != null)
+              if (paymentTitle != null) ...[
+                PartialPaymentRows(input: _partial, total: _price, onChanged: () => setState(() {})),
                 _PaymentFields(input: _payment, title: paymentTitle, onChanged: () => setState(() {})),
+              ],
             ],
           ),
         ),
@@ -1189,7 +1238,7 @@ class _SettleDialog extends StatefulWidget
 
 class _SettleDialogState extends State<_SettleDialog>
 {
-  late final List<SettleItem> _items = settleItemsOf(widget.payments);
+  late final List<SettleItem> _items = feesFirst(settleItemsOf(widget.payments));
 
   // For each item the indices of its ticked days; a fee has one.
   late final List<Set<int>> _ticked = [
@@ -1197,6 +1246,9 @@ class _SettleDialogState extends State<_SettleDialog>
   ];
 
   late final _PaymentInput _payment = _PaymentInput(widget.payments);
+
+  // A part payment: the money received pays the ticked items from the top, the rest of the last is a balance.
+  final PartialPayment _partial = PartialPayment();
 
   late final SettleItem? _editable = _items.where((item) => item.rateEditable).firstOrNull;
 
@@ -1214,6 +1266,7 @@ class _SettleDialogState extends State<_SettleDialog>
   {
     _payment.dispose();
     _rate.dispose();
+    _partial.dispose();
     super.dispose();
   }
 
@@ -1241,9 +1294,11 @@ class _SettleDialogState extends State<_SettleDialog>
   // As the server prices it: the days' own sums at the line's rate, else the minutes at the one asked.
   int _cents(SettleItem item, Iterable<int> ticked)
   {
-    if (item.fee != null)
+    final PaymentHistoryRow? whole = item.whole;
+
+    if (whole != null)
     {
-      return ticked.isEmpty ? 0 : item.fee!.amountCents;
+      return ticked.isEmpty ? 0 : whole.amountCents;
     }
 
     final int rate = _rateOf(item);
@@ -1255,6 +1310,89 @@ class _SettleDialogState extends State<_SettleDialog>
   }
 
   int get _total => [for (var i = 0; i < _items.length; i++) _cents(_items[i], _ticked[i])].fold(0, (a, b) => a + b);
+
+  // The ticked items the money does not reach, in the words of the refusal.
+  List<String> _notCovered(int paid)
+  {
+    final List<String> left = [];
+    int money = paid;
+
+    for (final (index, item) in _items.indexed)
+    {
+      if (_ticked[index].isEmpty)
+      {
+        continue;
+      }
+
+      // Nothing left for it: the whole item, however many days.
+      if (money <= 0)
+      {
+        left.add(settleItemWords(hoursKind: item.line?.kind, row: item.whole));
+        money -= _cents(item, _ticked[index]);
+
+        continue;
+      }
+
+      // Days the money does not reach, in the window's order.
+      if (item.days.length > 1)
+      {
+        for (final int i in _ticked[index].toList()..sort())
+        {
+          final SettleDay day = item.days[i];
+
+          if (money <= 0)
+          {
+            left.add(settleDayWords(day.day, opening: day.opening));
+          }
+
+          money -= _dayCents(item, day);
+        }
+
+        continue;
+      }
+
+      money -= _cents(item, _ticked[index]);
+    }
+
+    return left;
+  }
+
+  // Null with a snackbar when the amount is missing, too large, or leaves an item without a cent; else the money
+  // received, null inside when it is the whole.
+  ({int? cents})? _paidCents()
+  {
+    final ({int? cents})? paid = _partial.read(context, _total);
+    final int? cents = paid?.cents;
+
+    if (cents == null)
+    {
+      return paid;
+    }
+
+    // Membership and insurance ticked are paid whole.
+    final List<int> fees = [
+      for (var i = 0; i < _items.length; i++)
+        if (_items[i].isFee && _ticked[i].isNotEmpty) i,
+    ];
+
+    if (cents < fees.fold(0, (sum, i) => sum + _cents(_items[i], _ticked[i])))
+    {
+      CustomSnackBar.show(context: context, message: kFeesFirstMessage, isError: true);
+
+      return null;
+    }
+
+    final List<String> left = _notCovered(cents);
+
+    if (left.isNotEmpty)
+    {
+      CustomSnackBar.show(context: context, message: notCoveredMessage(left), isError: true);
+
+      return null;
+    }
+
+    return paid;
+  }
 
   void _toggleItem(int index)
   {
@@ -1300,6 +1438,13 @@ class _SettleDialogState extends State<_SettleDialog>
       return;
     }
 
+    final ({int? cents})? paid = _paidCents();
+
+    if (paid == null)
+    {
+      return;
+    }
+
     final bool rate = _rateValid();
     final Map<String, dynamic>? payment = _payment.read();
 
@@ -1307,6 +1452,20 @@ class _SettleDialogState extends State<_SettleDialog>
 
     if (!rate || payment == null)
     {
+      return;
+    }
+
+    // A balance is paid on its part payment's day or later.
+    final DateTime paidOn = DateTime.parse(payment['paid_on'] as String);
+    final bool early = [
+      for (final (index, item) in _items.indexed)
+        if (_ticked[index].isNotEmpty) item.balance?.recordedOn,
+    ].any((day) => day != null && paidOn.isBefore(day));
+
+    if (early)
+    {
+      CustomSnackBar.show(context: context, message: kBeforeBalanceMessage, isError: true);
+
       return;
     }
 
@@ -1327,6 +1486,10 @@ class _SettleDialogState extends State<_SettleDialog>
       for (final (index, item) in _items.indexed)
         if (item.fee != null && _ticked[index].isNotEmpty) item.fee!.feeId!,
     ];
+    final List<int> balances = [
+      for (final (index, item) in _items.indexed)
+        if (item.balance != null && _ticked[index].isNotEmpty) item.balance!.balanceId!,
+    ];
 
     setState(() => _saving = true);
 
@@ -1336,7 +1499,9 @@ class _SettleDialogState extends State<_SettleDialog>
         taxCode: widget.person.fiscalCode,
         hours: hours,
         feeIds: fees,
+        balanceIds: balances,
         payment: payment,
+        paidCents: paid.cents,
       ),
     );
 
@@ -1498,6 +1663,12 @@ class _SettleDialogState extends State<_SettleDialog>
                   ],
                 ),
               ),
+              PartialPaymentRows(
+                input: _partial,
+                total: _total,
+                onChanged: () => setState(() {}),
+                padding: const EdgeInsets.fromLTRB(_wordsInset, 0, _tickInset, 0),
+              ),
               _PaymentFields(
                 input: _payment,
                 title: kPaymentBlock,
@@ -1557,6 +1728,7 @@ class _PayAheadDialogState extends State<_PayAheadDialog>
   );
   final TextEditingController _total = TextEditingController();
   late final _PaymentInput _payment = _PaymentInput(widget.payments);
+  final PartialPayment _partial = PartialPayment();
 
   // Online at the weekend: the only hours ahead outside an hourly tariff, and those left while a change waits.
   late bool _weekend = !_tariff.isHourly || _hourlyOff != null;
@@ -1582,6 +1754,7 @@ class _PayAheadDialogState extends State<_PayAheadDialog>
     _weekendRate.dispose();
     _total.dispose();
     _payment.dispose();
+    _partial.dispose();
     super.dispose();
   }
 
@@ -1601,12 +1774,20 @@ class _PayAheadDialogState extends State<_PayAheadDialog>
     return total > 0 ? total : null;
   }
 
-  void _refresh()
+  // What the hours cost as the server prices them, null while not valid.
+  int? get _price
   {
     final int? minutes = _bought;
     final int? cents = _weekend ? _weekendCents : parseAmountCents(_rate.amount.text);
 
-    _total.text = minutes == null || cents == null || cents <= 0 ? '' : formatAmount((minutes * cents / 60).round());
+    return minutes == null || cents == null || cents <= 0 ? null : settleHourCents(minutes, cents);
+  }
+
+  void _refresh()
+  {
+    final int? price = _price;
+
+    _total.text = price == null ? '' : formatAmount(price);
   }
 
   void _choose(String? choice)
@@ -1639,6 +1820,13 @@ class _PayAheadDialogState extends State<_PayAheadDialog>
       return;
     }
 
+    final ({int? cents})? paid = _partial.read(context, _price ?? 0);
+
+    if (paid == null)
+    {
+      return;
+    }
+
     setState(() => _saving = true);
 
     final StudentPaymentsItem? saved = await _send(
@@ -1649,6 +1837,7 @@ class _PayAheadDialogState extends State<_PayAheadDialog>
         centsPerHour: rate.$1,
         payment: payment,
         weekendOnline: _weekend,
+        paidCents: paid.cents,
       ),
     );
 
@@ -1780,6 +1969,7 @@ class _PayAheadDialogState extends State<_PayAheadDialog>
                 ],
               ),
               if (unsettled > 0) PaymentCoverNote(doneTakenByAhead(unsettled)),
+              PartialPaymentRows(input: _partial, total: _price, onChanged: () => setState(() {})),
               _PaymentFields(input: _payment, title: kPaymentBlock, onChanged: () => setState(() {})),
             ],
           ),

@@ -399,6 +399,12 @@ class _Row extends StatelessWidget
     ];
   }
 
+  TextStyle get _nameStyle => GoogleFonts.plusJakartaSans(
+        fontSize: 14.5,
+        fontWeight: FontWeight.w700,
+        color: row.absent ? AppTheme.trialMutedText : AppTheme.trialOceanText,
+      );
+
   Widget _name()
   {
     return Wrap(
@@ -406,15 +412,11 @@ class _Row extends StatelessWidget
       runSpacing: 3,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        AppTextLink(
-          text: row.fullName,
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: 14.5,
-            fontWeight: FontWeight.w700,
-            color: row.absent ? AppTheme.trialMutedText : AppTheme.trialOceanText,
-          ),
-          onTap: () => onOpen(row),
-        ),
+        // Confirmed, the whole line opens the record: the name is plain text.
+        if (editable)
+          AppTextLink(text: row.fullName, style: _nameStyle, onTap: () => onOpen(row))
+        else
+          Text(row.fullName, style: _nameStyle),
         if (row.isOnline) const HoursBadge(text: kOnlineBadge, online: true),
         if (row.absent) HoursBadge(text: kAbsentBadge),
       ],
@@ -443,12 +445,18 @@ class _Row extends StatelessWidget
         ..._moneyCells(),
         SizedBox(
           width: kHoursActionWidth,
-          child: Center(child: editable ? _RowMenu(row: row, onAction: onAction) : null),
+          child: Center(child: editable ? _RowMenu(row: row, onAction: onAction) : hoursRowArrow()),
         ),
       ], part),
     );
 
-    return SummarySearchRow(search: search, name: row.fullName, part: part, child: line);
+    // Under the pointer the whole line lights; with fields only the name opens the record.
+    return SummarySearchRow(
+      search: search,
+      name: row.fullName,
+      part: part,
+      child: hoursHoverRow(part: part, rowKey: row.taxCode, onTap: editable ? null : () => onOpen(row), child: line),
+    );
   }
 }
 

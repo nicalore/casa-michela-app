@@ -17,6 +17,7 @@ from app.core.labels import ENGLISH_MONTH_NAMES, MONTH_NAMES
 from app.models.member import PaymentMethodEnum
 from app.models.membership_fee import MembershipFee, MembershipFeeKindEnum
 from app.models.online_payment import OnlinePayment, OnlinePaymentStateEnum
+from app.models.payment_balance import PaymentBalance
 from app.models.student_payment import (
     HoursKindEnum,
     StudentPayment,
@@ -34,6 +35,7 @@ from app.services import student_payments as payments_service
 from app.services.accounting_lock import lock_account
 from app.services.bilingual import Bilingual
 from app.services.membership_fees import settle_fee
+from app.services.payment_balances import balance_origin, balance_title, settle_balance
 from app.services.student_payments import PaymentStatus, student_payment_status
 
 logger = logging.getLogger(__name__)
@@ -224,7 +226,7 @@ async def _record(
     today = now.date()
     paid = _in_app(today)
     items: list[Item] = []
-    recorded: list[StudentPayment | MembershipFee] = []
+    recorded: list[StudentPayment | MembershipFee | PaymentBalance] = []
 
     # Hours first: a renewal or hours ahead bought after them take only what is left.
     for hours in choice.hours:
@@ -243,6 +245,13 @@ async def _record(
         name = _HOURS_TITLES[hours.hours_kind].for_request()
         items.append(Item(name, payment.amount_cents))
         recorded.append(payment)
+
+    # Balances whole: families never pay in part.
+    for balance_id in choice.balance_ids:
+        balance = await settle_balance(db, tax_code, balance_id, paid, today)
+        name = balance_title(await balance_origin(db, balance)).for_request()
+        items.append(Item(name, balance.amount_cents))
+        recorded.append(balance)
 
     for fee_id in choice.fee_ids:
         fee = await settle_fee(db, tax_code, fee_id, paid, today)

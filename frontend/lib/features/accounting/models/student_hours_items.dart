@@ -1,7 +1,21 @@
 import '../../people/models/person_face.dart';
 import 'teacher_hours_items.dart';
 
-enum StudentSituationKind { none, packageLeft, packageEnded, monthPaid, monthUnpaid, settle, paid, aheadLeft, aheadEnded, pending }
+enum StudentSituationKind
+{
+  none,
+  packageLeft,
+  packageEnded,
+  monthPaid,
+  monthPartPaid,
+  monthUnpaid,
+  settle,
+  paid,
+  partPaid,
+  aheadLeft,
+  aheadEnded,
+  pending,
+}
 
 StudentSituationKind _situationKind(String text)
 {
@@ -10,9 +24,11 @@ StudentSituationKind _situationKind(String text)
     'PACKAGE_LEFT' => StudentSituationKind.packageLeft,
     'PACKAGE_ENDED' => StudentSituationKind.packageEnded,
     'MONTH_PAID' => StudentSituationKind.monthPaid,
+    'MONTH_PART_PAID' => StudentSituationKind.monthPartPaid,
     'MONTH_UNPAID' => StudentSituationKind.monthUnpaid,
     'SETTLE' => StudentSituationKind.settle,
     'PAID' => StudentSituationKind.paid,
+    'PART_PAID' => StudentSituationKind.partPaid,
     'AHEAD_LEFT' => StudentSituationKind.aheadLeft,
     'AHEAD_ENDED' => StudentSituationKind.aheadEnded,
     'PENDING' => StudentSituationKind.pending,
@@ -41,6 +57,9 @@ class StudentSituation
   // What the band's hours add to what is left to settle.
   final int costCents;
 
+  // The package or the hours ahead it draws on were paid in part, the rest owed.
+  final bool partPaid;
+
   const StudentSituation({
     required this.kind,
     required this.tariffKind,
@@ -49,6 +68,7 @@ class StudentSituation
     required this.minutes,
     required this.renewed,
     required this.costCents,
+    this.partPaid = false,
   });
 
   factory StudentSituation.fromJson(Map<String, dynamic> json)
@@ -61,15 +81,19 @@ class StudentSituation
       minutes: json['minutes'] as int,
       renewed: json['renewed'] as bool,
       costCents: json['cost_cents'] as int,
+      partPaid: json['part_paid'] as bool? ?? false,
     );
   }
 
   // Teal in order, gold for what is to pay or renew.
   bool get isDue => switch (kind)
   {
+    StudentSituationKind.packageLeft || StudentSituationKind.aheadLeft => partPaid,
     StudentSituationKind.packageEnded ||
+    StudentSituationKind.monthPartPaid ||
     StudentSituationKind.monthUnpaid ||
     StudentSituationKind.settle ||
+    StudentSituationKind.partPaid ||
     StudentSituationKind.aheadEnded => true,
     _ => false,
   };

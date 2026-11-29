@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.core import field_lengths
 from app.core.i18n import tr
-from app.schemas.membership_fees import WizardFeesData
+from app.schemas.membership_fees import MAX_AMOUNT_CENTS, WizardFeesData
 from app.schemas.person import (
     BirthPlaceData,
     ParentalRelationshipInput,
@@ -103,6 +103,9 @@ class WizardMemberDataBase(BaseModel):
     memberships: list[WizardMembershipData] = Field(default_factory=list)
     # Only for someone enrolled in the current year.
     fees: WizardFeesData | None = None
+    # An administrator's part payment of the fees and the first package or fee,
+    # in that order: the money received; the rest is a balance.
+    paid_cents: int | None = Field(None, gt=0, le=MAX_AMOUNT_CENTS)
     payment_method: str | None = None
     payment_method_other: OptionalSentenceCaseStr = Field(
         None,

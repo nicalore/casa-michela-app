@@ -87,8 +87,15 @@ String packageOfHours(int minutes)
 String get kFeeNotPaid => tr('Non pagata', 'Not paid');
 String get kPackageUsedUp => tr('Esaurito', 'Used up');
 
+// Paid in part, the rest still owed: the month's fee, the hours by the hour.
+String get kFeePartPaid => tr('Pagata parzialmente', 'Partly paid');
+String get kHoursPartPaid => tr('Pagate parzialmente', 'Partly paid');
+String get kPackagePartPaid => tr('Pagato parzialmente', 'Partly paid');
+
 // The children's table, where no label says what the value is about; the status card says the last too.
 String get kFeePaidCell => tr('Quota pagata', 'Fee paid');
+String get kFeePartPaidCell => tr('Quota pagata parzialmente', 'Fee partly paid');
+String get kPackagePartPaidCell => tr('Pacchetto pagato parzialmente', 'Package partly paid');
 String get kFeeNotPaidCell => tr('Quota non pagata', 'Fee not paid');
 
 String get kNoActivePackage => tr('Nessun pacchetto attivo', 'No active package');
@@ -127,6 +134,10 @@ String get kPackageQueuedReason => tr(
   'Already renewed: the next package starts when this one ends.',
 );
 String get kMonthQueuedReason => tr('Prossimo mese già pagato.', 'Next month already paid.');
+String get kMonthQueuedPartReason => tr('Prossimo mese già pagato parzialmente.', 'Next month already partly paid.');
+
+// A month of the strip paid in part: the word under it, where words fit.
+String get kMonthPartShort => tr('Parziale', 'Partial');
 
 // [startsOn] null: the new one waits for the package, or the hours paid ahead, to end.
 String changeQueuedReason(DateTime? startsOn, {bool ahead = false})
@@ -302,21 +313,60 @@ String coveredByFee(int minutes)
 // The question before a payment is revoked: whatever it paid is owed again.
 String cancelPaymentMessage(PaymentHistoryRow row)
 {
-  final String amount = formatAmount(row.amountCents);
+  // The sign never parts from its figure at a line's end.
+  String kept(int cents) => formatAmount(cents).replaceAll(' ', '\u00A0');
+
+  final String amount = kept(row.amountCents);
+  // Paid in part: the balance it left goes with it.
+  final String balance = kept(row.leftCents);
+
+  // Its balance already paid, in part or whole: the whole payment is revoked.
+  if (row.laterPaidCents > 0)
+  {
+    final String later = kept(row.laterPaidCents);
+    final String whole = kept(row.wholeCents ?? row.amountCents);
+
+    return row.refundsInApp || row.laterInApp
+        ? tr(
+            'Il pagamento di $amount e il saldo già pagato di $later verranno revocati e rimborsati: '
+                'l’intero importo di $whole dovrà essere nuovamente saldato.',
+            'The payment of $amount and the balance of $later already paid will be revoked and refunded: '
+                'the whole $whole will have to be settled again.',
+          )
+        : tr(
+            'Il pagamento di $amount e il saldo già pagato di $later verranno revocati: '
+                'l’intero importo di $whole dovrà essere nuovamente saldato.',
+            'The payment of $amount and the balance of $later already paid will be revoked: '
+                'the whole $whole will have to be settled again.',
+          );
+  }
 
   // Paid in the app: given back on Stripe as it is revoked.
   if (row.refundsInApp)
   {
-    return tr(
-      'Il pagamento di $amount verrà revocato e rimborsato, e dovrà essere nuovamente saldato.',
-      'The payment of $amount will be revoked and refunded, and will have to be settled again.',
-    );
+    return row.isPartial
+        ? tr(
+            'Il pagamento di $amount verrà revocato e rimborsato, e dovrà essere nuovamente saldato; '
+                'il saldo di $balance verrà tolto.',
+            'The payment of $amount will be revoked and refunded, and will have to be settled again; '
+                'the balance of $balance will be removed.',
+          )
+        : tr(
+            'Il pagamento di $amount verrà revocato e rimborsato, e dovrà essere nuovamente saldato.',
+            'The payment of $amount will be revoked and refunded, and will have to be settled again.',
+          );
   }
 
-  return tr(
-    'Il pagamento di $amount verrà revocato e dovrà essere nuovamente saldato.',
-    'The payment of $amount will be revoked and will have to be settled again.',
-  );
+  return row.isPartial
+      ? tr(
+          'Il pagamento di $amount verrà revocato e dovrà essere nuovamente saldato; il saldo di $balance verrà tolto.',
+          'The payment of $amount will be revoked and will have to be settled again; '
+              'the balance of $balance will be removed.',
+        )
+      : tr(
+          'Il pagamento di $amount verrà revocato e dovrà essere nuovamente saldato.',
+          'The payment of $amount will be revoked and will have to be settled again.',
+        );
 }
 
 String get kDoneStillToSettle =>
@@ -581,9 +631,176 @@ String annualFeeTitle(PaymentHistoryRow row)
   return '$name ${row.year ?? ''}'.trim();
 }
 
+// What a balance is of, inside a sentence: «delle ore svolte», «dell’iscrizione 2026», «del pacchetto di 18 ore».
+String balanceOfWords(String? kind, int? year, {int? packageHours, DateTime? month, int? aheadMinutes})
+{
+  final String ahead = aheadHours(aheadMinutes ?? 0);
+
+  return switch (kind)
+  {
+    'PACKAGE' => packageHours == 1
+        ? tr('del pacchetto di 1 ora', 'of the package of 1 hour')
+        : tr('del pacchetto di $packageHours ore', 'of the package of $packageHours hours'),
+    'MONTH' => month == null
+        ? tr('della quota mensile', 'of the monthly fee')
+        : tr('della quota di ${formatMonthName(month)}', 'of the ${formatMonthName(month)} fee'),
+    'AHEAD' => tr('dell’anticipo di $ahead', 'of the advance of $ahead'),
+    'WEEKEND_AHEAD' => tr('dell’anticipo di $ahead online nel weekend', 'of the advance of $ahead online at the weekend'),
+    'MEMBERSHIP_FEE' => tr('dell’iscrizione $year', 'of membership $year'),
+    'INSURANCE_FEE' => tr('dell’assicurazione $year', 'of insurance $year'),
+    'OVER_PACKAGE' => tr('delle ore oltre il pacchetto', 'of the hours over the package'),
+    'OVER_FEE' => tr('delle ore oltre la quota', 'of the hours over the fee'),
+    'WEEKEND_ONLINE' => tr('delle ore online nel weekend', 'of the online hours at the weekend'),
+    _ => tr('delle ore svolte', 'of the hours done'),
+  };
+}
+
+// What a part payment left: «Saldo delle ore svolte», «Saldo dell’iscrizione 2026».
+String balanceTitleOf(String? kind, int? year, {int? packageHours, DateTime? month, int? aheadMinutes})
+{
+  final String words = balanceOfWords(
+    kind,
+    year,
+    packageHours: packageHours,
+    month: month,
+    aheadMinutes: aheadMinutes,
+  );
+
+  return tr('Saldo $words', 'Balance $words');
+}
+
+String _balanceOfRow(PaymentHistoryRow row) => balanceOfWords(
+  row.balanceOf,
+  row.year,
+  packageHours: row.packageHours,
+  month: row.month,
+  aheadMinutes: row.aheadMinutes,
+);
+
+String balanceTitle(PaymentHistoryRow row) => tr('Saldo ${_balanceOfRow(row)}', 'Balance ${_balanceOfRow(row)}');
+
+// A balance of a fee, since the day of the part payment that left it.
+String balanceDueSince(DateTime day) => tr('Dovuto ${fromDayInSentence(day)}', 'Due since ${formatDayMonthFull(day)}');
+
+// Under a balance's title: «Del pagamento di giovedì 26 novembre».
+String balanceOfPayment(DateTime day) => tr(
+  'Del pagamento di ${formatWeekdayColumnLabel(day).toLowerCase()}',
+  'Of the payment of ${formatWeekdayColumnLabel(day)}',
+);
+
+// Under a part payment's lessons: what it paid, then each balance it left.
+String paidOnWords(DateTime day) =>
+    tr('Pagato ${formatWeekdayColumnLabel(day).toLowerCase()}', 'Paid ${formatWeekdayColumnLabel(day)}');
+String balancePaidOnWords(DateTime day) =>
+    tr('(pagato ${formatWeekdayColumnLabel(day).toLowerCase()})', '(paid ${formatWeekdayColumnLabel(day)})');
+
+// Under the amount of a payment made in part: «di € 91,00».
+String ofWholeAmount(int cents) => tr('di ${formatAmount(cents)}', 'of ${formatAmount(cents)}');
+
+// Under a balance's facts: the part payment that left it.
+String? balanceLeftByLine(PaymentHistoryRow row)
+{
+  final DateTime? day = row.leftByPaidOn;
+  final int? paid = row.leftByPaidCents;
+  final int? whole = row.leftByWholeCents;
+
+  if (day == null || paid == null || whole == null)
+  {
+    return null;
+  }
+
+  return tr(
+    'Saldo del pagamento parziale di ${formatWeekdayColumnLabel(day).toLowerCase()} '
+        '(${formatAmount(paid)} su ${formatAmount(whole)}).',
+    'Balance of the part payment of ${formatWeekdayColumnLabel(day)} (${formatAmount(paid)} of ${formatAmount(whole)}).',
+  );
+}
+
+// An item of the settle window with its article: «le ore svolte», «l’assicurazione 2026».
+String settleItemWords({String? hoursKind, PaymentHistoryRow? row})
+{
+  if (row != null && row.isBalance)
+  {
+    return tr('il saldo ${_balanceOfRow(row)}', 'the balance ${_balanceOfRow(row)}');
+  }
+
+  return switch (row?.kind ?? hoursKind)
+  {
+    'MEMBERSHIP_FEE' || 'INSURANCE_FEE' => feeItemWords(row!.kind, row.year),
+    'OVER_PACKAGE' => tr('le ore oltre il pacchetto', 'the hours over the package'),
+    'OVER_FEE' => tr('le ore oltre la quota', 'the hours over the fee'),
+    'WEEKEND_ONLINE' => tr('le ore online nel weekend', 'the online hours at the weekend'),
+    _ => tr('le ore svolte', 'the hours done'),
+  };
+}
+
+// An annual fee with its article, inside a refusal: «l’iscrizione 2026», «l’assicurazione 2026».
+String feeItemWords(String kind, int? year) => kind == 'MEMBERSHIP_FEE'
+    ? tr('l’iscrizione $year', 'membership $year')
+    : tr('l’assicurazione $year', 'insurance $year');
+
+// The package or this month's fee paid with the enrolment, inside a refusal: «il pacchetto», «la quota di novembre».
+String firstPaymentWords({required bool package, required DateTime month}) => package
+    ? tr('il pacchetto', 'the package')
+    : tr('la quota di ${formatMonthName(month)}', 'the ${formatMonthName(month)} fee');
+
+// A day of a line of hours in the settle window, inside the refusal: «le ore di martedì 10 novembre».
+String settleDayWords(DateTime day, {bool opening = false})
+{
+  if (opening)
+  {
+    return tr('le ore fino al ${formatDayMonthFull(day)}', 'the hours up to ${formatDayMonthFull(day)}');
+  }
+
+  final String label = formatWeekdayColumnLabel(day);
+
+  return tr('le ore di ${label.toLowerCase()}', 'the hours of $label');
+}
+
+String _joinedItems(List<String> items) => items.length == 1
+    ? items.single
+    : '${items.sublist(0, items.length - 1).join(', ')} ${tr('e', 'and')} ${items.last}';
+
+// A part payment that leaves ticked items without a cent: refused. [ticked]: the window has ticks to take off.
+String notCoveredMessage(List<String> items, {bool ticked = true})
+{
+  final String joined = _joinedItems(items);
+
+  if (!ticked)
+  {
+    return tr('L’importo pagato non copre $joined.', 'The amount paid does not cover $joined.');
+  }
+
+  return items.length == 1
+      ? tr('L’importo pagato non copre $joined: togli la spunta.', 'The amount paid does not cover $joined: untick it.')
+      : tr('L’importo pagato non copre $joined: togli le spunte.', 'The amount paid does not cover $joined: untick them.');
+}
+
+String get kPaidOverTotal => tr('L’importo pagato supera il totale.', 'The amount paid is more than the total.');
+
+// The fees are paid whole: a part payment must reach them first (enrolling, SALDA). His sentence.
+String get kFeesFirstMessage => tr(
+  'L’importo pagato deve coprire almeno l’iscrizione e l’assicurazione.',
+  'The amount paid must cover at least membership and insurance.',
+);
+// A balance paid on a day before the part payment that left it.
+String get kBeforeBalanceMessage => tr(
+  'La data del pagamento non può essere precedente a quella del pagamento parziale.',
+  'The payment date cannot be earlier than that of the part payment.',
+);
+String get kPartialPaymentLabel => tr('Pagamento parziale', 'Part payment');
+String get kPaidNowLabel => tr('Importo pagato', 'Amount paid');
+String get kStillDueLabel => tr('Resta da pagare', 'Still due');
+String get kBalanceFact => tr('Saldo', 'Balance');
+
 String historyTitle(PaymentHistoryRow row)
 {
   final DateTime? month = row.month;
+
+  if (row.isBalance)
+  {
+    return balanceTitle(row);
+  }
 
   if (row.isFee)
   {
@@ -632,6 +849,14 @@ String? historyLine(PaymentHistoryRow row)
     return row.isAhead ? kAtAheadEnd : kAtPackageEnd;
   }
 
+  // A balance: the part payment that left it.
+  if (row.isBalance)
+  {
+    final DateTime? since = row.leftByPaidOn ?? row.recordedOn;
+
+    return since == null ? null : balanceOfPayment(since);
+  }
+
   if (row.isMonth || first == null || last == null)
   {
     return null;
@@ -650,10 +875,48 @@ String paymentStateTitle(StudentPaymentsItem payments)
 {
   return switch (payments.state)
   {
+    // SALDA beside the title pays what is owed, never the renewal: the amount comes first.
+    PaymentState.renew when payments.dueCents > 0 => toPay(payments.dueCents),
     PaymentState.renew => renewTitle(payments),
     PaymentState.due => toPay(payments.dueCents),
     _ => kInOrder,
   };
+}
+
+// Over the package's bar or the months when renewing is due; what lapsed, should the title tell the amount.
+String? renewalLine(StudentPaymentsItem payments, DateTime today)
+{
+  if (payments.state != PaymentState.renew)
+  {
+    return null;
+  }
+
+  if (payments.tariff?.isMonthly == true)
+  {
+    return feeNotRenewed(today);
+  }
+
+  final DateTime? ended = payments.package?.endedOn;
+
+  if (ended != null)
+  {
+    return packageEnded(ended);
+  }
+
+  return payments.dueCents > 0 ? renewTitle(payments) : null;
+}
+
+// Under «Da pagare» while hours over the package or fee are owed: renewing takes them instead.
+String insteadOfSettling(String covers, DateTime month)
+{
+  if (covers == 'OVER_FEE')
+  {
+    final String name = formatMonthName(month);
+
+    return tr('Oppure puoi pagare la quota di $name', 'Or you can pay the $name fee');
+  }
+
+  return tr('Oppure puoi rinnovare il pacchetto', 'Or you can renew the package');
 }
 
 // Nothing renewed: what lapsed, which renewing is not owed for.

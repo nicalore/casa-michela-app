@@ -35,6 +35,8 @@ class SettleItem
   final HoursLineItem? line;
   final List<SettleDay> days;
   final PaymentHistoryRow? fee;
+  // What a part payment left: whole, like a fee.
+  final PaymentHistoryRow? balance;
 
   const SettleItem({
     required this.name,
@@ -43,6 +45,7 @@ class SettleItem
     this.line,
     this.days = const [],
     this.fee,
+    this.balance,
   });
 
   // Online at the weekend keeps its own rate.
@@ -50,7 +53,13 @@ class SettleItem
 
   int get count => line == null ? 1 : days.length;
 
-  int get cents => line?.cents ?? fee!.amountCents;
+  // A fee or a balance: one amount, no days.
+  PaymentHistoryRow? get whole => fee ?? balance;
+
+  // Membership and insurance, or a balance left of them: a part payment pays them first and whole.
+  bool get isFee => fee != null || const {'MEMBERSHIP_FEE', 'INSURANCE_FEE'}.contains(balance?.balanceOf);
+
+  int get cents => line?.cents ?? whole!.amountCents;
 }
 
 List<SettleItem> settleItemsOf(StudentPaymentsItem payments)
@@ -68,6 +77,9 @@ List<SettleItem> settleItemsOf(StudentPaymentsItem payments)
             days: _daysOf(line),
           ),
     for (final PaymentHistoryRow row in payments.history)
+      if (row.isBalance && !row.isPaid && row.balanceId != null)
+        SettleItem(name: balanceTitle(row), title: balanceTitle(row), period: historyLine(row), balance: row),
+    for (final PaymentHistoryRow row in payments.history)
       if (row.isFee && !row.isPaid && row.feeId != null)
         SettleItem(
           name: annualFeeTitle(row),
@@ -77,6 +89,12 @@ List<SettleItem> settleItemsOf(StudentPaymentsItem payments)
         ),
   ];
 }
+
+// The administrator's window: the fees on top, as the money pays them first.
+List<SettleItem> feesFirst(List<SettleItem> items) => [
+  ...items.where((item) => item.isFee),
+  ...items.where((item) => !item.isFee),
+];
 
 List<SettleDay> _daysOf(HoursLineItem line)
 {

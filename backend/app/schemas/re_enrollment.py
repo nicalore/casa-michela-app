@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field, model_validator
 from app.core import field_lengths
 from app.core.i18n import tr
 from app.models.member import PaymentMethodEnum
-from app.schemas.membership_fees import WizardFeesData
+from app.schemas.membership_fees import MAX_AMOUNT_CENTS, WizardFeesData
 from app.schemas.person import SchoolEnrollmentUpdateItem
 from app.schemas.student_payments import WizardTariffData
 
@@ -28,6 +28,8 @@ class ReEnrollmentPayload(BaseModel):
     )
     fees: WizardFeesData
     tariff: WizardTariffData | None = None
+    # A part payment of the fees, then the first package or fee: the money received.
+    paid_cents: int | None = Field(None, gt=0, le=MAX_AMOUNT_CENTS)
     # The pupil's whole school history, sent only when it changes.
     school_enrollments: list[SchoolEnrollmentUpdateItem] | None = None
 
@@ -39,3 +41,4 @@ class ReEnrollmentPayload(BaseModel):
             raise ValueError(tr(*_OTHER_METHOD_ERROR))
 
         return self
+

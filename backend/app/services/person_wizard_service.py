@@ -15,6 +15,7 @@ from app.models.course_participant import CourseParticipant
 from app.models.early_exit_schedule import EarlyExitSchedule
 from app.models.member import Member, PaymentMethodEnum
 from app.models.membership import Membership
+from app.models.membership_fee import MembershipFee
 from app.models.parent import Parent
 from app.models.parental_responsibility import ParentalResponsibility
 from app.models.person import Person
@@ -24,6 +25,7 @@ from app.models.school_enrollment import SchoolEnrollment
 from app.models.service import Service
 from app.models.staff import CollaborationTypeEnum, Staff
 from app.models.student import CertificationTypeEnum, Student
+from app.models.student_payment import StudentPayment
 from app.models.study_program import StudyProgram
 from app.models.teacher import Teacher
 from app.models.teacher_service import TeacherService
@@ -35,7 +37,8 @@ from app.schemas.person_wizard import (
 )
 from app.schemas.student_payments import PaymentData, RenewalData, WizardTariffData
 from app.services.bilingual import Bilingual
-from app.services.membership_fees import enrolled_year, first_fees
+from app.services.membership_fees import FEES_NOW_ERROR, enrolled_year, first_fees
+from app.services.payment_balances import pay_enrolment
 from app.services.role_service import RoleService
 from app.services.standard_tariffs import standard_tariff
 from app.services.student_payments import first_tariffs, renew
@@ -191,7 +194,7 @@ async def _pay_first(
     tariff: WizardTariffData,
     enrolled: bool,
     now: datetime,
-) -> None:
+) -> StudentPayment:
     if not enrolled:
         raise _bad_request(_NOT_ENROLLED_PAYMENT_ERROR.for_request())
 
@@ -199,7 +202,8 @@ async def _pay_first(
         raise _bad_request(_NO_PAYMENT_METHOD_ERROR.for_request())
 
     await db.flush()
-    await renew(
+
+    return await renew(
         db,
         member.tax_code,
         RenewalData(
@@ -270,6 +274,10 @@ async def create_person_from_wizard(
         if member_data is not None
         else None
     )
+    # Paid with the enrolment: the fees whole, the first package or fee perhaps in
+    # part, its rest a balance.
+    fees: list[MembershipFee] = []
+    first: StudentPayment | None = None
 
     if needs_member:
         member = Member(tax_code=person.tax_code)
@@ -327,18 +335,26 @@ async def create_person_from_wizard(
                 if payment_method is None:
                     raise _bad_request(_NO_PAYMENT_METHOD_ERROR.for_request())
 
+                # Paid there and then: owing them is only for January's renewal.
+                fees_data = member_data.fees
+
+                if not (fees_data.membership.paid and fees_data.insurance.paid):
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail=FEES_NOW_ERROR.for_request(),
+                    )
+
                 # No relationship orders the member first.
                 await db.flush()
-                db.add_all(
-                    first_fees(
-                        person.tax_code,
-                        year,
-                        member_data.fees,
-                        payment_method,
-                        member.payment_method_other,
-                        today,
-                    )
+                fees = first_fees(
+                    person.tax_code,
+                    year,
+                    member_data.fees,
+                    payment_method,
+                    member.payment_method_other,
+                    today,
                 )
+                db.add_all(fees)
 
         if _ROLE_STUDENT in roles and payload.student_data:
             student_data = payload.student_data
@@ -385,7 +401,13 @@ async def create_person_from_wizard(
             )
 
             if student_data.tariff is not None and student_data.tariff.paid:
-                await _pay_first(db, member, student_data.tariff, year is not None, now)
+                first = await _pay_first(
+                    db,
+                    member,
+                    student_data.tariff,
+                    year is not None,
+                    now,
+                )
 
             for enrollment_data in student_data.school_enrollments:
                 db.add(
@@ -532,6 +554,12 @@ async def create_person_from_wizard(
             )
         )
 
+    await pay_enrolment(
+        db,
+        fees,
+        first,
+        member_data.paid_cents if member_data is not None else None,
+    )
     await db.commit()
     await db.refresh(person)
 

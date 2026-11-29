@@ -24,6 +24,7 @@ class MonthPaymentResponse(BaseModel):
         "WEEKEND_ONLINE",
         "MEMBERSHIP_FEE",
         "INSURANCE_FEE",
+        "BALANCE",
     ]
     amount_cents: int
     payment_method: str | None
@@ -36,6 +37,9 @@ class MonthPaymentResponse(BaseModel):
     minutes: int | None
     # Annual fees: the membership year.
     year: int | None
+    # Balances: what it is of (an hours' line, a purchase or a fee, with its
+    # figures above).
+    balance_of: str | None = None
 
 
 class PaymentsMonthResponse(BaseModel):

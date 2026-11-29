@@ -60,6 +60,7 @@ async def get_month_payments(
                     "ahead_minutes": row.ahead_minutes,
                     "minutes": row.minutes,
                     "year": row.year,
+                    "balance_of": row.balance_of,
                 }
             )
             for row in rows

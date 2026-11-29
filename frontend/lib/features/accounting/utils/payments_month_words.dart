@@ -2,6 +2,7 @@ import '../../association/tabs/tariffs/tariffs_strings.dart' show kInsuranceFee,
 import '../../people/utils/payments_strings.dart'
     show
         aheadTitle,
+        balanceTitleOf,
         feeTitle,
         hoursText,
         kHoursTitles,
@@ -20,6 +21,17 @@ String paymentWhat(MonthPayment row)
   if (row.isFee)
   {
     return '${row.kind == 'MEMBERSHIP_FEE' ? kMembershipFee : kInsuranceFee} ${row.year ?? ''}'.trim();
+  }
+
+  if (row.kind == 'BALANCE')
+  {
+    return balanceTitleOf(
+      row.balanceOf,
+      row.year,
+      packageHours: row.packageHours,
+      month: row.month,
+      aheadMinutes: row.aheadMinutes,
+    );
   }
 
   final DateTime? month = row.month;

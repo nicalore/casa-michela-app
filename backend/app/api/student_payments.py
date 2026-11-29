@@ -14,6 +14,7 @@ from app.core.booking_window import now_in_rome
 from app.core.i18n import tr
 from app.models.member import Member
 from app.models.membership_fee import MembershipFee, MembershipFeeKindEnum
+from app.models.payment_balance import PaymentBalance
 from app.models.person import GenderEnum, Person
 from app.models.student import Student
 from app.models.student_payment import StudentPayment
@@ -21,6 +22,7 @@ from app.repositories.person_repository import PersonRepository
 from app.schemas.student_payments import (
     AheadData,
     AheadStatusResponse,
+    BalanceStepResponse,
     CheckoutData,
     CheckoutResponse,
     HistoryLessonResponse,
@@ -47,6 +49,20 @@ from app.services.membership_fees import (
     settle_fee,
 )
 from app.services.opening_state import refuse_pending_pupil
+from app.services.payment_balances import (
+    Budget,
+    balances_after,
+    cancel_balance_payment,
+    chain_from,
+    chain_of,
+    drop_balances,
+    member_balance,
+    member_balances,
+    origin_of,
+    paid_balance,
+    part_paid_months,
+    settle_balance,
+)
 from app.services.role_service import RoleService
 from app.services.student_payments import (
     HistoryRow,
@@ -147,7 +163,8 @@ def _fee_row(fee: MembershipFee) -> HistoryRowResponse:
         paid_on=fee.paid_on,
         payment_method=fee.payment_method,
         payment_method_other=fee.payment_method_other,
-        amount_cents=fee.amount_cents,
+        amount_cents=fee.cash_cents if fee.paid_on is not None else fee.amount_cents,
+        whole_cents=fee.amount_cents if fee.paid_cents is not None else None,
         minutes=0,
         package_hours=None,
         month=None,
@@ -188,18 +205,142 @@ def _interleaved(rows: list[HistoryRowResponse]) -> list[HistoryRowResponse]:
     ]
 
 
-# Fees owed first, then hours to settle, then everything paid, the newest first.
+# What a part payment left, in turn: the steps shown under its lessons, and what
+# of them is paid (revoking the payment revokes it too).
+def _after(
+    row: HistoryRowResponse,
+    chain: list[PaymentBalance],
+) -> HistoryRowResponse:
+    if not chain:
+        return row
+
+    paid = [balance for balance in chain if balance.paid_on is not None]
+
+    return row.model_copy(
+        update={
+            "balance_steps": [
+                BalanceStepResponse(
+                    paid_on=balance.paid_on,
+                    cents=(
+                        balance.cash_cents
+                        if balance.paid_on is not None
+                        else balance.amount_cents
+                    ),
+                )
+                for balance in chain
+            ],
+            "later_paid_cents": sum(balance.cash_cents for balance in paid),
+            "later_in_app": any(balance.online_payment_id for balance in paid),
+        },
+    )
+
+
+# A balance with what it is of and the part payment that left it; its lessons
+# stay with that payment.
+def _balance_rows(
+    balances: list[PaymentBalance],
+    payments: dict[int, StudentPayment],
+    fees: list[MembershipFee],
+) -> list[HistoryRowResponse]:
+    by_id = {balance.id: balance for balance in balances}
+    fees_by_id = {fee.id: fee for fee in fees}
+    rows: list[HistoryRowResponse] = []
+
+    for balance in balances:
+        origin = origin_of(balance, payments, fees_by_id)
+        parent = by_id.get(balance.parent_id or 0)
+        payment = payments.get(balance.payment_id or 0)
+        fee = fees_by_id.get(balance.fee_id or 0)
+        left_by: tuple[date | None, int | None, int | None] = (None, None, None)
+        depth = 1
+
+        if parent is not None:
+            left_by = (parent.paid_on, parent.paid_cents, parent.amount_cents)
+        elif payment is not None:
+            left_by = (payment.paid_on, payment.amount_cents, payment.whole_cents)
+        elif fee is not None:
+            left_by = (fee.paid_on, fee.paid_cents, fee.amount_cents)
+
+        while parent is not None:
+            depth += 1
+            parent = by_id.get(parent.parent_id or 0)
+
+        paid = balance.paid_on is not None
+        child = next((row for row in balances if row.parent_id == balance.id), None)
+        rows.append(
+            _after(
+                HistoryRowResponse(
+                    kind="BALANCE",
+                    paid_on=balance.paid_on,
+                    payment_method=balance.payment_method,
+                    payment_method_other=balance.payment_method_other,
+                    amount_cents=balance.cash_cents if paid else balance.amount_cents,
+                    minutes=0,
+                    package_hours=origin.package_hours,
+                    month=origin.month,
+                    ahead_minutes=origin.ahead_minutes,
+                    state=None,
+                    lessons=[],
+                    year=origin.year,
+                    recorded_on=balance.recorded_on,
+                    in_app_refund=paid and balance.online_payment_id is not None,
+                    whole_cents=(
+                        balance.amount_cents if balance.paid_cents is not None else None
+                    ),
+                    balance_id=balance.id,
+                    balance_of=origin.kind,
+                    left_by_paid_on=left_by[0],
+                    left_by_paid_cents=left_by[1],
+                    left_by_whole_cents=left_by[2],
+                    order=depth,
+                ),
+                chain_from(balances, child),
+            ),
+        )
+
+    return rows
+
+
+# Part-paid payments and fees with the balances they left.
+def _with_balances(
+    rows: list[HistoryRowResponse],
+    balances: list[PaymentBalance],
+) -> list[HistoryRowResponse]:
+    return [
+        _after(
+            row,
+            chain_of(balances, payment_id=row.payment_id)
+            if row.payment_id is not None
+            else chain_of(balances, fee_id=row.fee_id),
+        )
+        if row.whole_cents is not None
+        else row
+        for row in rows
+    ]
+
+
+# Balances and fees owed first, then hours to settle, then everything paid, the
+# newest first.
 def _merged(
     rows: list[HistoryRowResponse],
     fees: list[MembershipFee],
+    balances: list[HistoryRowResponse],
 ) -> list[HistoryRowResponse]:
-    owed = [_fee_row(fee) for fee in reversed(fees) if fee.paid_on is None]
+    owed = [row for row in reversed(balances) if row.paid_on is None]
+    owed += [_fee_row(fee) for fee in reversed(fees) if fee.paid_on is None]
     due = [row for row in rows if row.paid_on is None]
     paid = [row for row in rows if row.paid_on is not None]
     paid += [_fee_row(fee) for fee in fees if fee.paid_on is not None]
-    paid.sort(key=lambda row: row.paid_on or date.min, reverse=True)
+    paid += [row for row in balances if row.paid_on is not None]
+    paid.sort(key=lambda row: (row.paid_on or date.min, row.order), reverse=True)
 
     return owed + due + paid
+
+
+def _owed_cents(fees: list[MembershipFee], balances: list[PaymentBalance]) -> int:
+    return sum(fee.amount_cents for fee in fees if fee.paid_on is None) + sum(
+        balance.amount_cents for balance in balances if balance.paid_on is None
+    )
 
 
 def _history_row(row: HistoryRow) -> HistoryRowResponse:
@@ -233,6 +374,7 @@ def _history_row(row: HistoryRow) -> HistoryRowResponse:
         ],
         payment_id=payment.id if payment is not None else None,
         in_app_refund=payment is not None and payment.online_payment_id is not None,
+        whole_cents=payment.whole_cents if payment is not None else None,
     )
 
 
@@ -240,7 +382,9 @@ async def _response(db: AsyncSession, member: Member) -> StudentPaymentsResponse
     student = await db.get(Student, member.tax_code) is not None
     paying = await online_payments.paying(db, member.tax_code, now_in_rome())
     fees = await member_fees(db, member.tax_code)
-    owed = sum(fee.amount_cents for fee in fees if fee.paid_on is None)
+    balances = await member_balances(db, member.tax_code)
+    owed = _owed_cents(fees, balances)
+    part_months = await part_paid_months(db, balances)
     found = (
         await student_payment_status(db, member.tax_code, now_in_rome())
         if student
@@ -271,10 +415,20 @@ async def _response(db: AsyncSession, member: Member) -> StudentPaymentsResponse
         if last is not None and last.payment_method is not None
         else member.payment_method_other
     )
+    rows = [_history_row(row) for row in found.history] if found is not None else []
+    paid_rows = [row for row in found.history if row.payment] if found else []
     history = _interleaved(
-        _merged(
-            [_history_row(row) for row in found.history] if found is not None else [],
-            fees,
+        _with_balances(
+            _merged(
+                rows,
+                fees,
+                _balance_rows(
+                    balances,
+                    {row.payment.id: row.payment for row in paid_rows if row.payment},
+                    fees,
+                ),
+            ),
+            balances,
         ),
     )
     kind_days = _kind_days(history)
@@ -337,7 +491,14 @@ async def _response(db: AsyncSession, member: Member) -> StudentPaymentsResponse
         ),
         months=(
             [
-                MonthStateResponse(month=month, state=state)
+                MonthStateResponse(
+                    month=month,
+                    state=(
+                        "PART_PAID"
+                        if state == "PAID" and month in part_months
+                        else state
+                    ),
+                )
                 for month, state in payment.months
             ]
             if payment.months is not None
@@ -405,7 +566,8 @@ async def _fees_response(
     member: Member,
 ) -> StudentPaymentsResponse:
     fees = await member_fees(db, member.tax_code)
-    owed = sum(fee.amount_cents for fee in fees if fee.paid_on is None)
+    balances = await member_balances(db, member.tax_code)
+    owed = _owed_cents(fees, balances)
     last = max(
         (fee for fee in fees if fee.paid_on is not None),
         key=lambda fee: (fee.paid_on, fee.id),
@@ -432,7 +594,10 @@ async def _fees_response(
         lines=[],
         queued=None,
         queued_starts_on=None,
-        history=_merged([], fees),
+        history=_with_balances(
+            _merged([], fees, _balance_rows(balances, {}, fees)),
+            balances,
+        ),
     )
 
 
@@ -650,17 +815,61 @@ async def settle_items(
     if payload.hours:
         await refuse_pending_pupil(db, member.tax_code)
 
+    # A part payment pays the items in the window's order: the fees first and
+    # whole, then hours and balances; what it leaves of the last is a balance, and
+    # an item it does not reach is refused.
+    budget = Budget(payload.paid_cents)
+
+    for fee_id in payload.fee_ids:
+        fee = await settle_fee(
+            db,
+            member.tax_code,
+            fee_id,
+            payload.payment,
+            now.date(),
+        )
+        budget.take_whole(fee.amount_cents)
+
+    balances = [
+        await member_balance(db, member.tax_code, balance_id)
+        for balance_id in payload.balance_ids
+    ]
+
+    # Balances of fees, left before fees were always paid whole: whole too.
+    for balance in balances:
+        if balance.fee_id is not None:
+            await settle_balance(
+                db,
+                member.tax_code,
+                balance.id,
+                payload.payment,
+                now.date(),
+            )
+            budget.take_whole(balance.amount_cents)
+
     for choice in payload.hours:
-        await payments_service.settle(
+        payment = await payments_service.settle(
             db,
             member.tax_code,
             SettlementData(**choice.model_dump(), payment=payload.payment),
             now,
+            at_most=budget.next(),
         )
+        budget.spend(payment.amount_cents)
 
-    for fee_id in payload.fee_ids:
-        await settle_fee(db, member.tax_code, fee_id, payload.payment, now.date())
+    for balance in balances:
+        if balance.fee_id is None:
+            settled = await settle_balance(
+                db,
+                member.tax_code,
+                balance.id,
+                payload.payment,
+                now.date(),
+                at_most=budget.next(),
+            )
+            budget.spend(settled.cash_cents)
 
+    budget.close()
     await db.commit()
 
     return await _response(db, member)
@@ -700,6 +909,19 @@ async def _refund(
         await online_payments.refund_part(db, link, cents, f"revoke-{link}-{item}")
 
 
+# Balances a revoked payment takes with it: those paid in the app given back first.
+async def _take_back(db: AsyncSession, balances: list[PaymentBalance]) -> None:
+    for balance in balances:
+        if balance.paid_on is not None:
+            await _refund(
+                db,
+                (balance.online_payment_id, balance.cash_cents),
+                f"balance-{balance.id}",
+            )
+
+    await drop_balances(db, balances)
+
+
 # A payment taken back: the hours it covered or settled are to settle again.
 @router.delete(
     "/{tax_code}/payments/{payment_id}",
@@ -715,11 +937,13 @@ async def cancel_payment(
     member = await _member_or_404(db, tax_code.upper(), student=True)
     await refuse_pending_pupil(db, member.tax_code)
     payment = await db.get(StudentPayment, payment_id)
-    paid_in_app = (
-        (payment.online_payment_id, payment.amount_cents)
-        if payment is not None and payment.student_tax_code == member.tax_code
-        else (None, 0)
-    )
+    paid_in_app: tuple[int | None, int] = (None, 0)
+
+    if payment is not None and payment.student_tax_code == member.tax_code:
+        paid_in_app = (payment.online_payment_id, payment.amount_cents)
+        # Paid in part: the whole goes, its balances' payments too.
+        await _take_back(db, await balances_after(db, payment_id=payment.id))
+
     await _refund(db, paid_in_app, f"payment-{payment_id}")
     await payments_service.cancel_payment(db, member.tax_code, payment_id)
     await db.commit()
@@ -747,10 +971,37 @@ async def cancel_membership_fee_payment(
     # Refused before anything goes back on Stripe.
     if fee is not None and fee.member_tax_code == member.tax_code:
         refuse_revoking_this_year(fee, today)
-        paid_in_app = (fee.online_payment_id, fee.amount_cents)
+        paid_in_app = (fee.online_payment_id, fee.cash_cents)
+        await _take_back(db, await balances_after(db, fee_id=fee.id))
 
     await _refund(db, paid_in_app, f"fee-{fee_id}")
     await cancel_fee_payment(db, member.tax_code, fee_id, today)
+    await db.commit()
+
+    return await _response(db, member)
+
+
+# A balance's payment taken back: owed again, its own balance gone.
+@router.delete(
+    "/{tax_code}/payments/balances/{balance_id}/settlement",
+    response_model=StudentPaymentsResponse,
+)
+async def cancel_balance_settlement(
+    tax_code: str,
+    balance_id: RowId,
+    db: DbSession,
+    _: Admin,
+) -> StudentPaymentsResponse:
+    await lock_account(db, tax_code.upper())
+    member = await _member_or_404(db, tax_code.upper())
+    balance = await paid_balance(db, member.tax_code, balance_id)
+    await _take_back(db, await balances_after(db, balance=balance))
+    await _refund(
+        db,
+        (balance.online_payment_id, balance.cash_cents),
+        f"balance-{balance_id}",
+    )
+    await cancel_balance_payment(db, member.tax_code, balance_id)
     await db.commit()
 
     return await _response(db, member)

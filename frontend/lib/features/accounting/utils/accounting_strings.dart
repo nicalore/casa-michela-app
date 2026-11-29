@@ -258,6 +258,8 @@ String monthUnpaidSituation(DateTime month) => tr(
 );
 String get kToSettleSituation => tr('Da pagare', 'Due');
 String get kPaidSituation => tr('Pagata', 'Paid');
+// The day a part payment's money stopped in.
+String get kPartPaidSituation => tr('Pagata parzialmente', 'Partly paid');
 String get kRenewalBadge => tr('Rinnovo', 'Renewal');
 String get kAheadBadge => tr('Anticipo', 'Advance');
 

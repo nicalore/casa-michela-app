@@ -30,6 +30,9 @@ class MonthPayment
   // Annual fees: the membership year.
   final int? year;
 
+  // Balances: what it is of (an hours' line or a fee, the year in year).
+  final String? balanceOf;
+
   const MonthPayment({
     required this.paidOn,
     required this.taxCode,
@@ -45,6 +48,7 @@ class MonthPayment
     this.aheadMinutes,
     this.minutes,
     this.year,
+    this.balanceOf,
   });
 
   String get fullName => '$firstName $lastName';
@@ -53,14 +57,20 @@ class MonthPayment
 
   // The tariff it falls under, as the filter reads it: hours past a package or an unpaid
   // fee stay with that tariff; the weekend's online hours and the annual fees stand apart.
-  String get tariff => switch (kind)
+  // A balance falls under what it is of.
+  String get tariff
   {
-    'PACKAGE' || 'OVER_PACKAGE' => 'PACKAGE',
-    'MONTH' || 'OVER_FEE' => 'MONTHLY',
-    'HOURLY' || 'AHEAD' => 'HOURLY',
-    'WEEKEND_AHEAD' => 'WEEKEND_ONLINE',
-    _ => kind,
-  };
+    final String of = kind == 'BALANCE' ? balanceOf ?? 'HOURLY' : kind;
+
+    return switch (of)
+    {
+      'PACKAGE' || 'OVER_PACKAGE' => 'PACKAGE',
+      'MONTH' || 'OVER_FEE' => 'MONTHLY',
+      'HOURLY' || 'AHEAD' => 'HOURLY',
+      'WEEKEND_AHEAD' => 'WEEKEND_ONLINE',
+      _ => of,
+    };
+  }
 
   factory MonthPayment.fromJson(Map<String, dynamic> json)
   {
@@ -81,6 +91,7 @@ class MonthPayment
       aheadMinutes: json['ahead_minutes'] as int?,
       minutes: json['minutes'] as int?,
       year: json['year'] as int?,
+      balanceOf: json['balance_of'] as String?,
     );
   }
 }

@@ -65,6 +65,8 @@ from app.models.service import Service
 from app.models.staff import CollaborationTypeEnum, Staff
 from app.models.student import CertificationTypeEnum, Student
 from app.models.student_not_preferred_teacher import StudentNotPreferredTeacher
+from app.models.student_payment import StudentPayment
+from app.models.student_tariff import TariffKindEnum
 from app.models.teacher import Teacher
 from app.models.teacher_note import TeacherNote
 from app.models.teacher_service import TeacherService
@@ -74,6 +76,7 @@ from app.repositories.lesson_repository import LessonRepository
 from app.repositories.refresh_token_repository import RefreshTokenRepository
 from app.schemas.contacts import ContactsUpdate
 from app.schemas.enrollment_form import EnrollmentFormRequest
+from app.schemas.membership_fees import JoiningData
 from app.schemas.person import (
     AdminUpdateData,
     ChildInfoResponse,
@@ -110,6 +113,7 @@ from app.schemas.person import (
 )
 from app.schemas.person_wizard import PersonWizardPayload
 from app.schemas.student_note import StudentNoteResponse, TeacherNoteResponse
+from app.schemas.student_payments import PaymentData, RenewalData, StudentTariffData
 from app.services import email_service, push
 from app.services.bilingual import Bilingual
 from app.services.cessation import revocation_details
@@ -130,9 +134,15 @@ from app.services.enrollment_form import (
     request_for_person,
 )
 from app.services.health_data import erase_health_data
-from app.services.membership_fees import enrolled_year, member_fees
+from app.services.membership_fees import (
+    FEES_NOW_ERROR,
+    enrolled_year,
+    first_fees,
+    member_fees,
+)
 from app.services.membership_locks import guard_lost_enrollment, year_locks
 from app.services.methodological_notes import followed_student
+from app.services.payment_balances import pay_enrolment
 from app.services.person_wizard_service import (
     assert_course_exists,
     create_person_from_wizard,
@@ -155,7 +165,7 @@ from app.services.role_removal import (
 )
 from app.services.role_service import RoleService
 from app.services.student_notes import is_followed, note_response
-from app.services.student_payments import first_tariffs
+from app.services.student_payments import first_tariffs, renew
 from app.services.teacher_evaluation import ordered_criteria
 from app.services.teacher_evaluation import teacher_rating as teacher_rating_of
 from app.services.teacher_notes import teacher_note_response
@@ -381,6 +391,26 @@ _NO_STUDENT_PROFILE_ERROR: Final[tuple[str, str]] = (
 _NO_MEMBER_PROFILE_ERROR: Final[tuple[str, str]] = (
     "L'utente non possiede un profilo da associato.",
     "This user has no member profile.",
+)
+_ENROL_FIRST_ERROR: Final[tuple[str, str]] = (
+    "Per iscrivere questa persona usa ISCRIVI.",
+    "To enrol this person use ENROL.",
+)
+_ALREADY_MEMBER_ERROR: Final[tuple[str, str]] = (
+    "Questa persona è già iscritta all'Associazione.",
+    "This person is already a member of the Association.",
+)
+_JOIN_CONSENTS_ERROR: Final[tuple[str, str]] = (
+    "Statuto, regolamento e videosorveglianza sono obbligatori.",
+    "Statute, rules and video surveillance are required.",
+)
+_JOIN_YEAR_ERROR: Final[tuple[str, str]] = (
+    "L'iscrizione deve essere dell'anno in corso.",
+    "The enrolment must be of the year in course.",
+)
+_JOIN_METHOD_ERROR: Final[tuple[str, str]] = (
+    "Manca la modalità di pagamento.",
+    "The payment method is missing.",
 )
 _NEW_YEAR_ERROR: Final[tuple[str, str]] = (
     "Per un anno nuovo usa RINNOVA ISCRIZIONE.",
@@ -1468,6 +1498,87 @@ async def _create_parental_relationships(
     await db.flush()
 
 
+# ISCRIVI: the consents given, the year in course on record, its fees paid now
+# and whole, a new pupil's first package or month perhaps in part.
+async def _join(
+    db: AsyncSession,
+    member: Member,
+    joining: JoiningData,
+    tariff: StudentTariffData | None,
+) -> None:
+    await db.refresh(member)
+    today = today_in_rome()
+    signed = (
+        member.statute_acknowledged,
+        member.regulation_acknowledged,
+        member.video_surveillance_acknowledged,
+    )
+
+    if not all(signed):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=tr(*_JOIN_CONSENTS_ERROR),
+        )
+
+    memberships = await db.scalars(
+        select(Membership).where(Membership.member_tax_code == member.tax_code),
+    )
+
+    if enrolled_year(list(memberships), today) != today.year:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=tr(*_JOIN_YEAR_ERROR),
+        )
+
+    if member.payment_method is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=tr(*_JOIN_METHOD_ERROR),
+        )
+
+    if not (joining.fees.membership.paid and joining.fees.insurance.paid):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=FEES_NOW_ERROR.for_request(),
+        )
+
+    fees = first_fees(
+        member.tax_code,
+        today.year,
+        joining.fees,
+        member.payment_method,
+        member.payment_method_other,
+        today,
+    )
+    db.add_all(fees)
+    await db.flush()
+    first: StudentPayment | None = None
+
+    if joining.first_paid:
+        if tariff is None or tariff.kind == TariffKindEnum.HOURLY:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=tr(*_NO_TARIFF_ERROR),
+            )
+
+        first = await renew(
+            db,
+            member.tax_code,
+            RenewalData(
+                amount_cents=tariff.amount_cents,
+                package_hours=tariff.package_hours,
+                payment=PaymentData(
+                    paid_on=today,
+                    payment_method=member.payment_method,
+                    payment_method_other=member.payment_method_other,
+                ),
+            ),
+            now_in_rome(),
+        )
+
+    await pay_enrolment(db, fees, first, joining.paid_cents)
+
+
 # Revoked years stay as they were; only revoke-membership writes a revocation.
 async def _rewrite_memberships(
     db: AsyncSession,
@@ -2492,8 +2603,26 @@ async def update_person(
             select(Member).where(Member.tax_code == person.tax_code)
         )
 
+        # One joins only through ISCRIVI, which brings the year's fees.
+        joining = member is None
+
+        if joining and payload.joining is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=tr(*_ENROL_FIRST_ERROR),
+            )
+
+        if not joining and payload.joining is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=tr(*_ALREADY_MEMBER_ERROR),
+            )
+
         if member is None:
-            member = Member(tax_code=person.tax_code)
+            member = Member(
+                tax_code=person.tax_code,
+                consents_signed_at=today_in_rome(),
+            )
             db.add(member)
             await db.flush()
 
@@ -2511,6 +2640,15 @@ async def update_person(
             await _sync_student_profile(db, person, payload.student_data)
         else:
             await _delete_student_profile(db, person, losses)
+
+        # After the pupil's tariff: its first package or month may come with it.
+        if payload.joining is not None:
+            await _join(
+                db,
+                member,
+                payload.joining,
+                payload.student_data.tariff if payload.student_data else None,
+            )
 
         if _ROLE_CODE_COURSE_PARTICIPANT in roles and payload.course_participant_data:
             await _sync_course_participant(

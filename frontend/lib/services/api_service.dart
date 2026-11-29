@@ -2683,12 +2683,15 @@ class ApiService
     required int amountCents,
     int? packageHours,
     required Map<String, dynamic> payment,
+    int? paidCents,
   })
   {
     return _postStudentPayments(taxCode, 'renewal', {
       'amount_cents': amountCents,
       'package_hours': packageHours,
       'payment': payment,
+      // A part payment: the money received, the rest is a balance.
+      'paid_cents': paidCents,
     });
   }
 
@@ -2700,6 +2703,7 @@ class ApiService
     DateTime? startsOn,
     bool nextMonth = false,
     Map<String, dynamic>? payment,
+    int? paidCents,
   })
   {
     return _postStudentPayments(taxCode, 'tariff', {
@@ -2709,6 +2713,7 @@ class ApiService
       'starts_on': startsOn == null ? null : formatDateOnly(startsOn),
       'next_month': nextMonth,
       'payment': payment,
+      'paid_cents': paidCents,
     });
   }
 
@@ -2719,6 +2724,8 @@ class ApiService
     required List<({String kind, int centsPerHour, List<DateTime>? days, int expectedMinutes})> hours,
     required List<int> feeIds,
     required Map<String, dynamic> payment,
+    List<int> balanceIds = const [],
+    int? paidCents,
   })
   {
     return _postStudentPayments(taxCode, 'settlements', {
@@ -2732,7 +2739,10 @@ class ApiService
           },
       ],
       'fee_ids': feeIds,
+      'balance_ids': balanceIds,
       'payment': payment,
+      // A part payment: the money received pays the items in order, what it leaves is a balance.
+      'paid_cents': paidCents,
     });
   }
 
@@ -2748,6 +2758,12 @@ class ApiService
     return _deleteStudentPayments(taxCode, 'fees/$feeId/settlement');
   }
 
+  // The balance is owed again, what its part payment left goes.
+  Future<StudentPaymentsItem> cancelBalancePayment({required String taxCode, required int balanceId})
+  {
+    return _deleteStudentPayments(taxCode, 'balances/$balanceId/settlement');
+  }
+
   // Hourly tariff only: lessons draw on them before anything is due.
   // [weekendOnline]: online hours at the weekend, at their own rate whatever is sent.
   Future<StudentPaymentsItem> payStudentHoursAhead({
@@ -2756,6 +2772,7 @@ class ApiService
     required int centsPerHour,
     required Map<String, dynamic> payment,
     bool weekendOnline = false,
+    int? paidCents,
   })
   {
     return _postStudentPayments(taxCode, 'ahead', {
@@ -2763,6 +2780,7 @@ class ApiService
       'cents_per_hour': centsPerHour,
       'weekend_online': weekendOnline,
       'payment': payment,
+      'paid_cents': paidCents,
     });
   }
 

@@ -92,6 +92,16 @@ class PersonEditDialog extends StatefulWidget
         reservedTaxCodes = const {},
         startCard = null;
 
+  // ISCRIVI: someone on file who is no member yet joins.
+  const PersonEditDialog.enroll({super.key, required PersonItem this.person})
+      : purpose = PersonEditPurpose.enroll,
+        offeredResidence = null,
+        reservedTaxCodes = const {},
+        startCard = null;
+
+  // The year in course recorded with its fees, then the enrolment forms.
+  bool get asksYearInCourse => purpose == PersonEditPurpose.reEnroll || purpose == PersonEditPurpose.enroll;
+
   bool get isCreation => person == null;
 
   bool get handsBackPayload =>
@@ -138,9 +148,12 @@ class _PersonEditDialogState extends State<PersonEditDialog>
             involvement: widget.handsBackPayload ? 0 : -1,
             reservedTaxCodes: widget.reservedTaxCodes,
           )
-        : widget.purpose == PersonEditPurpose.reEnroll
-            ? PersonEditForm.reEnrollment(widget.person!)
-            : PersonEditForm.fromPerson(widget.person!);
+        : switch (widget.purpose)
+            {
+              PersonEditPurpose.reEnroll => PersonEditForm.reEnrollment(widget.person!),
+              PersonEditPurpose.enroll => PersonEditForm.enrollment(widget.person!),
+              _ => PersonEditForm.fromPerson(widget.person!),
+            };
 
     if (widget.purpose == PersonEditPurpose.reEnroll)
     {
@@ -507,7 +520,7 @@ class _PersonEditDialogState extends State<PersonEditDialog>
       return;
     }
 
-    if (widget.purpose == PersonEditPurpose.reEnroll)
+    if (widget.asksYearInCourse)
     {
       await _reEnroll();
 
@@ -643,11 +656,22 @@ class _PersonEditDialogState extends State<PersonEditDialog>
         ? openPdfTab(title: tr('Modulo uscita anticipata – $name', 'Early departure form – $name'))
         : null;
 
+    // The edit of ISCRIVI may correct the tax code: the forms follow the record.
+    String taxCode = person.fiscalCode;
+
     setState(() => _isSaving = true);
 
     try
     {
-      await ApiService().reEnrollPerson(person.fiscalCode, _form.reEnrollmentPayload);
+      // ISCRIVI is the person's edit with the year's fees: roles and their data go with it.
+      if (widget.purpose == PersonEditPurpose.enroll)
+      {
+        taxCode = await ApiService().updatePerson(taxCode, _form.buildPayload(), imageBytes: _form.fotoProfilo);
+      }
+      else
+      {
+        await ApiService().reEnrollPerson(person.fiscalCode, _form.reEnrollmentPayload);
+      }
     }
     catch (e)
     {
@@ -663,7 +687,9 @@ class _PersonEditDialogState extends State<PersonEditDialog>
       return;
     }
 
-    String message = tr('Iscrizione rinnovata con successo!', 'Enrolment renewed successfully!');
+    String message = widget.purpose == PersonEditPurpose.enroll
+        ? tr('Iscrizione registrata con successo!', 'Enrolment recorded successfully!')
+        : tr('Iscrizione rinnovata con successo!', 'Enrolment renewed successfully!');
 
     try
     {
@@ -672,14 +698,14 @@ class _PersonEditDialogState extends State<PersonEditDialog>
           tab: enrollmentTab,
           label: tr('Modulo di iscrizione', 'Enrolment form'),
           fileName: 'Modulo di iscrizione $name $day.pdf',
-          bytes: () => ApiService().fetchEnrollmentForm(person.fiscalCode),
+          bytes: () => ApiService().fetchEnrollmentForm(taxCode),
         ),
         if (alsoEarlyExit)
           (
             tab: earlyExitTab,
             label: tr('Modulo uscita anticipata', 'Early departure form'),
             fileName: 'Modulo uscita anticipata $name $day.pdf',
-            bytes: () => ApiService().fetchEarlyExitForm(person.fiscalCode),
+            bytes: () => ApiService().fetchEarlyExitForm(taxCode),
           ),
       ]);
 
@@ -712,7 +738,7 @@ class _PersonEditDialogState extends State<PersonEditDialog>
     }
 
     CustomSnackBar.show(context: context, message: message, isError: false);
-    Navigator.of(context).pop(person.fiscalCode);
+    Navigator.of(context).pop(taxCode);
   }
 
   // Null when the admin would not lose the owed fees or unpaid hours of the
@@ -1036,9 +1062,7 @@ class _PersonEditDialogState extends State<PersonEditDialog>
   {
     return AppDialogFooter.single(
       _submitButton(),
-      maxWidth: _printsEnrollmentForms || widget.purpose == PersonEditPurpose.reEnroll
-          ? _enrollmentFooterWidth
-          : _submitFooterWidth,
+      maxWidth: _printsEnrollmentForms || widget.asksYearInCourse ? _enrollmentFooterWidth : _submitFooterWidth,
     );
   }
 
@@ -1056,6 +1080,10 @@ class _PersonEditDialogState extends State<PersonEditDialog>
         PersonEditPurpose.reEnroll => tr(
           'GENERA DOCUMENTI DI ISCRIZIONE E RINNOVA',
           'GENERATE ENROLMENT DOCUMENTS AND RENEW',
+        ),
+        PersonEditPurpose.enroll => tr(
+          'GENERA DOCUMENTI DI ISCRIZIONE E ISCRIVI',
+          'GENERATE ENROLMENT DOCUMENTS AND ENROL',
         ),
       },
       icon: Icons.check_rounded,
@@ -1209,6 +1237,7 @@ class _PersonEditDialogState extends State<PersonEditDialog>
         PersonEditPurpose.createParent => tr('Nuovo genitore', 'New parent'),
         PersonEditPurpose.createMinor => tr('Nuovo minore', 'New minor'),
         PersonEditPurpose.reEnroll => tr('Rinnova iscrizione', 'Renew enrolment'),
+        PersonEditPurpose.enroll => tr('Nuova iscrizione', 'New enrolment'),
       },
       onClose: _confirmDiscard,
       maxWidth: _stackMaxWidth,

@@ -11,7 +11,12 @@ from app.models.membership_fee import MembershipFee, MembershipFeeKindEnum
 from app.schemas.membership_fees import WizardFeesData
 from app.schemas.student_payments import PaymentData
 from app.services.bilingual import Bilingual
+from app.services.payment_balances import balances_after, drop_balances
 
+FEES_NOW_ERROR: Final[Bilingual] = Bilingual(
+    "Iscrizione e assicurazione si pagano subito, tranne nel rinnovo di gennaio.",
+    "Membership and insurance are paid at once, except when renewing in January.",
+)
 _FEE_NOT_FOUND_ERROR: Final[Bilingual] = Bilingual(
     "Quota non trovata.",
     "Fee not found.",
@@ -71,8 +76,9 @@ def first_fees(
     method_other: str | None,
     today: date,
 ) -> list[MembershipFee]:
-    """A new member's fees of the year: no enrolment without them paid."""
+    """A member's fees of the year: paid now, or owed in January's renewal."""
     fees: list[MembershipFee] = []
+    other = method_other if method == PaymentMethodEnum.OTHER else None
 
     for kind, fee in (
         (MembershipFeeKindEnum.MEMBERSHIP, data.membership),
@@ -84,11 +90,9 @@ def first_fees(
                 year=year,
                 kind=kind,
                 amount_cents=fee.amount_cents,
-                paid_on=today,
-                payment_method=method,
-                payment_method_other=(
-                    method_other if method == PaymentMethodEnum.OTHER else None
-                ),
+                paid_on=today if fee.paid else None,
+                payment_method=method if fee.paid else None,
+                payment_method_other=other if fee.paid else None,
             )
         )
 
@@ -122,6 +126,7 @@ async def settle_fee(
     data: PaymentData,
     today: date,
 ) -> MembershipFee:
+    """An owed fee paid, always whole."""
     fee = await _fee_of(db, tax_code, fee_id)
 
     if fee.paid_on is not None:
@@ -173,10 +178,12 @@ async def cancel_fee_payment(
         )
 
     refuse_revoking_this_year(fee, today)
+    await drop_balances(db, await balances_after(db, fee_id=fee.id))
 
     fee.paid_on = None
     fee.payment_method = None
     fee.payment_method_other = None
+    fee.paid_cents = None
     fee.online_payment_id = None
     await db.flush()
 

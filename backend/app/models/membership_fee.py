@@ -47,6 +47,11 @@ class MembershipFee(CreatedAtMixin, Base):
             "payment_method_other IS NULL OR payment_method = 'OTHER'",
             name="membership_fee_other_requires_other_method",
         ),
+        CheckConstraint(
+            "paid_cents IS NULL OR "
+            "(paid_on IS NOT NULL AND paid_cents > 0 AND paid_cents < amount_cents)",
+            name="membership_fee_part_paid",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -79,9 +84,16 @@ class MembershipFee(CreatedAtMixin, Base):
         nullable=True,
     )
 
+    # Paid in part: what was paid; the rest is a balance.
+    paid_cents: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
     # The payment made in the app it came from: revoking it refunds that much.
     online_payment_id: Mapped[int | None] = mapped_column(
         Integer,
         ForeignKey("online_payments.id", ondelete="SET NULL"),
         nullable=True,
     )
+
+    @property
+    def cash_cents(self) -> int:
+        return self.paid_cents or self.amount_cents

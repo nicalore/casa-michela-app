@@ -261,7 +261,9 @@ HomeFigure _paymentFigure(PupilPaymentFiguresItem pay, HomeLink link)
   {
     if (pay.monthPaid)
     {
-      return figure(kind, kMonthPaid, cell: kFeePaidCell);
+      return pay.monthPartPaid
+          ? figure(kind, kFeePartPaid, owed: true, cell: kFeePartPaidCell)
+          : figure(kind, kMonthPaid, cell: kFeePaidCell);
     }
 
     return due > 0 ? owing(kind) : figure(kind, kFeeNotPaid, owed: pay.monthDue, cell: kFeeNotPaidCell);
@@ -275,7 +277,9 @@ HomeFigure _paymentFigure(PupilPaymentFiguresItem pay, HomeLink link)
 
     if (left != null && left > 0)
     {
-      return figure(label, hoursText(left), unit: leftWord(left), time: true);
+      return pay.packagePartPaid
+          ? figure(label, kPackagePartPaid, owed: true, cell: kPackagePartPaidCell)
+          : figure(label, hoursText(left), unit: leftWord(left), time: true);
     }
 
     if (due > 0)
@@ -291,7 +295,14 @@ HomeFigure _paymentFigure(PupilPaymentFiguresItem pay, HomeLink link)
 
   final int paid = pay.paidMinutes;
 
-  return due == 0 ? figure(kind, hoursText(paid), unit: paidWord(paid), time: true) : owing(kind);
+  if (due > 0)
+  {
+    return owing(kind);
+  }
+
+  return pay.hoursPartPaid
+      ? figure(kind, kHoursPartPaid, owed: true)
+      : figure(kind, hoursText(paid), unit: paidWord(paid), time: true);
 }
 
 // [pupil]: the child they are of, on a parent's home.

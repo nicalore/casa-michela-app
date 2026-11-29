@@ -7,6 +7,7 @@ import '../../../core/utils/phone_number.dart';
 import '../../../core/utils/rome_clock.dart';
 import '../../../core/utils/text_case.dart';
 import '../models/person_item.dart';
+import '../utils/payments_strings.dart' show kFeesFirstMessage, kPaidOverTotal, notCoveredMessage;
 import '../utils/student_notes_strings.dart' show kHealthDataWithoutConsent;
 import '../widgets/membership_edit_row.dart';
 import '../widgets/person_row_models.dart';
@@ -344,7 +345,12 @@ PersonEditValidation validatePersonEdit(PersonEditForm form)
   final bool isCourseParticipant = activeRoles.contains('CORSISTA');
   bool futureSchoolYear = false;
 
-  if (!onlyParent)
+  // ISCRIVI: the year in course from its start day, in place of the rows.
+  if (!onlyParent && form.firstEnrolment)
+  {
+    _checkStartOfYear(form, collector);
+  }
+  else if (!onlyParent)
   {
     if (form.membershipRows.isEmpty)
     {
@@ -466,26 +472,9 @@ PersonEditValidation validatePersonEdit(PersonEditForm form)
     futureSchoolYear = _checkSchoolRows(form, collector);
   }
 
-  if (form.isCreation && !onlyParent)
+  if ((form.isCreation || form.firstEnrolment) && !onlyParent)
   {
-    if (!form.statuteAcknowledged)
-    {
-      collector.add('statutoAccettato', tr('Obbligatorio', 'Required'), PersonEditCardId.consents);
-    }
-
-    if (!form.regulationAcknowledged)
-    {
-      collector.add('regolamentoAccettato', tr('Obbligatorio', 'Required'), PersonEditCardId.consents);
-    }
-
-    if (!form.videoSurveillanceAcknowledged)
-    {
-      collector.add(
-        'videosorveglianzaPresaVisione',
-        tr('Obbligatorio', 'Required'),
-        PersonEditCardId.consents,
-      );
-    }
+    _checkMandatoryConsents(form, collector);
 
     if (form.hasPsychologicalSupport)
     {
@@ -662,6 +651,11 @@ void _checkPayment(PersonEditForm form, _Collector collector)
     _validateFee(form.insuranceFeeCtrl, 'quotaAssicurazione', collector);
   }
 
+  if (form.asksPartialPayment && form.partialPaid)
+  {
+    _validatePaidNow(form, collector);
+  }
+
   if (asksPayment &&
       kPaymentMethods[form.paymentMethodValue] == 'OTHER' &&
       form.otherPaymentMethodCtrl.text.isEmpty)
@@ -675,9 +669,9 @@ void _checkPayment(PersonEditForm form, _Collector collector)
 }
 
 // The re-enrollment asks only its own steps: what else is on file is not its business.
-PersonEditValidation _validateReEnrollment(PersonEditForm form)
+// The new year's start: a real day of the year in course.
+void _checkStartOfYear(PersonEditForm form, _Collector collector)
 {
-  final _Collector collector = _Collector();
   final String start = form.reEnrollStartCtrl.text.trim();
 
   if (start.isEmpty)
@@ -688,6 +682,13 @@ PersonEditValidation _validateReEnrollment(PersonEditForm form)
   {
     collector.add('reEnrollStart', tr('Data non valida', 'Invalid date'), PersonEditCardId.reEnrollment);
   }
+}
+
+PersonEditValidation _validateReEnrollment(PersonEditForm form)
+{
+  final _Collector collector = _Collector();
+
+  _checkStartOfYear(form, collector);
 
   bool futureSchoolYear = false;
 
@@ -969,6 +970,25 @@ void _checkEarlyExit(PersonEditForm form, _Collector collector)
   }
 }
 
+// Statute, rules and video surveillance: no member without them.
+void _checkMandatoryConsents(PersonEditForm form, _Collector collector)
+{
+  if (!form.statuteAcknowledged)
+  {
+    collector.add('statutoAccettato', tr('Obbligatorio', 'Required'), PersonEditCardId.consents);
+  }
+
+  if (!form.regulationAcknowledged)
+  {
+    collector.add('regolamentoAccettato', tr('Obbligatorio', 'Required'), PersonEditCardId.consents);
+  }
+
+  if (!form.videoSurveillanceAcknowledged)
+  {
+    collector.add('videosorveglianzaPresaVisione', tr('Obbligatorio', 'Required'), PersonEditCardId.consents);
+  }
+}
+
 void _validateFee(TextEditingController controller, String key, _Collector collector)
 {
   final String amount = controller.text.trim();
@@ -981,6 +1001,50 @@ void _validateFee(TextEditingController controller, String key, _Collector colle
   else if (cents == null || cents == 0)
   {
     collector.add(key, tr('Importo non valido', 'Invalid amount'), PersonEditCardId.payment);
+  }
+}
+
+// The money of a part payment: the fees whole, some of it for the package or fee, at most the total.
+void _validatePaidNow(PersonEditForm form, _Collector collector)
+{
+  final String amount = form.paidNowCtrl.text.trim();
+  final int? cents = parseAmountCents(amount);
+  final List<({String words, int cents})>? items = form.enrolmentItems;
+  String? error;
+
+  if (amount.isEmpty)
+  {
+    error = tr('Campo obbligatorio', 'Required field');
+  }
+  else if (cents == null || cents <= 0)
+  {
+    error = tr('Importo non valido', 'Invalid amount');
+  }
+  else if (cents < form.enrolmentFeesCents)
+  {
+    error = kFeesFirstMessage;
+  }
+  else if (items != null)
+  {
+    int money = cents;
+    final List<String> left = [];
+
+    for (final item in items)
+    {
+      if (money <= 0)
+      {
+        left.add(item.words);
+      }
+
+      money -= item.cents;
+    }
+
+    error = money > 0 ? kPaidOverTotal : (left.isEmpty ? null : notCoveredMessage(left, ticked: false));
+  }
+
+  if (error != null)
+  {
+    collector.add('importoPagato', error, PersonEditCardId.payment);
   }
 }
 
