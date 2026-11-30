@@ -18,6 +18,7 @@ import '../../../features/notifications/notification_board.dart';
 import '../../../features/people/models/current_totals_item.dart';
 import '../../../features/people/models/person_item.dart';
 import '../../../services/api_service.dart';
+import '../../shared/navigation/mobile_home_return.dart';
 import '../../shared/widgets/mobile_load_switcher.dart';
 import '../../shared/widgets/mobile_tour.dart';
 import '../notifications/mobile_notifications_offer.dart';
@@ -63,7 +64,7 @@ class MobileAdminHomePage extends StatefulWidget
 class _MobileAdminHomePageState extends State<MobileAdminHomePage>
 {
   final ApiService _apiService = ApiService();
-  final PageController _pageController = PageController();
+  late final PageController _pageController;
 
   bool _loadingDay = true;
   List<MobileAdminBand>? _day;
@@ -88,6 +89,7 @@ class _MobileAdminHomePageState extends State<MobileAdminHomePage>
   void initState()
   {
     super.initState();
+    _pageController = mobileHomePageController(context);
     _reload().whenComplete(MobileHoldScope.hold(context));
   }
 

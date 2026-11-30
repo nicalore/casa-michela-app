@@ -1449,10 +1449,10 @@ class _MonthCell extends StatelessWidget
   }
 }
 
+// Paid in part: the same check, in gold.
 IconData _monthIcon(MonthState state) => switch (state)
 {
-  MonthState.paid => Icons.check_rounded,
-  MonthState.partPaid => Icons.incomplete_circle_rounded,
+  MonthState.paid || MonthState.partPaid => Icons.check_rounded,
   _ => Icons.autorenew_rounded,
 };
 

@@ -15,6 +15,7 @@ import '../../../features/notifications/notification_board.dart';
 import '../../../features/people/models/person_item.dart';
 import '../../../services/api_service.dart';
 import '../../layout/mobile_breakpoints.dart';
+import '../../shared/navigation/mobile_home_return.dart';
 import '../../shared/widgets/mobile_load_switcher.dart';
 import '../../shared/widgets/mobile_tour.dart';
 import '../notifications/mobile_notifications_offer.dart';
@@ -51,7 +52,7 @@ class MobilePupilHomePage extends StatefulWidget
 class _MobilePupilHomePageState extends State<MobilePupilHomePage>
 {
   final ApiService _apiService = ApiService();
-  final PageController _pageController = PageController();
+  late final PageController _pageController;
 
   bool _loadingDay = true;
   bool _loadingMonth = true;
@@ -80,6 +81,7 @@ class _MobilePupilHomePageState extends State<MobilePupilHomePage>
   void initState()
   {
     super.initState();
+    _pageController = mobileHomePageController(context);
     _reload().whenComplete(MobileHoldScope.hold(context));
   }
 

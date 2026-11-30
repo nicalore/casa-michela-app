@@ -2228,6 +2228,7 @@ class _LessonsPageState extends State<LessonsPage>
           onEdit: _executeEditAvailability,
           onDeleteSlot: _executeDeleteAvailabilitySlot,
           onDeleteGroup: _executeDeleteAvailabilityGroup,
+          onOpenPerson: _openDayRecord,
         ),
         BookingsTab(
           view: _dayView,
@@ -2251,9 +2252,16 @@ class _LessonsPageState extends State<LessonsPage>
           onDeleteGroup: _executeDeleteRequestGroup,
           onEditBooking: _executeEditBooking,
           onWriteBandNotes: _executeWriteBandNotes,
+          onOpenPerson: _openDayRecord,
         ),
       ],
     );
+  }
+
+  // Its way back leads to Lezioni, which keeps its day and view.
+  void _openDayRecord(String taxCode)
+  {
+    context.go(Uri(path: '/people/$taxCode', queryParameters: {'from': kLessonsRoute}).toString());
   }
 
   // Subjects whose lesson has begun: kept whole, as the server holds them.

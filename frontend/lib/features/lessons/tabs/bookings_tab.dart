@@ -68,6 +68,9 @@ class BookingsTab extends StatefulWidget
   final Future<bool> Function(BookingSummaryItem existing, int presenceId, Map<String, dynamic> subject, Function(String) onError) onEditBooking;
   final Future<bool> Function(String studentTaxCode, DateTime date, TimeBucket band, String? notes, Function(String) onError) onWriteBandNotes;
 
+  // Opens the record of the pupil or of who asked, from the details.
+  final ValueChanged<String>? onOpenPerson;
+
   const BookingsTab({
     super.key,
     required this.presences,
@@ -91,6 +94,7 @@ class BookingsTab extends StatefulWidget
     required this.onDeleteGroup,
     required this.onEditBooking,
     required this.onWriteBandNotes,
+    this.onOpenPerson,
   });
 
   @override
@@ -479,6 +483,7 @@ class _BookingsTabState extends State<BookingsTab>
       onDeleteSubject: widget.onDeleteBookingQuietly,
       readOnly: widget.readOnly,
       begunBookingIds: widget.begunBookingIds,
+      onOpenPerson: widget.onOpenPerson,
     );
   }
 }

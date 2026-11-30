@@ -14,6 +14,7 @@ import '../../../features/lessons/utils/opening_window.dart';
 import '../../../features/notifications/notification_board.dart';
 import '../../../services/api_service.dart';
 import '../../layout/mobile_breakpoints.dart';
+import '../../shared/navigation/mobile_home_return.dart';
 import '../../shared/widgets/mobile_load_switcher.dart';
 import '../../shared/widgets/mobile_tour.dart';
 import '../notifications/mobile_notifications_offer.dart';
@@ -47,7 +48,7 @@ class MobileTeacherHomePage extends StatefulWidget
 class _MobileTeacherHomePageState extends State<MobileTeacherHomePage>
 {
   final ApiService _apiService = ApiService();
-  final PageController _pageController = PageController();
+  late final PageController _pageController;
 
   bool _loadingDay = true;
   MobileTeacherDay? _day;
@@ -68,6 +69,7 @@ class _MobileTeacherHomePageState extends State<MobileTeacherHomePage>
   void initState()
   {
     super.initState();
+    _pageController = mobileHomePageController(context);
     _reload().whenComplete(MobileHoldScope.hold(context));
   }
 

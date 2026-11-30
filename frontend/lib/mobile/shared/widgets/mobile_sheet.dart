@@ -94,19 +94,20 @@ Future<T?> showMobileSheet<T>({
 
   link.route = route;
 
-  return navigator.push<T>(route).whenComplete(()
+  final Future<T?> answer = navigator.push<T>(route);
+
+  // Once the sheet is out of sight, so the bar is seen rising; a sheet raised meanwhile keeps it down.
+  route.completed.whenComplete(()
   {
     _openSheets -= 1;
 
-    // Deferred a turn, so a sheet handing over to another keeps the bar down.
-    Future<void>.delayed(Duration.zero, ()
+    if (_openSheets == 0)
     {
-      if (_openSheets == 0)
-      {
-        MobileNavSheet.hidden.value = false;
-      }
-    });
+      MobileNavSheet.hidden.value = false;
+    }
   });
+
+  return answer;
 }
 
 // A later page's answer goes to its caller; the page stays until the caller turns back or closes.

@@ -1281,10 +1281,10 @@ class _MonthCell extends StatelessWidget
           if (marked) ...[
             const SizedBox(height: 3),
             Icon(
+              // Paid in part: the same check, in gold.
               switch (state)
               {
-                MonthState.paid => Icons.check_rounded,
-                MonthState.partPaid => Icons.incomplete_circle_rounded,
+                MonthState.paid || MonthState.partPaid => Icons.check_rounded,
                 _ => Icons.autorenew_rounded,
               },
               size: tablet ? 16 : 14,

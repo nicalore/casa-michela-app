@@ -15,6 +15,7 @@ import '../../../shared/widgets/holiday_snow.dart';
 import '../../layout/mobile_breakpoints.dart';
 import '../../shared/navigation/mobile_back_tabs.dart';
 import '../../shared/navigation/mobile_destinations.dart';
+import '../../shared/navigation/mobile_home_return.dart';
 import '../../shared/widgets/mobile_birthday_confetti.dart';
 import '../../shared/widgets/mobile_christmas_sleigh.dart';
 import '../../shared/widgets/mobile_halloween_bats.dart';
@@ -112,6 +113,8 @@ class _MobileRoleShellState extends State<MobileRoleShell> with TickerProviderSt
   bool _menuSeen = false;
 
   final MobileBackTabs _backTabs = MobileBackTabs();
+
+  final MobileHomeReturn _homeReturn = MobileHomeReturn();
 
   @override
   void initState()
@@ -233,6 +236,7 @@ class _MobileRoleShellState extends State<MobileRoleShell> with TickerProviderSt
 
     if (_destination != kMobileHomeSlug)
     {
+      _homeReturn.comeBack();
       unawaited(_dropInto(kMobileHomeSlug));
     }
     else
@@ -397,6 +401,7 @@ class _MobileRoleShellState extends State<MobileRoleShell> with TickerProviderSt
       return;
     }
 
+    _homeReturn.forget();
     await _prepare(role, slug);
 
     if (!mounted)
@@ -595,6 +600,7 @@ class _MobileRoleShellState extends State<MobileRoleShell> with TickerProviderSt
 
           _role = user.activeRole;
           _destination = kMobileHomeSlug;
+          _homeReturn.forget();
         }
 
         final String role = _role!;
@@ -673,14 +679,17 @@ class _MobileRoleShellState extends State<MobileRoleShell> with TickerProviderSt
                       ignoring: leavingRole != null,
                       child: MobileBackTabsScope(
                         tabs: _backTabs,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            if (leavingRole != null && leavingSlug != null) section(leavingRole, leavingSlug),
-                            section(role, _destination),
-                            if (arrivingRole != null && arrivingSlug != null)
-                              section(arrivingRole, arrivingSlug, arriving: true),
-                          ],
+                        child: MobileHomeReturnScope(
+                          memory: _homeReturn,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              if (leavingRole != null && leavingSlug != null) section(leavingRole, leavingSlug),
+                              section(role, _destination),
+                              if (arrivingRole != null && arrivingSlug != null)
+                                section(arrivingRole, arrivingSlug, arriving: true),
+                            ],
+                          ),
                         ),
                       ),
                     ),

@@ -15,6 +15,7 @@ import '../../../shared/widgets/app_field_label.dart';
 import '../../../shared/widgets/app_dialog_footer.dart';
 import '../../../shared/widgets/app_dialog_stack.dart';
 import '../../../shared/widgets/app_gradient_button.dart';
+import '../../../shared/widgets/app_text_link.dart';
 import '../../../shared/widgets/app_tooltip.dart';
 import '../../../shared/widgets/snackbar.dart';
 import '../../../shared/widgets/dialog_components.dart';
@@ -96,6 +97,9 @@ class PresenceCard extends StatefulWidget
   // Subjects whose lesson has begun: shown without their actions.
   final Set<int> begunBookingIds;
 
+  // The pupil's name and who asked lead to their records.
+  final ValueChanged<String>? onOpenPerson;
+
   const PresenceCard({
     super.key,
     required this.group,
@@ -114,6 +118,7 @@ class PresenceCard extends StatefulWidget
     required this.onDeleteSubject,
     this.readOnly = false,
     this.begunBookingIds = const {},
+    this.onOpenPerson,
   });
 
   @override
@@ -146,6 +151,7 @@ class _PresenceCardState extends State<PresenceCard>
         onDeleteSubject: widget.onDeleteSubject,
         readOnly: widget.readOnly,
         begunBookingIds: widget.begunBookingIds,
+        onOpenPerson: widget.onOpenPerson,
       ),
     );
   }
@@ -537,6 +543,8 @@ class _RequestDetailsDialogContent extends StatefulWidget
 
   final Set<int> begunBookingIds;
 
+  final ValueChanged<String>? onOpenPerson;
+
   const _RequestDetailsDialogContent({
     required this.group,
     required this.ministrySubjects,
@@ -554,6 +562,7 @@ class _RequestDetailsDialogContent extends StatefulWidget
     required this.onDeleteSubject,
     this.readOnly = false,
     this.begunBookingIds = const {},
+    this.onOpenPerson,
   });
 
   @override
@@ -849,24 +858,42 @@ class _RequestDetailsDialogContentState extends State<_RequestDetailsDialogConte
     );
   }
 
-  Widget _buildFact(String label, String value)
+  // [onTap] makes the value a link.
+  Widget _buildFact(String label, String value, {VoidCallback? onTap})
   {
+    final TextStyle style = GoogleFonts.plusJakartaSans(
+      fontSize: 18,
+      fontWeight: FontWeight.w600,
+      color: AppTheme.trialInk,
+    );
+
+    Widget write(TextStyle style) => Text(value, maxLines: 1, style: style);
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildFieldLabel(label, first: true),
-        Text(
-          value,
-          maxLines: 1,
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-            color: AppTheme.trialInk,
-          ),
-        ),
+        if (onTap == null)
+          write(style)
+        else
+          AppTextLink(text: value, style: style, onTap: onTap, write: write),
       ],
     );
+  }
+
+  // The details close first, as the record takes the screen.
+  VoidCallback? _opener(BuildContext context, String taxCode)
+  {
+    final open = widget.onOpenPerson;
+
+    return open == null
+        ? null
+        : ()
+          {
+            Navigator.of(context).pop();
+            open(taxCode);
+          };
   }
 
   Widget _buildEmpty(String text)
@@ -1022,6 +1049,7 @@ class _RequestDetailsDialogContentState extends State<_RequestDetailsDialogConte
       eyebrow: tr('Richiesta', 'Request'),
       title: group.student.fullName,
       leading: PersonAvatar(person: group.student, size: PersonAvatar.titleSize),
+      onTitleTap: _opener(context, group.student.taxCode),
       maxWidth: 1040,
       footer: widget.readOnly ? null : AppDialogFooter.single(
         AppGradientButton(
@@ -1043,7 +1071,11 @@ class _RequestDetailsDialogContentState extends State<_RequestDetailsDialogConte
               runSpacing: 12,
               children: [
                 _buildFact(tr('Giornata', 'Day'), formatAvailableDayLabel(group.date)),
-                _buildFact(tr('Richiesta da', 'Requested by'), group.booker.fullName),
+                _buildFact(
+                  tr('Richiesta da', 'Requested by'),
+                  group.booker.fullName,
+                  onTap: _opener(context, group.booker.taxCode),
+                ),
               ],
             ),
           ),

@@ -46,6 +46,9 @@ class AvailabilityTab extends StatefulWidget
   final Future<bool> Function(AvailabilityItem item, Function(String) onError) onDeleteSlot;
   final void Function(List<AvailabilityItem> slots) onDeleteGroup;
 
+  // Opens a teacher's record from their details.
+  final ValueChanged<String>? onOpenPerson;
+
   const AvailabilityTab({
     super.key,
     required this.availabilities,
@@ -61,6 +64,7 @@ class AvailabilityTab extends StatefulWidget
     required this.onEdit,
     required this.onDeleteSlot,
     required this.onDeleteGroup,
+    this.onOpenPerson,
   });
 
   @override
@@ -270,6 +274,13 @@ class _AvailabilityTabState extends State<AvailabilityTab>
     );
   }
 
+  VoidCallback? _openerOf(AvailabilityGroup group)
+  {
+    final open = widget.onOpenPerson;
+
+    return open == null ? null : () => open(group.teacher.taxCode);
+  }
+
   @override
   Widget build(BuildContext context)
   {
@@ -283,6 +294,7 @@ class _AvailabilityTabState extends State<AvailabilityTab>
               group: group,
               onEditRequested: widget.readOnly ? null : (onSaved) => _showWizard(group: group, onEditSaved: onSaved),
               onDelete: widget.readOnly ? null : () => widget.onDeleteGroup(group.slots),
+              onOpenTeacher: _openerOf(group),
             ),
         ],
       );
@@ -314,6 +326,7 @@ class _AvailabilityTabState extends State<AvailabilityTab>
               group: group,
               onEditRequested: widget.readOnly ? null : (onSaved) => _showWizard(group: group, onEditSaved: onSaved),
               onDelete: widget.readOnly ? null : () => widget.onDeleteGroup(group.slots),
+              onOpenTeacher: _openerOf(group),
             ),
         ],
       ),

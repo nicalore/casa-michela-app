@@ -43,11 +43,15 @@ class AvailabilityCard extends StatefulWidget
   final void Function(VoidCallback onSaved)? onEditRequested;
   final VoidCallback? onDelete;
 
+  // The name atop the details leads to the teacher's record.
+  final VoidCallback? onOpenTeacher;
+
   const AvailabilityCard({
     super.key,
     required this.group,
     this.onEditRequested,
     this.onDelete,
+    this.onOpenTeacher,
   });
 
   @override
@@ -70,6 +74,7 @@ class _AvailabilityCardState extends State<AvailabilityCard>
             ? null
             : () => widget.onEditRequested!(() => Navigator.of(dialogContext).pop()),
         onDelete: widget.onDelete,
+        onOpenTeacher: widget.onOpenTeacher,
       ),
     );
   }
@@ -285,11 +290,13 @@ class _AvailabilityDetailsDialogContent extends StatelessWidget
   final AvailabilityGroup group;
   final VoidCallback? onEditRequested;
   final VoidCallback? onDelete;
+  final VoidCallback? onOpenTeacher;
 
   const _AvailabilityDetailsDialogContent({
     required this.group,
     this.onEditRequested,
     this.onDelete,
+    this.onOpenTeacher,
   });
 
   void _showDeleteConfirmation(BuildContext context)
@@ -384,10 +391,19 @@ class _AvailabilityDetailsDialogContent extends StatelessWidget
   @override
   Widget build(BuildContext context)
   {
+    final open = onOpenTeacher;
+
     return AppDialogStack(
       eyebrow: tr('Disponibilità', 'Availability'),
       title: group.teacher.fullName,
       leading: PersonAvatar(person: group.teacher, size: PersonAvatar.titleSize),
+      onTitleTap: open == null
+          ? null
+          : ()
+            {
+              Navigator.of(context).pop();
+              open();
+            },
       maxWidth: 560,
       footer: onEditRequested == null || onDelete == null
           ? null
