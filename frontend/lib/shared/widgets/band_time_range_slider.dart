@@ -21,6 +21,10 @@ class BandTimeRangeSlider extends StatelessWidget
   final int? windowStartMinutes;
   final int? windowEndMinutes;
 
+  // Where «Sì» puts the hours: the whole window when not given.
+  final int? openStartMinutes;
+  final int? openEndMinutes;
+
   final int minimumMinutes;
 
   final int? maximumMinutes;
@@ -52,6 +56,8 @@ class BandTimeRangeSlider extends StatelessWidget
     this.maximumMinutes,
     this.windowStartMinutes,
     this.windowEndMinutes,
+    this.openStartMinutes,
+    this.openEndMinutes,
     this.enabled = true,
     this.disabledLabel,
     this.offLabel,
@@ -85,8 +91,8 @@ class BandTimeRangeSlider extends StatelessWidget
     }
 
     onChanged(
-      timeOfDayFromMinutes(_bandStart.toInt()),
-      timeOfDayFromMinutes(_bandEnd.toInt()),
+      timeOfDayFromMinutes(openStartMinutes ?? _bandStart.toInt()),
+      timeOfDayFromMinutes(openEndMinutes ?? _bandEnd.toInt()),
     );
   }
 

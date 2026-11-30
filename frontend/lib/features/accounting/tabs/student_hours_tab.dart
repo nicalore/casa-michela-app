@@ -39,7 +39,7 @@ import '../models/teacher_hours_items.dart';
 import '../utils/accounting_jump.dart';
 import '../utils/accounting_strings.dart';
 import '../widgets/add_student_dialog.dart';
-import '../widgets/hours_table_parts.dart' show hoursDayLabelWidth;
+import '../widgets/hours_table_parts.dart' show hoursDayLabelWidth, kHoursFirstMinute, kHoursLastMinute;
 import '../widgets/student_hours_table.dart';
 import '../widgets/summary_search.dart';
 
@@ -325,11 +325,11 @@ class _StudentHoursTabState extends State<StudentHoursTab> with DestinationRefre
     }
   }
 
-  // An hour after the last stretch, as far as the band goes.
+  // An hour after the last stretch, as far as the summary goes.
   void _addStretch(StudentHoursRow row)
   {
     final int last = row.work.isEmpty ? bandStartMinutes(_band) : row.work.last.end;
-    final int end = bandEndMinutes(_band);
+    final int end = kHoursLastMinute;
 
     if (last >= end)
     {
@@ -687,8 +687,8 @@ class _StudentHoursTabState extends State<StudentHoursTab> with DestinationRefre
                         child: StudentHoursTable(
                           band: data,
                           editable: !data.isConfirmed,
-                          firstMinute: bandStartMinutes(_band),
-                          lastMinute: bandEndMinutes(_band),
+                          firstMinute: kHoursFirstMinute,
+                          lastMinute: kHoursLastMinute,
                           onWork: _editWork,
                           onAction: _act,
                           onAddStudent: () => unawaited(_addStudent()),

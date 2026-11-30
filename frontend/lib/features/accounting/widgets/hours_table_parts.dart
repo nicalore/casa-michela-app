@@ -92,6 +92,10 @@ double hoursRowHeight(int stacked, {required bool first})
 
 List<int> hoursSteps(int from, int to) => [for (var minute = from; minute <= to; minute += kQuarterHour) minute];
 
+// Early or late: every band takes the whole day's times. Mirrors SUMMARY_BOUNDS in teacher_hours.py.
+const int kHoursFirstMinute = kDayStartMinutes;
+const int kHoursLastMinute = kDayEndMinutes;
+
 // A cell of a row: its width, and a rule on its left when it opens a group.
 class HoursCell extends StatelessWidget
 {

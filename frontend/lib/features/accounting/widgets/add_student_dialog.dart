@@ -24,6 +24,7 @@ import '../../people/models/person_item.dart';
 import '../models/student_hours_items.dart';
 import '../models/teacher_hours_items.dart';
 import '../utils/accounting_strings.dart';
+import 'hours_table_parts.dart' show kHoursFirstMinute, kHoursLastMinute;
 
 const double _dialogWidth = 600;
 const double _fieldGap = 20;
@@ -78,7 +79,7 @@ class _AddStudentDialogState extends State<_AddStudentDialog>
   bool _online = false;
 
   // A pupil added has always some time: the whole band to start with.
-  late List<HoursSpan> _work = [HoursSpan(_window.start, _window.end)];
+  late List<HoursSpan> _work = [HoursSpan(bandStartMinutes(widget.band), bandEndMinutes(widget.band))];
 
   bool _saving = false;
 
@@ -104,8 +105,8 @@ class _AddStudentDialogState extends State<_AddStudentDialog>
 
   String get _mode => _online ? kOnline : kPresence;
 
-  // The whole band, not the association's hours: somebody may have come in outside them.
-  ({int start, int end}) get _window => (start: bandStartMinutes(widget.band), end: bandEndMinutes(widget.band));
+  // The whole day, not the band: somebody may have come in early or stayed on.
+  ({int start, int end}) get _window => (start: kHoursFirstMinute, end: kHoursLastMinute);
 
   void _setStretch(int index, TimeOfDay? start, TimeOfDay? end)
   {

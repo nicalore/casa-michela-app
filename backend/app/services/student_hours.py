@@ -8,7 +8,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.time_band import TimeBandEnum, band_bounds
+from app.core.time_band import DAY_END, DAY_START, TimeBandEnum
 from app.models.booking import Booking
 from app.models.lesson import Lesson
 from app.models.lesson_booking import LessonBooking
@@ -31,7 +31,9 @@ from app.services.student_payments import (
 )
 from app.services.teacher_hours import (
     STEP_MINUTES,
+    SUMMARY_BOUNDS,
     BandStatus,
+    assert_apart,
     assert_band_begun,
     confirm_from_error,
 )
@@ -111,8 +113,8 @@ _NO_HOURS_ERROR: Final[Bilingual] = Bilingual(
     "Enter at least one time.",
 )
 _BAD_TIME_ERROR: Final[Bilingual] = Bilingual(
-    "Gli orari vanno a quarti d'ora, dentro la fascia.",
-    "Times go by quarter hours, within the time slot.",
+    f"Gli orari vanno a quarti d'ora, fra le {DAY_START:%H:%M} e le {DAY_END:%H:%M}.",
+    f"Times go by quarter hours, between {DAY_START:%H:%M} and {DAY_END:%H:%M}.",
 )
 _OVERLAP_ERROR: Final[Bilingual] = Bilingual(
     "Gli orari non possono sovrapporsi.",
@@ -511,8 +513,8 @@ async def _assert_editable(db: AsyncSession, day: date, band: str) -> None:
         raise _conflict(_CONFIRMED_ERROR.for_request())
 
 
-def _check_span(span: Span, band: str) -> None:
-    low, high = (minutes_of(bound) for bound in band_bounds(TimeBandEnum(band)))
+def _check_span(span: Span) -> None:
+    low, high = SUMMARY_BOUNDS
     start, end = span
 
     if (
@@ -525,12 +527,12 @@ def _check_span(span: Span, band: str) -> None:
         raise _bad_request(_BAD_TIME_ERROR.for_request())
 
 
-def _check_work(work: Sequence[Span], band: str) -> list[Span]:
+def _check_work(work: Sequence[Span]) -> list[Span]:
     if not work:
         raise _bad_request(_NO_HOURS_ERROR.for_request())
 
     for span in work:
-        _check_span(span, band)
+        _check_span(span)
 
     ordered = sorted(work)
 
@@ -539,6 +541,48 @@ def _check_work(work: Sequence[Span], band: str) -> list[Span]:
             raise _bad_request(_OVERLAP_ERROR.for_request())
 
     return ordered
+
+
+# What the summary holds of a pupil in a band: confirmed, by hand or planned.
+async def _band_work(
+    db: AsyncSession,
+    day: date,
+    band: str,
+    tax_code: str,
+) -> list[Span]:
+    confirmation = await db.get(StudentConfirmedBand, (day, band))
+
+    if confirmation is not None and not confirmation.reopened:
+        return (await _confirmed_spans(db, day, band)).get(tax_code, (PRESENCE, []))[1]
+
+    correction = await db.get(StudentHoursCorrection, (day, band, tax_code))
+
+    if correction is not None and correction.absent:
+        return []
+
+    if correction is not None and correction.work is not None:
+        return _load(correction.work)
+
+    planned_rows = (await pupil_band_rows(db, day, band)).get(tax_code)
+
+    return _planned_of(planned_rows)[1] if planned_rows else []
+
+
+async def _assert_apart_from_other_bands(
+    db: AsyncSession,
+    day: date,
+    band: str,
+    tax_code: str,
+    work: Sequence[Span],
+) -> None:
+    others = [
+        span
+        for other in TimeBandEnum
+        if other.value != band
+        for span in await _band_work(db, day, other.value, tax_code)
+    ]
+
+    assert_apart(work, others)
 
 
 async def update_row(
@@ -555,6 +599,7 @@ async def update_row(
 
     planned_rows = (await pupil_band_rows(db, day, band)).get(tax_code)
     correction = await db.get(StudentHoursCorrection, (day, band, tax_code))
+    planned: list[Span] = []
 
     if planned_rows is not None:
         mode, planned = _planned_of(planned_rows)
@@ -583,11 +628,25 @@ async def update_row(
             detail=_NOT_IN_BAND_ERRORS[gender].for_request(),
         )
 
+    ordered = None if isinstance(work, _Unset) else _check_work(work)
+    away = correction.absent if isinstance(absent, _Unset) else absent
+
+    # Checked before anything changes: a refusal leaves the row as it was.
+    if (ordered is not None or not isinstance(absent, _Unset)) and not away:
+        if ordered is not None:
+            mine = ordered
+        elif correction.work is not None:
+            mine = _load(correction.work)
+        else:
+            mine = planned
+
+        await _assert_apart_from_other_bands(db, day, band, tax_code, mine)
+
     if not isinstance(absent, _Unset):
         correction.absent = absent
 
-    if not isinstance(work, _Unset):
-        correction.work = _dump(_check_work(work, band))
+    if ordered is not None:
+        correction.work = _dump(ordered)
 
     await db.flush()
 
@@ -623,6 +682,8 @@ async def add_row(
 
         raise _conflict(_ALREADY_IN_BAND_ERRORS[gender].for_request())
 
+    ordered = _check_work(work)
+    await _assert_apart_from_other_bands(db, day, band, tax_code, ordered)
     db.add(
         StudentHoursCorrection(
             date=day,
@@ -630,7 +691,7 @@ async def add_row(
             student_tax_code=tax_code,
             mode=mode,
             added=True,
-            work=_dump(_check_work(work, band)),
+            work=_dump(ordered),
         )
     )
     await db.flush()
@@ -643,6 +704,13 @@ async def drop_row(db: AsyncSession, day: date, band: str, tax_code: str) -> Non
     correction = await db.get(StudentHoursCorrection, (day, band, tax_code))
 
     if correction is not None:
+        # Back to the calendar's hours: they too keep clear of the other bands.
+        planned_rows = (await pupil_band_rows(db, day, band)).get(tax_code)
+
+        if planned_rows:
+            planned = _planned_of(planned_rows)[1]
+            await _assert_apart_from_other_bands(db, day, band, tax_code, planned)
+
         await db.delete(correction)
         await db.flush()
 

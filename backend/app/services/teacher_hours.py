@@ -10,7 +10,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.i18n import tr
-from app.core.time_band import TimeBandEnum, band_bounds
+from app.core.time_band import DAY_END, DAY_START, TimeBandEnum, band_bounds
 from app.models.confirmed_hours import ConfirmedBand, ConfirmedHours, HoursCorrection
 from app.models.person import GenderEnum, Person
 from app.models.staff import CollaborationTypeEnum
@@ -43,6 +43,9 @@ from app.services.worked_hours import (
 )
 
 STEP_MINUTES: Final[int] = 15
+
+# Early or late: every band takes the whole day's times. Mirrors hours_table_parts.dart.
+SUMMARY_BOUNDS: Final[Span] = (minutes_of(DAY_START), minutes_of(DAY_END))
 
 _CONFIRMED_ERROR: Final[Bilingual] = Bilingual(
     "La fascia è confermata: premi «MODIFICA ORE» per correggerla.",
@@ -109,12 +112,17 @@ _NO_WORK_ERROR: Final[Bilingual] = Bilingual(
     "Enter at least one working time.",
 )
 _BAD_TIME_ERROR: Final[Bilingual] = Bilingual(
-    "Gli orari vanno a quarti d'ora, dentro la fascia.",
-    "Times go by quarter hours, within the time slot.",
+    f"Gli orari vanno a quarti d'ora, fra le {DAY_START:%H:%M} e le {DAY_END:%H:%M}.",
+    f"Times go by quarter hours, between {DAY_START:%H:%M} and {DAY_END:%H:%M}.",
 )
 _OVERLAP_ERROR: Final[Bilingual] = Bilingual(
     "Gli orari non possono sovrapporsi.",
     "Times cannot overlap.",
+)
+_OTHER_BAND_ERROR: Final[Bilingual] = Bilingual(
+    "Questi orari si sovrappongono a quelli della stessa persona "
+    "in un'altra fascia oraria.",
+    "These times overlap the same person's times in another time slot.",
 )
 _NO_VOLUNTEERING_ERROR: Final[Bilingual] = Bilingual(
     "Il volontariato si segna solo a chi è retribuito e lavora in presenza.",
@@ -565,8 +573,8 @@ async def _assert_editable(db: AsyncSession, day: date, band: str) -> None:
         raise _conflict(_CONFIRMED_ERROR.for_request())
 
 
-def _check_span(span: Span, band: str) -> None:
-    low, high = (minutes_of(bound) for bound in band_bounds(TimeBandEnum(band)))
+def _check_span(span: Span) -> None:
+    low, high = SUMMARY_BOUNDS
     start, end = span
 
     if (
@@ -581,12 +589,12 @@ def _check_span(span: Span, band: str) -> None:
 
 # In person the calendar gives one stretch, gaps paid; stretches written by hand
 # leave the time between them unpaid, as online.
-def _check_work(work: Sequence[Span], band: str) -> list[Span]:
+def _check_work(work: Sequence[Span]) -> list[Span]:
     if not work:
         raise _bad_request(_NO_WORK_ERROR.for_request())
 
     for span in work:
-        _check_span(span, band)
+        _check_span(span)
 
     ordered = sorted(work)
 
@@ -597,8 +605,56 @@ def _check_work(work: Sequence[Span], band: str) -> list[Span]:
     return ordered
 
 
-def _check_volunteer(volunteer: Span, work: Sequence[Span], band: str) -> None:
-    _check_span(volunteer, band)
+# A person's hours in one band never run into their hours in another.
+def assert_apart(work: Sequence[Span], others: Sequence[Span]) -> None:
+    if any(start < high and low < end for start, end in work for low, high in others):
+        raise _bad_request(_OTHER_BAND_ERROR.for_request())
+
+
+# What the summary holds of a teacher in a band: confirmed, by hand or planned.
+async def _band_work(
+    db: AsyncSession,
+    day: date,
+    band: str,
+    tax_code: str,
+) -> list[Span]:
+    confirmation = await db.get(ConfirmedBand, (day, band))
+
+    if confirmation is not None and not confirmation.reopened:
+        return (await _confirmed_spans(db, day, band)).get(tax_code, (PRESENCE, []))[1]
+
+    correction = await db.get(HoursCorrection, (day, band, tax_code))
+
+    if correction is not None and correction.absent:
+        return []
+
+    if correction is not None and correction.work is not None:
+        return _load(correction.work)
+
+    planned_rows = (await band_rows(db, day, band)).get(tax_code)
+
+    return _planned_of(planned_rows)[1] if planned_rows else []
+
+
+async def _assert_apart_from_other_bands(
+    db: AsyncSession,
+    day: date,
+    band: str,
+    tax_code: str,
+    work: Sequence[Span],
+) -> None:
+    others = [
+        span
+        for other in TimeBandEnum
+        if other.value != band
+        for span in await _band_work(db, day, other.value, tax_code)
+    ]
+
+    assert_apart(work, others)
+
+
+def _check_volunteer(volunteer: Span, work: Sequence[Span]) -> None:
+    _check_span(volunteer)
 
     if not any(start <= volunteer[0] and volunteer[1] <= end for start, end in work):
         raise _bad_request(_VOLUNTEER_OUTSIDE_ERROR.for_request())
@@ -673,11 +729,24 @@ async def update_row(
             detail=_NOT_IN_BAND_ERRORS[gender].for_request(),
         )
 
+    ordered = None if isinstance(work, _Unset) else _check_work(work)
+    away = correction.absent if isinstance(absent, _Unset) else absent
+
+    # Checked before anything changes: a refusal leaves the row as it was.
+    if (ordered is not None or not isinstance(absent, _Unset)) and not away:
+        if ordered is not None:
+            mine = ordered
+        elif correction.work is not None:
+            mine = _load(correction.work)
+        else:
+            mine = planned
+
+        await _assert_apart_from_other_bands(db, day, band, tax_code, mine)
+
     if not isinstance(absent, _Unset):
         correction.absent = absent
 
-    if not isinstance(work, _Unset):
-        ordered = _check_work(work, band)
+    if ordered is not None:
         correction.work = _dump(ordered)
         _clamp_volunteer(correction, ordered)
 
@@ -689,7 +758,7 @@ async def update_row(
                 raise _bad_request(_NO_VOLUNTEERING_ERROR.for_request())
 
             current = planned if correction.work is None else _load(correction.work)
-            _check_volunteer(volunteer, current, band)
+            _check_volunteer(volunteer, current)
 
         _set_volunteer(correction, volunteer)
 
@@ -729,7 +798,8 @@ async def add_row(
 
         raise _conflict(_ALREADY_IN_BAND_ERRORS[gender].for_request())
 
-    ordered = _check_work(work, band)
+    ordered = _check_work(work)
+    await _assert_apart_from_other_bands(db, day, band, tax_code, ordered)
     correction = HoursCorrection(
         date=day,
         band=band,
@@ -744,7 +814,7 @@ async def add_row(
             if not _may_volunteer(await load_terms(db, tax_code), day, mode):
                 raise _bad_request(_NO_VOLUNTEERING_ERROR.for_request())
 
-            _check_volunteer(volunteer, ordered, band)
+            _check_volunteer(volunteer, ordered)
 
         _set_volunteer(correction, volunteer)
 
@@ -759,6 +829,13 @@ async def drop_row(db: AsyncSession, day: date, band: str, tax_code: str) -> Non
     correction = await db.get(HoursCorrection, (day, band, tax_code))
 
     if correction is not None:
+        # Back to the calendar's hours: they too keep clear of the other bands.
+        planned_rows = (await band_rows(db, day, band)).get(tax_code)
+
+        if planned_rows:
+            planned = _planned_of(planned_rows)[1]
+            await _assert_apart_from_other_bands(db, day, band, tax_code, planned)
+
         await db.delete(correction)
         await db.flush()
 

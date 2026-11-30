@@ -733,14 +733,14 @@ TextStyle _cardHoursStyle({required double scale, required Color color}) => Goog
     );
 
 TextStyle _cardTitleStyle({required double scale, required bool past, bool inColumn = false}) => GoogleFonts.plusJakartaSans(
-      fontSize: (inColumn ? 15 : 18) * scale,
+      fontSize: (inColumn ? 15 : 16) * scale,
       fontWeight: FontWeight.w800,
       height: 1.2,
       color: past ? _pastTitle : AppTheme.trialOceanText,
     );
 
 TextStyle _cardSubjectStyle({required double scale, required bool past, bool inColumn = false}) => GoogleFonts.plusJakartaSans(
-      fontSize: (inColumn ? 11 : 11.5) * scale,
+      fontSize: (inColumn ? 11 : 12.5) * scale,
       fontWeight: FontWeight.w500,
       height: 1.25,
       color: past ? _pastSubject : _subjectColor,

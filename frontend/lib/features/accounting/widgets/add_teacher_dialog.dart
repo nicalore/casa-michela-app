@@ -25,6 +25,7 @@ import '../../people/edit/person_edit_form.dart';
 import '../../people/models/person_item.dart';
 import '../models/teacher_hours_items.dart';
 import '../utils/accounting_strings.dart';
+import 'hours_table_parts.dart' show kHoursFirstMinute, kHoursLastMinute;
 
 const double _dialogWidth = 600;
 const double _fieldGap = 20;
@@ -133,8 +134,8 @@ class _AddTeacherDialogState extends State<_AddTeacherDialog>
 
   String get _mode => _online ? kOnline : kPresence;
 
-  // The whole band, not the association's hours: somebody may have come in outside them.
-  ({int start, int end}) get _window => (start: bandStartMinutes(widget.band), end: bandEndMinutes(widget.band));
+  // The whole day, not the band: somebody may have come in early or stayed on.
+  ({int start, int end}) get _window => (start: kHoursFirstMinute, end: kHoursLastMinute);
 
   void _selectTeacher(String? taxCode)
   {
@@ -227,7 +228,7 @@ class _AddTeacherDialogState extends State<_AddTeacherDialog>
   void _addStretch()
   {
     final int end = _window.end;
-    final int from = _work.isEmpty ? _window.start : _work.last.end;
+    final int from = _work.isEmpty ? bandStartMinutes(widget.band) : _work.last.end;
 
     if (from >= end)
     {
@@ -300,6 +301,7 @@ class _AddTeacherDialogState extends State<_AddTeacherDialog>
     required int end,
     required void Function(TimeOfDay? start, TimeOfDay? end) onChanged,
     Widget? trailing,
+    HoursSpan? opens,
   })
   {
     return BandTimeRangeSlider(
@@ -309,6 +311,8 @@ class _AddTeacherDialogState extends State<_AddTeacherDialog>
       endTime: span == null ? null : timeOfDayFromMinutes(span.end),
       windowStartMinutes: start,
       windowEndMinutes: end,
+      openStartMinutes: opens?.start,
+      openEndMinutes: opens?.end,
       trueLabel: tr('Sì', 'Yes'),
       falseLabel: 'No',
       offLabel: kNoneLabel,
@@ -330,6 +334,7 @@ class _AddTeacherDialogState extends State<_AddTeacherDialog>
           span: _work.isEmpty ? null : _work.first,
           start: window.start,
           end: window.end,
+          opens: HoursSpan(bandStartMinutes(widget.band), bandEndMinutes(widget.band)),
           onChanged: (start, end) => _setStretch(0, start, end),
         ),
       ];
