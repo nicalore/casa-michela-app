@@ -31,6 +31,7 @@ from app.schemas.student_payments import (
     RenewalData,
     SettlementData,
 )
+from app.services import bookings_block, push
 from app.services import student_payments as payments_service
 from app.services.accounting_lock import lock_account
 from app.services.bilingual import Bilingual
@@ -449,6 +450,37 @@ async def _refund(payment_intent_id: str | None) -> None:
     )
 
 
+# Back in order, the bookings unblock; the payer reads it on coming back. Apart in
+# a savepoint: a failure here leaves the payment recorded and the block for an
+# administrator to lift.
+async def _reopen_bookings(
+    db: AsyncSession,
+    row: OnlinePayment,
+    now: datetime,
+) -> None:
+    row_id = row.id
+    tax_code = row.member_tax_code
+    payer = row.payer_tax_code
+
+    try:
+        async with db.begin_nested():
+            told = await bookings_block.reopen_if_in_order(
+                db,
+                tax_code,
+                now,
+                payer=payer,
+            )
+
+    except Exception:
+        logger.exception("Payment %s recorded, bookings not unblocked", row_id)
+
+        return
+
+    if told is not None:
+        row.unblocked_bookings = True
+        push.queue(db, told)
+
+
 async def _fulfil(
     db: AsyncSession,
     row: OnlinePayment,
@@ -477,6 +509,8 @@ async def _fulfil(
 
         await nested.commit()
         row.state = OnlinePaymentStateEnum.PAID
+
+        await _reopen_bookings(db, row, now)
 
     # A rolled-back savepoint expires what it changed: nothing is read after it.
     except (HTTPException, _NotAsPaid):

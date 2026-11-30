@@ -106,11 +106,11 @@ FamilyRenewal? familyRenewalOf(StudentPaymentsItem payments)
 }
 
 // Under «Da pagare» while renewing would take hours owed: the other way to pay them.
-String? renewInsteadLine(StudentPaymentsItem payments)
+String? renewInsteadLine(StudentPaymentsItem payments, {bool family = true})
 {
   final String? covers = payments.state == PaymentState.renew ? familyRenewalOf(payments)?.covers : null;
 
-  return covers == null ? null : insteadOfSettling(covers, paymentToday());
+  return covers == null ? null : insteadOfSettling(covers, paymentToday(), family: family);
 }
 
 // Hours paid ahead: an hourly tariff, nothing waiting.

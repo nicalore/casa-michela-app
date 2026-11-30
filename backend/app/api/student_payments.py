@@ -3,7 +3,7 @@ from datetime import date
 from typing import Annotated, Final, Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Path, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -23,6 +23,7 @@ from app.schemas.student_payments import (
     AheadData,
     AheadStatusResponse,
     BalanceStepResponse,
+    BookingsBlockPreview,
     CheckoutData,
     CheckoutResponse,
     HistoryLessonResponse,
@@ -39,7 +40,7 @@ from app.schemas.student_payments import (
     StudentTariffResponse,
     TariffChangeData,
 )
-from app.services import online_payments
+from app.services import bookings_block, online_payments, push
 from app.services import student_payments as payments_service
 from app.services.accounting_lock import lock_account
 from app.services.membership_fees import (
@@ -59,14 +60,17 @@ from app.services.payment_balances import (
     member_balance,
     member_balances,
     origin_of,
+    owed_cents,
     paid_balance,
     part_paid_months,
     settle_balance,
 )
+from app.services.push import joined
 from app.services.role_service import RoleService
 from app.services.student_payments import (
     HistoryRow,
     days_interleaved,
+    shown_state,
     student_payment_status,
 )
 
@@ -337,12 +341,6 @@ def _merged(
     return owed + due + paid
 
 
-def _owed_cents(fees: list[MembershipFee], balances: list[PaymentBalance]) -> int:
-    return sum(fee.amount_cents for fee in fees if fee.paid_on is None) + sum(
-        balance.amount_cents for balance in balances if balance.paid_on is None
-    )
-
-
 def _history_row(row: HistoryRow) -> HistoryRowResponse:
     payment = row.payment
 
@@ -380,10 +378,11 @@ def _history_row(row: HistoryRow) -> HistoryRowResponse:
 
 async def _response(db: AsyncSession, member: Member) -> StudentPaymentsResponse:
     student = await db.get(Student, member.tax_code) is not None
+    blocked = await bookings_block.blocked_at(db, member.tax_code) if student else None
     paying = await online_payments.paying(db, member.tax_code, now_in_rome())
     fees = await member_fees(db, member.tax_code)
     balances = await member_balances(db, member.tax_code)
-    owed = _owed_cents(fees, balances)
+    owed = owed_cents(fees, balances)
     part_months = await part_paid_months(db, balances)
     found = (
         await student_payment_status(db, member.tax_code, now_in_rome())
@@ -449,7 +448,7 @@ async def _response(db: AsyncSession, member: Member) -> StudentPaymentsResponse
             school_level=level,
             payment_method=method,
             payment_method_other=other,
-            state=("DUE" if owed else "OK") if fees else None,
+            state=shown_state(None, owed_cents=owed, has_fees=bool(fees)),
             due_cents=owed,
             package=None,
             months=None,
@@ -459,6 +458,7 @@ async def _response(db: AsyncSession, member: Member) -> StudentPaymentsResponse
             queued=None,
             queued_starts_on=None,
             history=history,
+            bookings_blocked_at=blocked,
         )
 
     current_id = payment.tariff.id
@@ -478,7 +478,7 @@ async def _response(db: AsyncSession, member: Member) -> StudentPaymentsResponse
         school_level=level,
         payment_method=method,
         payment_method_other=other,
-        state="DUE" if payment.state == "OK" and owed else payment.state,
+        state=shown_state(payment, owed_cents=owed, has_fees=bool(fees)),
         due_cents=payment.due_cents + owed,
         package=(
             PackageStatusResponse(
@@ -557,6 +557,7 @@ async def _response(db: AsyncSession, member: Member) -> StudentPaymentsResponse
             )
         ),
         history=history,
+        bookings_blocked_at=blocked,
     )
 
 
@@ -567,7 +568,7 @@ async def _fees_response(
 ) -> StudentPaymentsResponse:
     fees = await member_fees(db, member.tax_code)
     balances = await member_balances(db, member.tax_code)
-    owed = _owed_cents(fees, balances)
+    owed = owed_cents(fees, balances)
     last = max(
         (fee for fee in fees if fee.paid_on is not None),
         key=lambda fee: (fee.paid_on, fee.id),
@@ -658,6 +659,97 @@ async def student_payments(
     )
 
 
+# A write that puts a blocked pupil back in order unblocks the bookings before the
+# commit, so the answer shows it; the pushes go once committed.
+async def _saved(
+    db: AsyncSession,
+    member: Member,
+    identity: IdentityContext,
+    background: BackgroundTasks,
+) -> StudentPaymentsResponse:
+    told = await bookings_block.reopen_if_in_order(
+        db,
+        member.tax_code,
+        now_in_rome(),
+        by=identity.tax_code,
+    )
+    await db.commit()
+    background.add_task(
+        push.deliver,
+        joined([push.queued(db), *([told] if told is not None else [])]),
+    )
+
+    return await _response(db, member)
+
+
+async def _pupil_or_404(db: AsyncSession, tax_code: str) -> Member:
+    return await _member_or_404(db, tax_code.upper(), student=True)
+
+
+# What blocking would do: who books for the pupil, and the lessons that would go.
+@router.get(
+    "/{tax_code}/payments/bookings-block",
+    response_model=BookingsBlockPreview,
+)
+async def bookings_block_preview(
+    tax_code: str,
+    db: DbSession,
+    _: Admin,
+) -> BookingsBlockPreview:
+    member = await _pupil_or_404(db, tax_code)
+
+    return BookingsBlockPreview(
+        booker=await bookings_block.booker_of(db, member.tax_code),
+        lessons_to_cancel=await bookings_block.lessons_to_cancel(db, member.tax_code),
+    )
+
+
+# While the payments are not in order the families stop booking for the pupil, and
+# the lessons not begun yet are cancelled. Declared before the revocations, whose
+# path would take it for a payment's id.
+@router.post(
+    "/{tax_code}/payments/bookings-block",
+    response_model=StudentPaymentsResponse,
+)
+async def block_bookings(
+    tax_code: str,
+    db: DbSession,
+    identity: Admin,
+    background: BackgroundTasks,
+) -> StudentPaymentsResponse:
+    await lock_account(db, tax_code.upper())
+    member = await _pupil_or_404(db, tax_code)
+    told = await bookings_block.block(
+        db,
+        member.tax_code,
+        by=identity.tax_code,
+        now=now_in_rome(),
+    )
+    await db.commit()
+    background.add_task(push.deliver, told)
+
+    return await _response(db, member)
+
+
+@router.delete(
+    "/{tax_code}/payments/bookings-block",
+    response_model=StudentPaymentsResponse,
+)
+async def unblock_bookings(
+    tax_code: str,
+    db: DbSession,
+    identity: Admin,
+    background: BackgroundTasks,
+) -> StudentPaymentsResponse:
+    await lock_account(db, tax_code.upper())
+    member = await _pupil_or_404(db, tax_code)
+    told = await bookings_block.unblock(db, member.tax_code, by=identity.tax_code)
+    await db.commit()
+    background.add_task(push.deliver, told)
+
+    return await _response(db, member)
+
+
 # A family's choice, priced here and paid on Stripe's page.
 @router.post(
     "/{tax_code}/payments/checkout",
@@ -668,6 +760,7 @@ async def checkout(
     payload: CheckoutData,
     db: DbSession,
     identity: Reader,
+    background: BackgroundTasks,
 ) -> CheckoutResponse:
     code = tax_code.upper()
 
@@ -705,6 +798,8 @@ async def checkout(
         now=now_in_rome(),
     )
     await db.commit()
+    # A page found paid on the way in may have unblocked the bookings.
+    background.add_task(push.deliver, push.queued(db))
 
     return CheckoutResponse(id=row.id, url=url)
 
@@ -718,7 +813,8 @@ async def renew(
     tax_code: str,
     payload: RenewalData,
     db: DbSession,
-    _: Admin,
+    identity: Admin,
+    background: BackgroundTasks,
 ) -> StudentPaymentsResponse:
     await lock_account(db, tax_code.upper())
     member = await _member_or_404(db, tax_code.upper(), student=True)
@@ -726,9 +822,7 @@ async def renew(
     await _writable(db, member)
     await refuse_pending_pupil(db, member.tax_code)
     await payments_service.renew(db, member.tax_code, payload, now_in_rome())
-    await db.commit()
-
-    return await _response(db, member)
+    return await _saved(db, member, identity, background)
 
 
 @router.post(
@@ -739,7 +833,8 @@ async def change_tariff(
     tax_code: str,
     payload: TariffChangeData,
     db: DbSession,
-    _: Admin,
+    identity: Admin,
+    background: BackgroundTasks,
 ) -> StudentPaymentsResponse:
     await lock_account(db, tax_code.upper())
     member = await _member_or_404(db, tax_code.upper(), student=True)
@@ -747,9 +842,7 @@ async def change_tariff(
     await _writable(db, member)
     await refuse_pending_pupil(db, member.tax_code)
     await payments_service.change_tariff(db, member.tax_code, payload, now_in_rome())
-    await db.commit()
-
-    return await _response(db, member)
+    return await _saved(db, member, identity, background)
 
 
 # Hours paid before they are done: lessons by the hour, or online at the weekend,
@@ -762,7 +855,8 @@ async def pay_ahead(
     tax_code: str,
     payload: AheadData,
     db: DbSession,
-    _: Admin,
+    identity: Admin,
+    background: BackgroundTasks,
 ) -> StudentPaymentsResponse:
     await lock_account(db, tax_code.upper())
     member = await _member_or_404(db, tax_code.upper(), student=True)
@@ -770,9 +864,7 @@ async def pay_ahead(
     await _writable(db, member)
     await refuse_pending_pupil(db, member.tax_code)
     await payments_service.pay_ahead(db, member.tax_code, payload, now_in_rome())
-    await db.commit()
-
-    return await _response(db, member)
+    return await _saved(db, member, identity, background)
 
 
 @router.post(
@@ -783,16 +875,15 @@ async def settle(
     tax_code: str,
     payload: SettlementData,
     db: DbSession,
-    _: Admin,
+    identity: Admin,
+    background: BackgroundTasks,
 ) -> StudentPaymentsResponse:
     await lock_account(db, tax_code.upper())
     member = await _member_or_404(db, tax_code.upper(), student=True)
     await online_payments.close_open(db, member.tax_code, now_in_rome())
     await refuse_pending_pupil(db, member.tax_code)
     await payments_service.settle(db, member.tax_code, payload, now_in_rome())
-    await db.commit()
-
-    return await _response(db, member)
+    return await _saved(db, member, identity, background)
 
 
 # The settle window: the lines of hours and the fees ticked, one day and one way.
@@ -804,7 +895,8 @@ async def settle_items(
     tax_code: str,
     payload: SettlementsData,
     db: DbSession,
-    _: Admin,
+    identity: Admin,
+    background: BackgroundTasks,
 ) -> StudentPaymentsResponse:
     await lock_account(db, tax_code.upper())
     member = await _member_or_404(db, tax_code.upper(), student=bool(payload.hours))
@@ -870,9 +962,7 @@ async def settle_items(
             budget.spend(settled.cash_cents)
 
     budget.close()
-    await db.commit()
-
-    return await _response(db, member)
+    return await _saved(db, member, identity, background)
 
 
 # An annual fee owed, paid now.
@@ -885,15 +975,14 @@ async def settle_membership_fee(
     fee_id: RowId,
     payload: PaymentData,
     db: DbSession,
-    _: Admin,
+    identity: Admin,
+    background: BackgroundTasks,
 ) -> StudentPaymentsResponse:
     await lock_account(db, tax_code.upper())
     member = await _member_or_404(db, tax_code.upper())
     await online_payments.close_open(db, member.tax_code, now_in_rome())
     await settle_fee(db, member.tax_code, fee_id, payload, now_in_rome().date())
-    await db.commit()
-
-    return await _response(db, member)
+    return await _saved(db, member, identity, background)
 
 
 # Revoking what was paid in the app gives it back on Stripe first: refused, nothing

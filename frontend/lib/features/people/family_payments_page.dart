@@ -93,7 +93,7 @@ class _FamilyPaymentsPageState extends State<FamilyPaymentsPage> with SectionVis
 
   void _tell(InAppOutcome outcome)
   {
-    final String? message = inAppOutcomeMessage(outcome.state);
+    final String? message = inAppOutcomeMessage(outcome, people: _people);
 
     if (message != null && mounted)
     {

@@ -1,9 +1,10 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, BackgroundTasks, Depends, status
 
 from app.api.dependencies import DbSession
-from app.api.rbac import require_role
+from app.api.rbac import CurrentIdentity, require_role
 from app.core.booking_window import now_in_rome
 from app.schemas.re_enrollment import ReEnrollmentPayload
+from app.services import bookings_block, push
 from app.services.accounting_lock import lock_account
 from app.services.re_enrollment import re_enroll
 
@@ -20,6 +21,8 @@ async def re_enroll_person(
     tax_code: str,
     payload: ReEnrollmentPayload,
     db: DbSession,
+    identity: CurrentIdentity,
+    background: BackgroundTasks,
 ) -> None:
     await lock_account(db, tax_code.upper())
 
@@ -27,5 +30,16 @@ async def re_enroll_person(
     async with db.begin_nested():
         await re_enroll(db, tax_code.upper(), payload, now_in_rome())
 
+    # Paid back into order, a blocked pupil's bookings unblock.
+    told = await bookings_block.reopen_if_in_order(
+        db,
+        tax_code.upper(),
+        now_in_rome(),
+        by=identity.tax_code,
+    )
     await db.commit()
+    background.add_task(
+        push.deliver,
+        push.joined([push.queued(db), *([told] if told is not None else [])]),
+    )
 

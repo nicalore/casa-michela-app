@@ -25,11 +25,13 @@ import '../../accounting/models/opening_items.dart';
 import '../../accounting/utils/accounting_strings.dart' show kExportPdf;
 import '../../accounting/utils/opening_strings.dart';
 import '../../accounting/widgets/opening_dialogs.dart';
+import '../../bookings/utils/bookings_block_strings.dart';
 import '../../association/models/standard_tariffs_item.dart';
 import '../compensation_tour.dart';
 import '../models/person_item.dart';
 import '../models/student_payments_item.dart';
 import '../utils/payments_strings.dart';
+import '../widgets/bookings_block_actions.dart';
 import '../widgets/person_detail_widgets.dart';
 import '../widgets/student_payment_dialogs.dart';
 import '../widgets/family_pay_choice.dart';
@@ -217,8 +219,61 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
       return;
     }
 
+    // A write that put a blocked pupil back in order unblocked their bookings.
+    final bool unblocked = _payments?.bookingsBlockedSince != null && payments.bookingsBlockedSince == null;
+
     setState(() => _payments = payments);
-    CustomSnackBar.show(context: context, message: saved);
+    CustomSnackBar.show(context: context, message: unblocked ? '$saved $kBookingsUnblockedByPayment' : saved);
+  }
+
+  // Only on an administrator's record of a pupil: unblocking always, blocking while not in order.
+  List<Widget> _blockActions(StudentPaymentsItem payments)
+  {
+    if (widget.ownPage || widget.family || !payments.student || payments.readOnly)
+    {
+      return const [];
+    }
+
+    if (payments.bookingsBlockedSince != null)
+    {
+      return [
+        tabActionButton(
+          label: kUnblockBookingsLabel,
+          icon: Icons.lock_open_rounded,
+          onPressed: () => unawaited(_changeBlock(payments, block: false)),
+        ),
+      ];
+    }
+
+    if (payments.state == PaymentState.ok)
+    {
+      return const [];
+    }
+
+    return [
+      tabActionButton(
+        label: kBlockBookingsLabel,
+        icon: Icons.lock_rounded,
+        gradient: AppTheme.dangerGradient,
+        accent: AppTheme.trialDangerText,
+        onPressed: () => unawaited(_changeBlock(payments, block: true)),
+      ),
+    ];
+  }
+
+  Future<void> _changeBlock(StudentPaymentsItem payments, {required bool block}) async
+  {
+    final StudentPaymentsItem? saved = await changeBookingsBlock(
+      context,
+      person: widget.person,
+      payments: payments,
+      block: block,
+    );
+
+    if (saved != null && mounted)
+    {
+      setState(() => _payments = saved);
+    }
   }
 
   Future<void> _refresh() async
@@ -752,6 +807,9 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
                 : null,
             settleLabel: widget.family ? kPayLabel : kSettleLabel,
             settleTour: widget.tour == FamilyTabTour.child ? kTourFamilyPay : null,
+            blockActions: _blockActions(payments),
+            blockedSince: own ? null : payments.bookingsBlockedSince,
+            family: own,
           ),
         ),
         ..._history(payments, gap),
@@ -998,12 +1056,22 @@ class _StatusCard extends StatelessWidget
   // The family tour lights the button.
   final String? settleTour;
 
+  // The administrator's: blocking or unblocking the pupil's bookings, and since when they are blocked.
+  final List<Widget> blockActions;
+  final DateTime? blockedSince;
+
+  // The family reading their own: the lines speak to them, else of them.
+  final bool family;
+
   const _StatusCard({
     required this.payments,
     required this.metrics,
     this.onSettle,
     required this.settleLabel,
     this.settleTour,
+    this.blockActions = const [],
+    this.blockedSince,
+    this.family = true,
   });
 
   bool get _ok => payments.state == PaymentState.ok;
@@ -1012,7 +1080,7 @@ class _StatusCard extends StatelessWidget
 
   Widget _header()
   {
-    final String? instead = renewInsteadLine(payments);
+    final String? instead = renewInsteadLine(payments, family: family);
 
     return Row(
       children: [
@@ -1047,6 +1115,10 @@ class _StatusCard extends StatelessWidget
               if (instead != null) ...[
                 const SizedBox(height: 4),
                 _line(instead),
+              ],
+              if (blockedSince case final DateTime since) ...[
+                const SizedBox(height: 6),
+                BlockedSinceLine(since: since, fontSize: metrics.subtitleText),
               ],
             ],
           ),
@@ -1119,14 +1191,16 @@ class _StatusCard extends StatelessWidget
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          onSettle == null
+          onSettle == null && blockActions.isEmpty
               ? _header()
               : _WithActions(
                   actions: [
-                    DesktopTourTarget(
-                      id: settleTour,
-                      child: tabActionButton(label: settleLabel, icon: Icons.payments_outlined, onPressed: onSettle),
-                    ),
+                    ...blockActions,
+                    if (onSettle != null)
+                      DesktopTourTarget(
+                        id: settleTour,
+                        child: tabActionButton(label: settleLabel, icon: Icons.payments_outlined, onPressed: onSettle),
+                      ),
                   ],
                   child: _header(),
                 ),

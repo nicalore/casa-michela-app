@@ -907,16 +907,21 @@ String? renewalLine(StudentPaymentsItem payments, DateTime today)
 }
 
 // Under «Da pagare» while hours over the package or fee are owed: renewing takes them instead.
-String insteadOfSettling(String covers, DateTime month)
+// [family]: said to whoever pays; an administrator reads it of them.
+String insteadOfSettling(String covers, DateTime month, {bool family = true})
 {
   if (covers == 'OVER_FEE')
   {
     final String name = formatMonthName(month);
 
-    return tr('Oppure puoi pagare la quota di $name', 'Or you can pay the $name fee');
+    return family
+        ? tr('Oppure puoi pagare la quota di $name', 'Or you can pay the $name fee')
+        : tr('Oppure può pagare la quota di $name', 'Or they can pay the $name fee');
   }
 
-  return tr('Oppure puoi rinnovare il pacchetto', 'Or you can renew the package');
+  return family
+      ? tr('Oppure puoi rinnovare il pacchetto', 'Or you can renew the package')
+      : tr('Oppure può rinnovare il pacchetto', 'Or they can renew the package');
 }
 
 // Nothing renewed: what lapsed, which renewing is not owed for.

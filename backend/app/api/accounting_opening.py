@@ -1,9 +1,10 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends
 
 from app.api.dependencies import DbSession
 from app.api.rbac import IdentityContext, require_role
+from app.core.booking_window import now_in_rome
 from app.schemas.accounting_opening import (
     AccountingOpeningResponse,
     OpeningPupilResponse,
@@ -11,6 +12,7 @@ from app.schemas.accounting_opening import (
     PupilOpeningData,
     TeacherOpeningData,
 )
+from app.services import bookings_block, push
 from app.services.accounting_lock import lock_account
 from app.services.accounting_opening import (
     close_opening,
@@ -79,6 +81,7 @@ async def put_pupil(
     payload: PupilOpeningData,
     db: DbSession,
     identity: Admin,
+    background: BackgroundTasks,
 ) -> OpeningPupilResponse:
     await lock_account(db, _OPENING_LOCK)
     await lock_account(db, tax_code.upper())
@@ -90,7 +93,15 @@ async def put_pupil(
         payload,
         identity.tax_code,
     )
+    # Set up in order, a blocked pupil's bookings unblock.
+    reopened = await bookings_block.reopen_after_edit(
+        db,
+        tax_code.upper(),
+        now_in_rome(),
+        by=identity.tax_code,
+    )
     await db.commit()
+    background.add_task(push.deliver, reopened)
 
     return pupil
 

@@ -23,6 +23,8 @@ import '../../../features/availability/utils/availability_strings.dart' show kNe
 import '../../../features/bookings/utils/booking_moves.dart';
 import '../../../features/bookings/utils/booking_replacement.dart';
 import '../../../features/bookings/utils/booking_strings.dart';
+import '../../../features/bookings/utils/bookings_block_strings.dart';
+import '../../../features/bookings/widgets/blocked_bookings_card.dart' show blockReaderOf;
 import '../../../features/lessons/models/band_offer.dart';
 import '../../../features/lessons/models/booking_summary_item.dart';
 import '../../../features/lessons/models/presence_group.dart';
@@ -137,6 +139,9 @@ class _MobileBookingsPageState extends State<MobileBookingsPage>
   List<StudyProgramItem> _studyPrograms = const [];
 
   List<PersonItem> _pupils = const [];
+
+  // Pupils whose bookings an administrator blocked, read again with the bookings.
+  Set<String> _blockedPupils = const {};
 
   // By tax code, so a refresh that reorders the children keeps the one shown.
   String? _shown;
@@ -324,7 +329,8 @@ class _MobileBookingsPageState extends State<MobileBookingsPage>
   }
 
   // The main tour on the first visit, then a one-step tour for each mark it could not show.
-  // A student reads their own; one who only looks, a shorter one.
+  // A student reads their own; one who only looks, a shorter one. A blocked pupil's week
+  // waits: its padlocks are the block's, not the hours closing.
   Future<void> _tourCheck() async
   {
     final PersonItem? pupil = _pupil;
@@ -332,6 +338,7 @@ class _MobileBookingsPageState extends State<MobileBookingsPage>
     if (!mounted ||
         !_toured ||
         pupil == null ||
+        _blockedPupils.contains(pupil.fiscalCode) ||
         _loading ||
         _failed ||
         isMobileTourShown ||
@@ -450,6 +457,8 @@ class _MobileBookingsPageState extends State<MobileBookingsPage>
         _apiService.getServices(),
         _apiService.getStudyPrograms(),
         _readPupils(),
+        // The server refuses a blocked pupil's bookings anyway: a failed read leaves the page usable.
+        _apiService.getBlockedPupils().catchError((Object _) => <String>{}),
       ]);
 
       if (!mounted || request != _request)
@@ -470,6 +479,7 @@ class _MobileBookingsPageState extends State<MobileBookingsPage>
         _services = results[6] as List<ServiceItem>;
         _studyPrograms = results[7] as List<StudyProgramItem>;
         _pupils = results[8] as List<PersonItem>;
+        _blockedPupils = results[9] as Set<String>;
         _loading = false;
         _failed = false;
 
@@ -517,6 +527,7 @@ class _MobileBookingsPageState extends State<MobileBookingsPage>
           ministrySubjects: _ministrySubjects,
           teachers: _teachers,
           readOnly: readOnly,
+          blocked: _blockedPupils.contains(pupil.fiscalCode),
         ),
     ];
   }
@@ -1117,6 +1128,10 @@ class _MobileBookingsPageState extends State<MobileBookingsPage>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _buildWeekHead(dates, summary: summary),
+          if (_blockedPupils.contains(pupil.fiscalCode)) ...[
+            const SizedBox(height: 12),
+            _BlockedNotice(pupil: pupil, who: blockReaderOf(widget.role), tablet: tablet),
+          ],
           const SizedBox(height: 16),
           for (final (i, day) in days.indexed) ...[
             if (i > 0) const SizedBox(height: _cardGap),
@@ -1339,6 +1354,51 @@ class _LockedWeek extends StatelessWidget
               fontWeight: FontWeight.w800,
               height: 1.35,
               color: AppTheme.trialInk,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// Under the week's summary while an administrator blocks the pupil's bookings.
+class _BlockedNotice extends StatelessWidget
+{
+  final PersonItem pupil;
+  final BlockReader who;
+  final bool tablet;
+
+  const _BlockedNotice({required this.pupil, required this.who, required this.tablet});
+
+  @override
+  Widget build(BuildContext context)
+  {
+    final (String title, String line) = blockedNotice(pupils: [(name: pupil.firstName, gender: pupil.gender)], who: who);
+    final double fontSize = tablet ? 15 : 13.5;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 11, 14, 11),
+      decoration: BoxDecoration(color: AppTheme.closedOverrideSurface, borderRadius: BorderRadius.circular(14)),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.lock_rounded, size: fontSize + 4.5, color: AppTheme.trialDangerText),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(text: '$title. ', style: const TextStyle(fontWeight: FontWeight.w800)),
+                  TextSpan(text: line),
+                ],
+              ),
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: fontSize,
+                fontWeight: FontWeight.w600,
+                height: 1.4,
+                color: AppTheme.trialDangerText,
+              ),
             ),
           ),
         ],

@@ -138,7 +138,10 @@ class BookingLane
   final PersonItem pupil;
   final PresenceGroup? group;
 
-  const BookingLane({required this.pupil, this.group});
+  // An administrator blocked the pupil's bookings: shown as if past, nothing changed.
+  final bool blocked;
+
+  const BookingLane({required this.pupil, this.group, this.blocked = false});
 }
 
 // A band of a pupil's day, by the pupil's tax code.
@@ -205,6 +208,7 @@ class BookingsTourPlaces
 bool _said(String? text) => text != null && text.trim().isNotEmpty;
 
 // The row's own rules, read for the tour: add buttons, locks, coloured hours, hover buttons.
+// A blocked pupil's lanes are left out: nothing on them can be done.
 BookingsTourPlaces bookingsTourPlacesOf({
   required DateTime day,
   required List<BookingLane> lanes,
@@ -213,6 +217,8 @@ BookingsTourPlaces bookingsTourPlacesOf({
   required bool readOnly,
 })
 {
+  lanes = [for (final lane in lanes) if (!lane.blocked) lane];
+
   bool closedIn(TimeBucket band) => haveBookingsClosed(day, band, now);
 
   // One only looking has nothing closed to them, as the row shows it.
@@ -398,6 +404,11 @@ class _BookingDayRowState extends State<BookingDayRow>
   {
     final PresenceGroup? group = lane.group;
 
+    if (lane.blocked)
+    {
+      return const [];
+    }
+
     bool free(String mode, TimeBucket bucket) =>
         !_hasClosed(bucket) &&
         openingWindowFor(widget.openingDays, widget.day, mode, bucket) != null &&
@@ -416,14 +427,17 @@ class _BookingDayRowState extends State<BookingDayRow>
   {
     final TimeBucket? bucket = bucketFor(slot.startTime);
 
-    return !widget.readOnly && bucket != null && haveBookingsClosed(widget.day, bucket, widget.now);
+    return !widget.readOnly &&
+        (_blocked(slot.studentTaxCode) || (bucket != null && haveBookingsClosed(widget.day, bucket, widget.now)));
   }
+
+  bool _blocked(String pupil) => _lanes.any((lane) => lane.blocked && lane.pupil.fiscalCode == pupil);
 
   bool _canDeleteDay(BookingLane lane)
   {
     final PresenceGroup? group = lane.group;
 
-    return !widget.readOnly && group != null && !group.slots.any(_slotClosed);
+    return !widget.readOnly && !lane.blocked && group != null && !group.slots.any(_slotClosed);
   }
 
   Widget _buildDate(BookingsTourPlaces tour)
@@ -533,7 +547,7 @@ class _BookingDayRowState extends State<BookingDayRow>
     bool buttonsBelow = false,
   })
   {
-    return _LaneView(
+    final Widget view = _LaneView(
       lane: lane,
       folded: folded,
       dense: dense,
@@ -546,7 +560,7 @@ class _BookingDayRowState extends State<BookingDayRow>
       readOnly: widget.readOnly,
       addButtons: _buildAddButtons(lane, dense: dense),
       slotClosed: _slotClosed,
-      bandClosed: (band) => widget.readOnly || _hasClosed(band),
+      bandClosed: (band) => widget.readOnly || lane.blocked || _hasClosed(band),
       canDeleteDay: _canDeleteDay(lane),
       onDeleteDay: () => widget.onDeleteDay(lane),
       onEditHours: (mode, band) => widget.onEditHours(lane, mode, band),
@@ -561,6 +575,9 @@ class _BookingDayRowState extends State<BookingDayRow>
       blockMoveRefusal: (mode, band) => widget.blockMoveRefusal(lane, mode, band),
       onMoveBlock: (mode, band) => widget.onMoveBlock(lane, mode, band),
     );
+
+    // A day already past is faded whole.
+    return lane.blocked && !widget.isPast ? Opacity(opacity: _pastOpacity, child: view) : view;
   }
 
   Widget _buildLanes({

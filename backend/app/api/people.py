@@ -114,7 +114,7 @@ from app.schemas.person import (
 from app.schemas.person_wizard import PersonWizardPayload
 from app.schemas.student_note import StudentNoteResponse, TeacherNoteResponse
 from app.schemas.student_payments import PaymentData, RenewalData, StudentTariffData
-from app.services import email_service, push
+from app.services import bookings_block, email_service, push
 from app.services.bilingual import Bilingual
 from app.services.cessation import revocation_details
 from app.services.cessation_form import (
@@ -2703,9 +2703,17 @@ async def update_person(
         else push.joined([])
     )
 
+    # Back in order by this edit, a blocked pupil's bookings unblock.
+    reopened = await bookings_block.reopen_after_edit(
+        db,
+        person.tax_code,
+        now_in_rome(),
+        by=identity.tax_code,
+    )
+
     await losses.settle()
     await _commit_person_update(db)
-    background.add_task(push.deliver, batch)
+    background.add_task(push.deliver, push.joined([batch, reopened]))
 
     for image in discarded_images:
         discard_profile_image(image)
@@ -3426,6 +3434,8 @@ async def update_person_memberships(
     tax_code: str,
     payload: PersonMembershipsEdit,
     db: DbSession,
+    identity: CurrentIdentity,
+    background: BackgroundTasks,
 ) -> dict[str, str]:
     if not payload.memberships:
         raise HTTPException(
@@ -3475,9 +3485,16 @@ async def update_person_memberships(
         payload.memberships,
         losses=losses,
     )
+    reopened = await bookings_block.reopen_after_edit(
+        db,
+        person.tax_code,
+        now_in_rome(),
+        by=identity.tax_code,
+    )
 
     await losses.settle()
     await _commit_or_500(db, tr(*_GENERIC_COMMIT_ERROR))
+    background.add_task(push.deliver, reopened)
 
     return {"message": tr(*_MEMBERSHIPS_UPDATED_MESSAGE)}
 

@@ -153,12 +153,14 @@ MobileBookingDay bookingDay({
   required List<MinistrySubjectItem> ministrySubjects,
   required List<PersonItem> teachers,
   bool readOnly = false,
+  // An administrator blocked the pupil's bookings: every day as if past, nothing changed.
+  bool blocked = false,
 })
 {
   final DateTime today = DateTime(now.year, now.month, now.day);
   final PresenceGroup? group = planner.groupOn(date, pupilTaxCode);
 
-  bool locked(PresenceItem slot) => !readOnly && _slotClosed(slot, date, now);
+  bool locked(PresenceItem slot) => !readOnly && (blocked || _slotClosed(slot, date, now));
 
   MobileBookingLesson lesson(PresenceItem slot, BookingSummaryItem booking)
   {
@@ -197,8 +199,8 @@ MobileBookingDay bookingDay({
           for (final booking in slot.bookings) lesson(slot, booking),
       ],
       closedSlotIds: closed,
-      changeable: !readOnly && !haveBookingsClosed(date, band, now),
-      deletable: !readOnly && closed.isEmpty,
+      changeable: !readOnly && !blocked && !haveBookingsClosed(date, band, now),
+      deletable: !readOnly && !blocked && closed.isEmpty,
     );
   }
 
@@ -216,13 +218,13 @@ MobileBookingDay bookingDay({
   return MobileBookingDay(
     date: date,
     isToday: isSameDate(date, today),
-    isPast: date.isBefore(today),
+    isPast: blocked || date.isBefore(today),
     isShut: !TimeBucket.values.any((band) => unionOpeningWindow(openingDays, date, band) != null),
     group: group,
     modes: modes,
     addable: [
       for (final mode in kBookingModes)
-        if (!readOnly && TimeBucket.values.any((band) => free(mode, band))) mode,
+        if (!readOnly && !blocked && TimeBucket.values.any((band) => free(mode, band))) mode,
     ],
   );
 }

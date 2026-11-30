@@ -236,6 +236,16 @@ async def _readers(db: AsyncSession, pupil: str, booker: str) -> list[Account]:
     return readers
 
 
+# The pupil and the parents who read the pupil's bookings, all but [but].
+async def family_readers(
+    db: AsyncSession,
+    pupil: str,
+    *,
+    but: str | None = None,
+) -> list[Account]:
+    return await _readers(db, pupil, but or "")
+
+
 async def _scene(
     db: AsyncSession,
     booker_tax_code: str,

@@ -36,6 +36,9 @@ const Map<NotificationKind, List<String>> _homeRoles = {
   NotificationKind.administratorNoteAdded: ['TEACHER'],
   NotificationKind.volunteeringChanged: ['TEACHER'],
   NotificationKind.paymentReceiptAvailable: ['TEACHER'],
+  NotificationKind.bookingsBlocked: ['PARENT', 'STUDENT'],
+  NotificationKind.bookingsUnblocked: ['PARENT', 'STUDENT'],
+  NotificationKind.bookingsReopened: ['ADMIN'],
   NotificationKind.openingHoursChanged: kHoursRoles,
 };
 

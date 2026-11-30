@@ -28,6 +28,9 @@ enum NotificationKind
   administratorNoteAdded,
   volunteeringChanged,
   paymentReceiptAvailable,
+  bookingsBlocked,
+  bookingsUnblocked,
+  bookingsReopened,
   unknown,
 }
 
@@ -56,6 +59,9 @@ const Map<NotificationKind, String> _kindCodes = {
   NotificationKind.administratorNoteAdded: 'ADMINISTRATOR_NOTE_ADDED',
   NotificationKind.volunteeringChanged: 'VOLUNTEERING_CHANGED',
   NotificationKind.paymentReceiptAvailable: 'PAYMENT_RECEIPT_AVAILABLE',
+  NotificationKind.bookingsBlocked: 'BOOKINGS_BLOCKED',
+  NotificationKind.bookingsUnblocked: 'BOOKINGS_UNBLOCKED',
+  NotificationKind.bookingsReopened: 'BOOKINGS_REOPENED',
 };
 
 NotificationKind _kindOf(Object? value)

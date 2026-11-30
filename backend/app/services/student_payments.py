@@ -325,6 +325,20 @@ class PaymentStatus:
         return next((line for line in self.lines if line.kind == kind), None)
 
 
+# The state the tab shows: fees or balances owed turn the hours' OK into DUE;
+# without a tariff only the fees count, and without fees there is none.
+def shown_state(
+    status: PaymentStatus | None,
+    *,
+    owed_cents: int,
+    has_fees: bool,
+) -> State | None:
+    if status is None:
+        return ("DUE" if owed_cents else "OK") if has_fees else None
+
+    return "DUE" if status.state == "OK" and owed_cents else status.state
+
+
 # A lesson of another row falls between the first and the last of these days:
 # the row then names its days rather than a span.
 def days_interleaved(days: Iterable[date], others: Iterable[date]) -> bool:

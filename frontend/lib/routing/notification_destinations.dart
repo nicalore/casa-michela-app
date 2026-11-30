@@ -8,6 +8,7 @@ import '../features/lessons/utils/calendar_jump.dart';
 import '../features/lessons/utils/calendar_route.dart';
 import '../features/notifications/notice_jump.dart';
 import '../features/people/person_jump.dart';
+import '../features/people/utils/payments_strings.dart';
 import '../features/settings/settings_jump.dart';
 import '../features/notifications/week_jump.dart';
 import '../features/notifications/notification_item.dart';
@@ -25,6 +26,7 @@ const String _peopleRoute = '/people';
 const String _availabilitySlug = 'availability';
 const String _bookingsSlug = 'bookings';
 const String _compensationSlug = 'compensation';
+const String _paymentsSlug = 'payments';
 
 // Where a notification leads on the desktop; kinds with nowhere to go stay put.
 void followNotification(NotificationItem item)
@@ -72,6 +74,12 @@ void followNotification(NotificationItem item)
         jump: (_) => _jumpToPayMonth(item),
         route: (role) => '${homeForRole(role)}/$_compensationSlug',
       ));
+    case NotificationKind.bookingsBlocked:
+      unawaited(_openBlocked(item));
+    case NotificationKind.bookingsUnblocked:
+      unawaited(_openPupilBookings(item));
+    case NotificationKind.bookingsReopened:
+      unawaited(_openPupilPayments(item));
     case NotificationKind.test:
     case NotificationKind.arrivalReminder:
     case NotificationKind.unknown:
@@ -144,7 +152,7 @@ Future<void> _openHours(NotificationItem item)
 // Prenotazioni on the week of the first lesson booked, changed or cancelled, as pupil or parent.
 Future<void> _openPupilBookings(NotificationItem item) async
 {
-  final DateTime? day = item.calendarDate;
+  final DateTime? day = item.calendarDate ?? (item.kind == NotificationKind.bookingsUnblocked ? DateTime.now() : null);
   final String? pupil = item.pupilTaxCode;
   final MeResponse? me = apiService.identity.value;
 
@@ -157,6 +165,56 @@ Future<void> _openPupilBookings(NotificationItem item) async
     [pupil == me.taxCode ? _studentRole : _parentRole],
     jump: (role) => WeekJumps.bookings.request(day, role: role, pupil: pupil),
     route: (role) => '${homeForRole(role)}/$_bookingsSlug',
+  );
+}
+
+// Blocked bookings: who pays opens Pagamenti, a pupil someone answers for Prenotazioni.
+Future<void> _openBlocked(NotificationItem item) async
+{
+  final String? pupil = item.pupilTaxCode;
+  final MeResponse? me = apiService.identity.value;
+
+  if (pupil == null || me == null)
+  {
+    return;
+  }
+
+  final bool own = pupil == me.taxCode;
+
+  if (own && me.hasParentalResponsibility)
+  {
+    await _openPupilBookings(item);
+
+    return;
+  }
+
+  await _openAs(
+    [own ? _studentRole : _parentRole],
+    jump: (_)
+    {
+      if (!own)
+      {
+        ChildPaymentsJumps.request(pupil);
+      }
+    },
+    route: (role) => '${homeForRole(role)}/$_paymentsSlug',
+  );
+}
+
+// The pupil's record on Pagamenti, as administrator even from another role.
+Future<void> _openPupilPayments(NotificationItem item) async
+{
+  final String? pupil = item.pupilTaxCode;
+
+  if (pupil == null)
+  {
+    return;
+  }
+
+  await _openAs(
+    const [_adminRole],
+    jump: (_) {},
+    route: (_) => Uri(path: '$_peopleRoute/$pupil', queryParameters: {'section': kPaymentsSection}).toString(),
   );
 }
 

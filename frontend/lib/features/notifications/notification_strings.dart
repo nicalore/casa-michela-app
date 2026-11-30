@@ -146,7 +146,15 @@ Map<NotificationKind, (String, String)> get kNotificationKindLabels => {
   ),
   NotificationKind.paymentReceiptAvailable: (
     tr('Ricevuta bonifico', 'Transfer receipt'),
-    tr('Avvisa quando è disponibile la ricevuta di un pagamento.', 'Alerts you when a payment receipt is available.'),
+    tr('Avvisa quando è disponibile la ricevuta di un pagamento a tuo favore.', 'Alerts you when a payment receipt for you is available.'),
+  ),
+  // The families' blocked and unblocked bookings have no switch: never muted.
+  NotificationKind.bookingsReopened: (
+    tr('Sblocco prenotazioni', 'Bookings unblocked'),
+    tr(
+      'Avvisa quando uno studente regolarizza i pagamenti e viene nuovamente abilitato a effettuare prenotazioni.',
+      'Alerts you when a student brings their payments up to date and is allowed to book again.',
+    ),
   ),
 };
 

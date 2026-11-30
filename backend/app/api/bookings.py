@@ -22,7 +22,7 @@ from app.schemas.booking import (
     PresenceSummary,
 )
 from app.schemas.person import PersonOption
-from app.services import push
+from app.services import bookings_block, push
 from app.services.booking_notifications import Lesson, pupil_lessons, tell_changes
 from app.services.booking_service import BookingService
 from app.services.push import PushBatch
@@ -102,6 +102,18 @@ async def create_booking(
     booking = await _services(db).create(identity, payload)
 
     return (await _to_responses(db, [booking]))[0]
+
+
+# The reader's pupils, themself or their children, whose bookings an administrator
+# blocked; declared before the path that would take it for a booking's id.
+@router.get("/blocked-pupils", response_model=list[str])
+async def blocked_pupils(identity: CurrentIdentity, db: DbSession) -> list[str]:
+    return sorted(
+        await bookings_block.blocked_among(
+            db,
+            sorted(identity.own_student_tax_codes),
+        ),
+    )
 
 
 @router.get("/{booking_id}", response_model=BookingResponse)

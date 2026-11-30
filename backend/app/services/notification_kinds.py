@@ -27,9 +27,11 @@ _REPORT_READER: Final[str] = "REPORT_READER"
 # Nor this: the administrator who is the president.
 _PRESIDENT: Final[str] = "PRESIDENT"
 
-# Who may turn each kind on or off, in settings order; every kind but TEST is here.
+# Who may turn each kind on or off, in settings order; every kind but TEST is here,
+# and the families' blocked and unblocked bookings, never muted not to alarm them.
 CHOOSABLE: Final[dict[NotificationKindEnum, frozenset[str]]] = {
     NotificationKindEnum.BOOKINGS_CLOSED: frozenset({"ADMIN"}),
+    NotificationKindEnum.BOOKINGS_REOPENED: frozenset({"ADMIN"}),
     NotificationKindEnum.CALENDAR_PUBLISHED: frozenset({"PARENT", "STUDENT"}),
     NotificationKindEnum.CONVOCATION: frozenset({"TEACHER"}),
     NotificationKindEnum.ARRIVAL_REMINDER: frozenset({"TEACHER"}),

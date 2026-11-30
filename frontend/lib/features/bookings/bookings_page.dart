@@ -51,10 +51,13 @@ import '../lessons/widgets/subject_request_wizard.dart';
 import '../notifications/bookings_seen.dart';
 import '../notifications/week_jump.dart';
 import '../people/models/person_item.dart';
+import '../people/person_jump.dart';
 import 'bookings_tour.dart';
 import 'utils/booking_moves.dart';
 import 'utils/booking_replacement.dart';
 import 'utils/booking_strings.dart';
+import 'utils/bookings_block_strings.dart';
+import 'widgets/blocked_bookings_card.dart';
 import 'widgets/booking_day_row.dart';
 import 'widgets/move_lesson_dialog.dart';
 
@@ -113,6 +116,9 @@ class _BookingsPageState extends State<BookingsPage>
   List<StudyProgramItem> _studyPrograms = [];
 
   List<PersonItem> _pupils = [];
+
+  // Pupils whose bookings an administrator blocked, read again with the bookings.
+  Set<String> _blockedPupils = {};
 
   // Tour parts the rows showed last: any new one is toured at once.
   Set<BookingsTourMark> _partsOnShow = const {};
@@ -352,6 +358,8 @@ class _BookingsPageState extends State<BookingsPage>
         _apiService.getPresences(dateFrom: from, dateTo: to),
         _apiService.getOpeningDays(dateFrom: from, dateTo: to, mode: kPresenceMode),
         _apiService.getOpeningDays(dateFrom: from, dateTo: to, mode: kOnlineMode),
+        // The server refuses a blocked pupil's bookings anyway: a failed read leaves the page usable.
+        _apiService.getBlockedPupils().catchError((Object _) => <String>{}),
         if (!catalogued) ...[
           _apiService.getTeachers(),
           _apiService.getMinistrySubjects(),
@@ -380,14 +388,15 @@ class _BookingsPageState extends State<BookingsPage>
           ...results[1] as List<OpeningDayItem>,
           ...results[2] as List<OpeningDayItem>,
         ];
+        _blockedPupils = results[3] as Set<String>;
 
         if (!catalogued)
         {
-          _teachers = results[3] as List<PersonItem>;
-          _ministrySubjects = results[4] as List<MinistrySubjectItem>;
-          _associationSubjects = results[5] as List<AssociationSubjectItem>;
-          _services = results[6] as List<ServiceItem>;
-          _studyPrograms = results[7] as List<StudyProgramItem>;
+          _teachers = results[4] as List<PersonItem>;
+          _ministrySubjects = results[5] as List<MinistrySubjectItem>;
+          _associationSubjects = results[6] as List<AssociationSubjectItem>;
+          _services = results[7] as List<ServiceItem>;
+          _studyPrograms = results[8] as List<StudyProgramItem>;
           _pupils = pupils!;
         }
 
@@ -982,7 +991,8 @@ class _BookingsPageState extends State<BookingsPage>
   List<BookingLane> _lanesOn(DateTime day)
   {
     return [
-      for (final pupil in _pupils) BookingLane(pupil: pupil, group: _groupOn(day, pupil)),
+      for (final pupil in _pupils)
+        BookingLane(pupil: pupil, group: _groupOn(day, pupil), blocked: _blockedPupils.contains(pupil.fiscalCode)),
     ];
   }
 
@@ -1204,6 +1214,38 @@ class _BookingsPageState extends State<BookingsPage>
 
   bool get _hasNoPupils => !_isLoading && !_failed && _pupils.isEmpty;
 
+  List<PersonItem> get _blocked => [for (final pupil in _pupils) if (_blockedPupils.contains(pupil.fiscalCode)) pupil];
+
+  // Every pupil blocked: the days read as past.
+  bool get _allBlocked => _pupils.isNotEmpty && _blocked.length == _pupils.length;
+
+  Widget _buildBlockedCard(List<PersonItem> blocked)
+  {
+    final BlockReader who = blockReaderOf(widget.role);
+    final (String title, String line) = blockedNotice(
+      pupils: [for (final pupil in blocked) (name: pupil.firstName, gender: pupil.gender)],
+      who: who,
+    );
+
+    return BlockedBookingsCard(
+      title: title,
+      line: line,
+      dense: AppBreakpoints.of(context).isDense,
+      onPayments: seesPayments(who) ? () => _openPayments(blocked.first) : null,
+    );
+  }
+
+  // A parent lands on the first blocked child.
+  void _openPayments(PersonItem pupil)
+  {
+    if (_isParent)
+    {
+      ChildPaymentsJumps.request(pupil.fiscalCode);
+    }
+
+    appRouter.go('${homeForRole(widget.role)}/payments');
+  }
+
   Widget _buildRows()
   {
     if (_isLoading)
@@ -1219,15 +1261,22 @@ class _BookingsPageState extends State<BookingsPage>
 
     _noticeNewParts(firsts.keys.toSet());
 
+    final List<PersonItem> blocked = _blocked;
+    final bool allBlocked = _allBlocked;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (blocked.isNotEmpty) ...[
+          _buildBlockedCard(blocked),
+          const SizedBox(height: _rowGap),
+        ],
         for (final day in _shownDays) ...[
           if (!isSameDate(day, _shownDays.first)) const SizedBox(height: _rowGap),
           BookingDayRow(
             day: day,
             isToday: isSameDate(day, today),
-            isPast: day.isBefore(today),
+            isPast: day.isBefore(today) || allBlocked,
             lanes: _lanesOn(day),
             openingDays: _openingDays,
             now: _now,

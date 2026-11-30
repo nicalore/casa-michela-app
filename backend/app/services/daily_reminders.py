@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
 from app.models.availability import Availability
+from app.models.bookings_block import BookingsBlock
 from app.models.notification import Notification, NotificationKindEnum
 from app.models.opening_day import OpeningDay
 from app.models.parental_responsibility import ParentalResponsibility
@@ -88,7 +89,7 @@ def _named(names: list[str], conjunction: str) -> str:
 
 
 # A parent's children by name; a pupil booking alone stands for themself.
-def _pupils_of(account: Account) -> dict[str, str]:
+def pupils_of(account: Account) -> dict[str, str]:
     person = account.person
     parent = person.parent_profile
     children = RoleService.pupil_children_tax_codes(person)
@@ -105,7 +106,7 @@ def _pupils_of(account: Account) -> dict[str, str]:
 
 # Nothing booked for any of their pupils, or only for some, who are named.
 def _family_title(account: Account, booked: set[str]) -> Bilingual | None:
-    pupils = _pupils_of(account)
+    pupils = pupils_of(account)
     waiting = sorted(name for code, name in pupils.items() if code not in booked)
 
     if not waiting:
@@ -173,11 +174,12 @@ async def remind_tomorrow(db: AsyncSession, now: datetime) -> PushBatch:
         )
 
     if _BOOKING in kinds:
+        # A blocked pupil cannot book: nobody is reminded to.
         booked = set(
             await db.scalars(
                 select(Presence.student_tax_code).where(Presence.date == tomorrow)
             )
-        )
+        ) | set(await db.scalars(select(BookingsBlock.student_tax_code)))
         groups: dict[Bilingual, list[str]] = defaultdict(list)
 
         for account in accounts:

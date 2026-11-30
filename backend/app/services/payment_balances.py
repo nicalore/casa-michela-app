@@ -327,6 +327,16 @@ async def member_balances(db: AsyncSession, tax_code: str) -> list[PaymentBalanc
     return list(rows)
 
 
+# Fees and balances still to pay, outside the hours.
+def owed_cents(
+    fees: Sequence[MembershipFee],
+    balances: Sequence[PaymentBalance],
+) -> int:
+    return sum(fee.amount_cents for fee in fees if fee.paid_on is None) + sum(
+        balance.amount_cents for balance in balances if balance.paid_on is None
+    )
+
+
 def leave_balance(
     tax_code: str,
     whole_cents: int,

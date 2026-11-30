@@ -1,5 +1,6 @@
 // A member's «Pagamenti» tab as GET /people/{tax_code}/payments sends it: a pupil's tariff, everyone's fees.
 
+import '../../../core/utils/json_parsing.dart';
 import '../../../core/utils/rome_clock.dart';
 
 class StudentTariffItem
@@ -500,6 +501,9 @@ class StudentPaymentsItem
   // A family is on Stripe's page: a payment recorded now closes it.
   final bool payingInApp;
 
+  // Since when an administrator blocked the pupil's bookings; null while they may book.
+  final DateTime? bookingsBlockedSince;
+
   const StudentPaymentsItem({
     this.student = true,
     this.readOnly = false,
@@ -523,6 +527,7 @@ class StudentPaymentsItem
     this.openingDay,
     this.paysInApp = false,
     this.payingInApp = false,
+    this.bookingsBlockedSince,
   });
 
   // Until the set-up says how the pupil stood, nothing but the fees is paid here.
@@ -624,6 +629,7 @@ class StudentPaymentsItem
       openingDay: json['opening_day'] == null ? null : DateTime.parse(json['opening_day'] as String),
       paysInApp: json['pays_in_app'] as bool? ?? false,
       payingInApp: json['paying_in_app'] as bool? ?? false,
+      bookingsBlockedSince: parseInstant(json['bookings_blocked_at'])?.toLocal(),
     );
   }
 }

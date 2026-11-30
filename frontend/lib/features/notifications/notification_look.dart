@@ -41,6 +41,9 @@ class NotificationLook
       NotificationKind.administratorNoteAdded => NotificationLook(Icons.speaker_notes_rounded, AppTheme.trialOceanText),
       NotificationKind.volunteeringChanged => NotificationLook(Icons.volunteer_activism_rounded, AppTheme.trialTealDeepText),
       NotificationKind.paymentReceiptAvailable => NotificationLook(Icons.receipt_long_rounded, AppTheme.trialOceanText),
+      NotificationKind.bookingsBlocked => NotificationLook(Icons.lock_rounded, AppTheme.modifiedAccent),
+      NotificationKind.bookingsUnblocked => NotificationLook(Icons.lock_open_rounded, AppTheme.trialTealDeepText),
+      NotificationKind.bookingsReopened => NotificationLook(Icons.lock_open_rounded, AppTheme.trialTealDeepText),
       NotificationKind.unknown => NotificationLook(Icons.notifications_rounded, AppTheme.trialOceanText),
     };
   }

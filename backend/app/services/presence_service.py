@@ -5,7 +5,12 @@ from typing import Final
 from fastapi import HTTPException, status
 from sqlalchemy import select
 
-from app.api.rbac import IdentityContext, assert_may_book_for, pupil_as_read
+from app.api.rbac import (
+    IdentityContext,
+    assert_may_book_for,
+    assert_not_blocked,
+    pupil_as_read,
+)
 from app.core.booking_close import assert_still_open, bands_of
 from app.core.booking_window import assert_within_booking_window
 from app.core.i18n import request_language
@@ -416,6 +421,7 @@ class PresenceService:
             student_tax_code,
         )
         await lock_pupil(self.repository.session, student_tax_code)
+        await assert_not_blocked(self.repository.session, identity, student_tax_code)
 
         assert_within_booking_window(payload.date)
         self._assert_still_theirs(

@@ -313,6 +313,14 @@ AUDIT_RULES: Final[dict[RouteKey, AuditRule]] = {
         path_params=("tax_code", "fee_id"),
         body_fields=("paid_on", "payment_method"),
     ),
+    ("POST", "/people/{tax_code}/payments/bookings-block"): AuditRule(
+        "Student bookings block",
+        path_params=("tax_code",),
+    ),
+    ("DELETE", "/people/{tax_code}/payments/bookings-block"): AuditRule(
+        "Student bookings unblock",
+        path_params=("tax_code",),
+    ),
     ("POST", "/people/{tax_code}/payments/checkout"): AuditRule(
         "Online payment started",
         path_params=("tax_code",),

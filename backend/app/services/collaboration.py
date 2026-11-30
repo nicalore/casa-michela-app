@@ -301,6 +301,22 @@ async def count_hours_ahead(
     return PurgedHours(len(availabilities), len(presences), len(lessons))
 
 
+# The pupil's lessons not begun yet as the families count them: one per booking.
+async def count_bookings_ahead(session: AsyncSession, tax_code: str) -> int:
+    _, presences = await _hours_ahead(session, tax_code, teaching=False)
+
+    if not presences:
+        return 0
+
+    found = await session.scalar(
+        select(func.count(Booking.id)).where(
+            Booking.presence_id.in_([presence.id for presence in presences]),
+        ),
+    )
+
+    return found or 0
+
+
 # Drops presences and availabilities ahead, with their lessons; the caller commits.
 async def drop_hours_ahead(
     session: AsyncSession,

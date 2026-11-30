@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Final, Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
@@ -280,6 +280,8 @@ class OnlinePaymentResponse(BaseModel):
     state: Literal["OPEN", "PROCESSING", "PAID", "EXPIRED", "FAILED", "REFUNDED"]
     # Whose payments it was for.
     tax_code: str
+    # Recording it put the pupil back in order and unblocked their bookings.
+    unblocked_bookings: bool = False
 
 
 class StudentTariffResponse(BaseModel):
@@ -453,3 +455,12 @@ class StudentPaymentsResponse(BaseModel):
     pays_in_app: bool = False
     # A family is on Stripe's page: recording a payment now closes it.
     paying_in_app: bool = False
+    # Since when an administrator blocked the pupil's bookings; null while free.
+    bookings_blocked_at: datetime | None = None
+
+
+# What blocking a pupil's bookings would do, for its confirmation.
+class BookingsBlockPreview(BaseModel):
+    booker: Literal["PARENTS", "AUTONOMOUS", "ALONE"]
+    # The lessons not begun yet that go with the block.
+    lessons_to_cancel: int

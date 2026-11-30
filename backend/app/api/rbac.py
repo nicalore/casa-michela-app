@@ -10,6 +10,7 @@ from app.api.current_account import CurrentAccount
 from app.core.audit import AUDIT_ACTOR_KEY, AuditActor
 from app.core.i18n import tr
 from app.core.person_refs import KEPT_TAX_CODES_STATE_KEY, keep_for_reader
+from app.models.bookings_block import BookingsBlock
 from app.models.parental_responsibility import ParentalResponsibility
 from app.models.person import GenderEnum, Person
 from app.services.role_service import RoleService
@@ -22,18 +23,28 @@ _FORBIDDEN_PUPIL_ERROR: Final[tuple[str, str]] = (
     "Puoi gestire solo le tue presenze o quelle dei tuoi figli",
     "You can only manage your own attendance or your children's",
 )
+_OWN_BOOKINGS_BLOCKED_ERROR: Final[tuple[str, str]] = (
+    "Le prenotazioni sono bloccate.",
+    "Bookings are blocked.",
+)
+
+_BOOKINGS_BLOCKED_ERROR: Final[tuple[str, str]] = (
+    "Le prenotazioni di {name} sono bloccate.",
+    "{name}'s bookings are blocked.",
+)
+
 _PARENTS_BOOK_ERROR: Final[tuple[str, str]] = (
-    "Le tue prenotazioni sono gestite dai tuoi genitori",
-    "Your bookings are managed by your parents",
+    "Le prenotazioni sono gestite dai tuoi genitori",
+    "Bookings are managed by your parents",
 )
 _PARENT_BOOKS_ERRORS: Final[dict[GenderEnum, tuple[str, str]]] = {
     GenderEnum.M: (
-        "Le tue prenotazioni sono gestite da tuo padre",
-        "Your bookings are managed by your father",
+        "Le prenotazioni sono gestite dai tuoi genitori",
+        "Bookings are managed by your father",
     ),
     GenderEnum.F: (
-        "Le tue prenotazioni sono gestite da tua madre",
-        "Your bookings are managed by your mother",
+        "Le prenotazioni sono gestite dai tuoi genitori",
+        "Bookings are managed by your mother",
     ),
 }
 
@@ -185,10 +196,15 @@ async def assert_may_book_for(
     identity: IdentityContext,
     student_tax_code: str,
 ) -> None:
-    if identity.is_admin or student_tax_code in identity.bookable_student_tax_codes:
+    if identity.is_admin:
         return
 
     themself = "STUDENT" in identity.roles and student_tax_code == identity.tax_code
+
+    if student_tax_code in identity.bookable_student_tax_codes:
+        await assert_not_blocked(session, identity, student_tax_code)
+
+        return
 
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
@@ -198,6 +214,36 @@ async def assert_may_book_for(
             else tr(*_FORBIDDEN_PUPIL_ERROR)
         ),
     )
+
+
+# An administrator blocked the pupil's bookings while the payments are not in order.
+# Read again under the pupil's lock too: a block committed meanwhile stops the write.
+async def assert_not_blocked(
+    session: AsyncSession,
+    identity: IdentityContext,
+    student_tax_code: str,
+) -> None:
+    if identity.is_admin:
+        return
+
+    blocked = await session.scalar(
+        select(BookingsBlock.student_tax_code).where(
+            BookingsBlock.student_tax_code == student_tax_code,
+        ),
+    )
+
+    if blocked is None:
+        return
+
+    if "STUDENT" in identity.roles and student_tax_code == identity.tax_code:
+        detail = tr(*_OWN_BOOKINGS_BLOCKED_ERROR)
+    else:
+        name = await session.scalar(
+            select(Person.first_name).where(Person.tax_code == student_tax_code),
+        )
+        detail = tr(*_BOOKINGS_BLOCKED_ERROR).format(name=name)
+
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
 
 
 async def _who_books_for(session: AsyncSession, student_tax_code: str) -> str:

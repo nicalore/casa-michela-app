@@ -22,6 +22,7 @@ import '../../../shared/widgets/page_transition.dart';
 import '../../../shared/widgets/search_reveal.dart';
 import '../../../shared/widgets/snackbar.dart';
 import '../../association/tabs/tariffs/tariffs_strings.dart' show kInsuranceFee, kMembershipFee;
+import '../../bookings/utils/bookings_block_strings.dart';
 import '../../people/models/person_item.dart';
 import '../../people/models/student_payments_item.dart';
 import '../../people/utils/payments_strings.dart'
@@ -310,7 +311,13 @@ class _ToSettleTabState extends State<ToSettleTab> with DestinationRefresh
 
     if (saved != null)
     {
-      CustomSnackBar.show(context: context, message: kSettled);
+      // Back in order, a blocked pupil's bookings were unblocked.
+      final bool unblocked = fresh.bookingsBlockedSince != null && saved.bookingsBlockedSince == null;
+
+      CustomSnackBar.show(
+        context: context,
+        message: unblocked ? '$kSettled ${bookingsUnblockedOf('${person.firstName} ${person.lastName}')}' : kSettled,
+      );
     }
 
     unawaited(_load());

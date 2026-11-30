@@ -19,6 +19,7 @@ const String _bookingsSlug = 'bookings';
 const String _teacherRole = 'TEACHER';
 const String _availabilitySlug = 'availability';
 const String _compensationSlug = 'compensation';
+const String _paymentsSlug = 'payments';
 
 // A published calendar leads to the person's own; availabilities and bookings to their page.
 // The administrator has no area here yet.
@@ -82,6 +83,38 @@ void followMobileNotification(NotificationItem item)
 
       WeekJumps.bookings.request(day, role: role, pupil: pupil);
       MobileShellRequests.open(role, _bookingsSlug);
+    case NotificationKind.bookingsBlocked:
+    case NotificationKind.bookingsUnblocked:
+      final String? pupil = item.pupilTaxCode;
+
+      if (pupil == null)
+      {
+        return;
+      }
+
+      final bool own = pupil == me.taxCode;
+      final String role = own ? _studentRole : _parentRole;
+
+      if (!me.availableRoles.contains(role))
+      {
+        return;
+      }
+
+      // Who pays opens Pagamenti on a block, a pupil someone answers for Prenotazioni.
+      if (item.kind == NotificationKind.bookingsBlocked && !(own && me.hasParentalResponsibility))
+      {
+        if (!own)
+        {
+          ChildPaymentsJumps.request(pupil);
+        }
+
+        MobileShellRequests.open(role, _paymentsSlug);
+
+        return;
+      }
+
+      WeekJumps.bookings.request(DateTime.now(), role: role, pupil: pupil);
+      MobileShellRequests.open(role, _bookingsSlug);
     case NotificationKind.availabilityAdded:
     case NotificationKind.availabilityChanged:
     case NotificationKind.availabilityCancelled:
@@ -136,6 +169,7 @@ void followMobileNotification(NotificationItem item)
     // No person pages on the phone yet: a tap only reads them, which takes them away.
     case NotificationKind.ratingReminder:
     case NotificationKind.teacherNoteAdded:
+    case NotificationKind.bookingsReopened:
     case NotificationKind.test:
     case NotificationKind.bookingsClosed:
     case NotificationKind.arrivalReminder:

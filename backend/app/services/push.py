@@ -52,6 +52,19 @@ def joined(batches: Sequence[PushBatch]) -> PushBatch:
     )
 
 
+_QUEUE: Final[str] = "queued_pushes"
+
+
+# Pushes written by a service that does not own the commit: the route delivers them
+# once committed.
+def queue(db: AsyncSession, batch: PushBatch) -> None:
+    db.info.setdefault(_QUEUE, []).append(batch)
+
+
+def queued(db: AsyncSession) -> PushBatch:
+    return joined(db.info.pop(_QUEUE, []))
+
+
 def web_push_enabled() -> bool:
     return bool(settings.vapid_public_key and settings.vapid_private_key)
 

@@ -1,13 +1,21 @@
 from typing import Annotated, Final
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Request, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Path,
+    Request,
+    status,
+)
 
 from app.api.dependencies import DbSession
 from app.api.rbac import IdentityContext, require_role
 from app.core.booking_window import now_in_rome
 from app.models.online_payment import OnlinePayment
 from app.schemas.student_payments import OnlinePaymentResponse
-from app.services import online_payments
+from app.services import online_payments, push
 from app.services.bilingual import Bilingual
 
 router = APIRouter(prefix="/online-payments", tags=["online-payments"])
@@ -53,6 +61,7 @@ def _out(row: OnlinePayment) -> OnlinePaymentResponse:
         id=row.id,
         state=row.state.value,
         tax_code=row.member_tax_code,
+        unblocked_bookings=row.unblocked_bookings,
     )
 
 
@@ -62,10 +71,12 @@ async def online_payment(
     payment_id: RowId,
     db: DbSession,
     identity: Follower,
+    background: BackgroundTasks,
 ) -> OnlinePaymentResponse:
     row = await _followed(db, payment_id, identity)
     await online_payments.sync(db, row, now_in_rome(), close=False)
     await db.commit()
+    background.add_task(push.deliver, push.queued(db))
 
     return _out(row)
 
@@ -76,16 +87,22 @@ async def close_online_payment(
     payment_id: RowId,
     db: DbSession,
     identity: Follower,
+    background: BackgroundTasks,
 ) -> OnlinePaymentResponse:
     row = await _followed(db, payment_id, identity)
     await online_payments.sync(db, row, now_in_rome(), close=True)
     await db.commit()
+    background.add_task(push.deliver, push.queued(db))
 
     return _out(row)
 
 
 @router.post("/stripe-webhook", include_in_schema=False)
-async def stripe_webhook(request: Request, db: DbSession) -> dict[str, bool]:
+async def stripe_webhook(
+    request: Request,
+    db: DbSession,
+    background: BackgroundTasks,
+) -> dict[str, bool]:
     event = online_payments.event_of(
         await request.body(),
         request.headers.get("stripe-signature"),
@@ -99,5 +116,6 @@ async def stripe_webhook(request: Request, db: DbSession) -> dict[str, bool]:
 
     await online_payments.handle_event(db, event, now_in_rome())
     await db.commit()
+    background.add_task(push.deliver, push.queued(db))
 
     return {"received": True}

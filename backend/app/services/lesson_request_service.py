@@ -7,7 +7,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.rbac import IdentityContext, assert_may_book_for
+from app.api.rbac import IdentityContext, assert_may_book_for, assert_not_blocked
 from app.core import booking_close
 from app.core.booking_close import assert_still_open, has_closed
 from app.core.booking_window import assert_within_booking_window
@@ -334,6 +334,7 @@ class LessonRequestService:
         async with integrity_guard(self.session, _REPLACE_ERROR.for_request()):
             try:
                 await lock_pupil(self.session, student_tax_code)
+                await assert_not_blocked(self.session, identity, student_tax_code)
 
                 plans: list[_ModePlan] = []
 
@@ -390,6 +391,11 @@ class LessonRequestService:
         async with integrity_guard(self.session, _REPLACE_ERROR.for_request()):
             try:
                 await lock_pupil(self.session, payload.student_tax_code)
+                await assert_not_blocked(
+                    self.session,
+                    identity,
+                    payload.student_tax_code,
+                )
 
                 band = [
                     presence

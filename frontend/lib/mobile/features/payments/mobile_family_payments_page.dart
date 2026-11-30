@@ -234,7 +234,7 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
 
   void _tell(InAppOutcome outcome)
   {
-    final String? message = inAppOutcomeMessage(outcome.state);
+    final String? message = inAppOutcomeMessage(outcome, people: _people);
 
     if (message != null && mounted)
     {

@@ -2677,6 +2677,46 @@ class ApiService
     }
   }
 
+  // What blocking the pupil's bookings would do: who books for them and the lessons it cancels.
+  Future<({String booker, int lessons})> getBookingsBlock(String taxCode) async
+  {
+    final response = await _dio.get('/people/$taxCode/payments/bookings-block');
+    final Map<String, dynamic> body = response.data as Map<String, dynamic>;
+
+    return (booker: body['booker'] as String, lessons: body['lessons_to_cancel'] as int);
+  }
+
+  // Blocked or unblocked, the tab as it now stands.
+  Future<StudentPaymentsItem> setBookingsBlocked(String taxCode, {required bool blocked}) async
+  {
+    try
+    {
+      final response = blocked
+          ? await _dio.post('/people/$taxCode/payments/bookings-block')
+          : await _dio.delete('/people/$taxCode/payments/bookings-block');
+
+      return StudentPaymentsItem.fromJson(response.data as Map<String, dynamic>);
+    }
+    on DioException catch (e)
+    {
+      _refused(
+        e,
+        tr(
+          'Non è stato possibile cambiare il blocco delle prenotazioni. Riprova più tardi.',
+          "Couldn't change the bookings block. Please try again later.",
+        ),
+      );
+    }
+  }
+
+  // The reader's pupils, themself or their children, whose bookings an administrator blocked.
+  Future<Set<String>> getBlockedPupils() async
+  {
+    final response = await _dio.get('/bookings/blocked-pupils');
+
+    return {for (final Object? taxCode in response.data as List<dynamic>) taxCode as String};
+  }
+
   // The package or month running, bought again: renewing is paying.
   Future<StudentPaymentsItem> renewStudentTariff({
     required String taxCode,
@@ -2810,14 +2850,19 @@ class ApiService
   }
 
   // Where an in-app payment stands; [close]: back from Stripe, a page still open is closed for good.
-  Future<({int id, String state, String taxCode})> followInAppPayment(int id, {bool close = false}) async
+  Future<({int id, String state, String taxCode, bool unblocked})> followInAppPayment(int id, {bool close = false}) async
   {
     try
     {
       final response = close ? await _dio.post('/online-payments/$id/close') : await _dio.get('/online-payments/$id');
       final Map<String, dynamic> body = response.data as Map<String, dynamic>;
 
-      return (id: body['id'] as int, state: body['state'] as String, taxCode: body['tax_code'] as String);
+      return (
+        id: body['id'] as int,
+        state: body['state'] as String,
+        taxCode: body['tax_code'] as String,
+        unblocked: body['unblocked_bookings'] as bool? ?? false,
+      );
     }
     on DioException catch (e)
     {

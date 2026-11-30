@@ -6,16 +6,24 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/utils/address_bar.dart';
 import '../../services/api_service.dart';
+import '../bookings/utils/bookings_block_strings.dart';
+import 'models/person_item.dart';
 import 'utils/payments_strings.dart';
 
-// Where an in-app payment ended, and whose payments it was for.
-typedef InAppOutcome = ({int id, String state, String taxCode});
+// Where an in-app payment ended, whose payments it was for and whether it unblocked their bookings.
+typedef InAppOutcome = ({int id, String state, String taxCode, bool unblocked});
 
 // What the family is told once back from Stripe; null while the page is still open.
-String? inAppOutcomeMessage(String state)
+String? inAppOutcomeMessage(InAppOutcome outcome, {required List<PersonItem> people})
 {
-  return switch (state)
+  // The child paid for; none when the pupil paid for themself.
+  final String? childName = outcome.taxCode == ApiService().lastKnownIdentity?.taxCode
+      ? null
+      : people.where((person) => person.fiscalCode == outcome.taxCode).firstOrNull?.firstName;
+
+  return switch (outcome.state)
   {
+    'PAID' when outcome.unblocked => '$kInAppPaid ${bookAgain(childName)}',
     'PAID' => kInAppPaid,
     'PROCESSING' => kInAppProcessing,
     'REFUNDED' => kInAppRefunded,

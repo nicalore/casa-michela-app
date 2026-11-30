@@ -5,8 +5,11 @@ from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.booking_window import week_unlocks_at
+from app.models.account import Account
+from app.models.bookings_block import BookingsBlock
 from app.models.notification import Notification, NotificationKindEnum
 from app.models.opening_day import OpeningDay
+from app.services.daily_reminders import pupils_of
 from app.services.notification_kinds import holds_kind
 from app.services.notifications import Bilingual, notify, reachable_identities
 from app.services.push import PushBatch, joined
@@ -23,6 +26,8 @@ _TITLES: Final[dict[NotificationKindEnum, Bilingual]] = {
 }
 _BODY: Final[Bilingual] = Bilingual("Tocca per inserirle", "Tap to add them")
 _WEB_BODY: Final[Bilingual] = Bilingual("Clicca per inserirle", "Click to add them")
+
+_BOOKINGS: Final[NotificationKindEnum] = NotificationKindEnum.BOOKINGS_OPENED
 
 _WEEK: Final[timedelta] = timedelta(days=7)
 
@@ -72,16 +77,22 @@ async def announce_opened_week(db: AsyncSession, now: datetime) -> PushBatch:
         return joined([])
 
     accounts = await reachable_identities(db)
+    blocked = set(await db.scalars(select(BookingsBlock.student_tax_code)))
+
+    # Bookings open for nobody whose pupils are all blocked.
+    def told(account: Account, kind: NotificationKindEnum) -> bool:
+        if not holds_kind(account, kind):
+            return False
+
+        pupils = set(pupils_of(account))
+
+        return kind != _BOOKINGS or not pupils or not pupils <= blocked
 
     return joined(
         [
             await notify(
                 db,
-                [
-                    account.tax_code
-                    for account in accounts
-                    if holds_kind(account, kind)
-                ],
+                [account.tax_code for account in accounts if told(account, kind)],
                 kind=kind,
                 title=_TITLES[kind],
                 body=_BODY,
