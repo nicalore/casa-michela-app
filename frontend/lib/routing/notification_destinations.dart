@@ -68,6 +68,7 @@ void followNotification(NotificationItem item)
       _openOwnObservations();
     // One's own Compensi on the month it tells of.
     case NotificationKind.volunteeringChanged:
+    case NotificationKind.payChanged:
     case NotificationKind.paymentReceiptAvailable:
       unawaited(_openAs(
         const [_teacherRole],
@@ -80,6 +81,12 @@ void followNotification(NotificationItem item)
       unawaited(_openPupilBookings(item));
     case NotificationKind.bookingsReopened:
       unawaited(_openPupilPayments(item));
+    case NotificationKind.renewalReminder:
+    case NotificationKind.paymentReminder:
+    case NotificationKind.paymentRecorded:
+    case NotificationKind.paymentRevoked:
+    case NotificationKind.tariffChanged:
+      unawaited(_openFamilyPayments(item));
     case NotificationKind.test:
     case NotificationKind.arrivalReminder:
     case NotificationKind.unknown:
@@ -187,6 +194,22 @@ Future<void> _openBlocked(NotificationItem item) async
 
     return;
   }
+
+  await _openFamilyPayments(item);
+}
+
+// Pagamenti of the family: the child it is about for a parent, one's own for a pupil.
+Future<void> _openFamilyPayments(NotificationItem item) async
+{
+  final String? pupil = item.pupilTaxCode;
+  final MeResponse? me = apiService.identity.value;
+
+  if (pupil == null || me == null)
+  {
+    return;
+  }
+
+  final bool own = pupil == me.taxCode;
 
   await _openAs(
     [own ? _studentRole : _parentRole],

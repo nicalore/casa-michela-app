@@ -72,27 +72,27 @@ _BLOCKED_BODY: Final[tuple[Bilingual, Bilingual]] = (
 )
 _TO_BOOKINGS: Final[tuple[Bilingual, Bilingual]] = (
     Bilingual(
-        "Tocca per visualizzare le prenotazioni.",
-        "Tap to view your bookings.",
+        "Tocca per visualizzare le prenotazioni",
+        "Tap to view your bookings",
     ),
     Bilingual(
-        "Clicca per visualizzare le prenotazioni.",
-        "Click to view your bookings.",
+        "Clicca per visualizzare le prenotazioni",
+        "Click to view your bookings",
     ),
 )
 _TO_BOOK: Final[tuple[Bilingual, Bilingual]] = (
-    Bilingual("Tocca per prenotare.", "Tap to book."),
-    Bilingual("Clicca per prenotare.", "Click to book."),
+    Bilingual("Tocca per prenotare", "Tap to book"),
+    Bilingual("Clicca per prenotare", "Click to book"),
 )
 
 _REOPENED_BODY: Final[tuple[Bilingual, Bilingual]] = (
     Bilingual(
-        "I pagamenti sono di nuovo in regola. Tocca per visualizzarli.",
-        "The payments are up to date again. Tap to view them.",
+        "I pagamenti sono di nuovo in regola. Tocca per visualizzarli",
+        "The payments are up to date again. Tap to view them",
     ),
     Bilingual(
-        "I pagamenti sono di nuovo in regola. Clicca per visualizzarli.",
-        "The payments are up to date again. Click to view them.",
+        "I pagamenti sono di nuovo in regola. Clicca per visualizzarli",
+        "The payments are up to date again. Click to view them",
     ),
 )
 

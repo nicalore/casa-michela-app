@@ -35,6 +35,7 @@ const Map<NotificationKind, List<String>> _homeRoles = {
   NotificationKind.availabilityCancelled: ['TEACHER'],
   NotificationKind.administratorNoteAdded: ['TEACHER'],
   NotificationKind.volunteeringChanged: ['TEACHER'],
+  NotificationKind.payChanged: ['TEACHER'],
   NotificationKind.paymentReceiptAvailable: ['TEACHER'],
   NotificationKind.bookingsBlocked: ['PARENT', 'STUDENT'],
   NotificationKind.bookingsUnblocked: ['PARENT', 'STUDENT'],
@@ -42,7 +43,7 @@ const Map<NotificationKind, List<String>> _homeRoles = {
   NotificationKind.openingHoursChanged: kHoursRoles,
 };
 
-// Whether the home of [role] lists it; a booking is the pupil's own or their parent's.
+// Whether the home of [role] lists it; a booking or a renewal is the pupil's own or their parent's.
 bool concernsRole(NotificationItem item, String role, {required String? taxCode})
 {
   return switch (item.kind)
@@ -50,7 +51,12 @@ bool concernsRole(NotificationItem item, String role, {required String? taxCode}
     NotificationKind.noticeReceived => item.noticeRoles.contains(role),
     NotificationKind.bookingAdded ||
     NotificationKind.bookingCancelled ||
-    NotificationKind.bookingChanged => role == (item.pupilTaxCode == taxCode ? 'STUDENT' : 'PARENT'),
+    NotificationKind.bookingChanged ||
+    NotificationKind.renewalReminder ||
+    NotificationKind.paymentReminder ||
+    NotificationKind.paymentRecorded ||
+    NotificationKind.paymentRevoked ||
+    NotificationKind.tariffChanged => role == (item.pupilTaxCode == taxCode ? 'STUDENT' : 'PARENT'),
     _ => _homeRoles[item.kind]?.contains(role) ?? true,
   };
 }

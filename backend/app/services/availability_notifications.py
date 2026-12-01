@@ -11,6 +11,7 @@ from app.models.person import Person
 from app.repositories.identity_repository import IdentityRepository
 from app.services import change_notices
 from app.services.change_notices import Item, Scene, Texts, Topic
+from app.services.notice_words import both, span_words
 from app.services.notifications import Bilingual, is_reachable
 from app.services.push import PushBatch, joined
 from app.services.role_service import RoleService
@@ -95,10 +96,22 @@ async def teacher_availability(
     if row is None:
         return None, {}
 
+    start, end, mode = row.start_time, row.end_time, row.mode
+
+    # «dalle 15:00 alle 19:00 in presenza», «… online».
+    def said(language: str) -> str:
+        if mode == "online":
+            place = "online"
+        else:
+            place = "in person" if language == "en" else "in presenza"
+
+        return f"{span_words(start, end, language)} {place}"
+
     return row.teacher_tax_code, {
         availability_id: Item(
             row.date,
             (row.date, row.mode, row.start_time, row.end_time),
+            both(said),
         ),
     }
 

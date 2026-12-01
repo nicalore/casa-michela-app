@@ -55,6 +55,12 @@ class NotificationKindEnum(StrEnum):
     BOOKINGS_BLOCKED = "BOOKINGS_BLOCKED"
     BOOKINGS_UNBLOCKED = "BOOKINGS_UNBLOCKED"
     BOOKINGS_REOPENED = "BOOKINGS_REOPENED"
+    RENEWAL_REMINDER = "RENEWAL_REMINDER"
+    PAYMENT_REMINDER = "PAYMENT_REMINDER"
+    PAYMENT_RECORDED = "PAYMENT_RECORDED"
+    PAYMENT_REVOKED = "PAYMENT_REVOKED"
+    TARIFF_CHANGED = "TARIFF_CHANGED"
+    PAY_CHANGED = "PAY_CHANGED"
 
 
 # What an account was told; the home card lists these, a push only announces one.
@@ -137,6 +143,57 @@ class Notification(CreatedAtMixin, Base):
             unique=True,
             postgresql_where=text("kind = 'RATING_REMINDER'"),
         ),
+        # Kept once withdrawn too: each package's end is told only once.
+        Index(
+            "uq_notifications_package_renewal",
+            "account_tax_code",
+            "student_payment_id",
+            unique=True,
+            postgresql_where=text(
+                "kind = 'RENEWAL_REMINDER' AND student_payment_id IS NOT NULL"
+            ),
+        ),
+        # Once per account and month, however many children it is about.
+        Index(
+            "uq_notifications_month_renewal",
+            "account_tax_code",
+            "calendar_date",
+            unique=True,
+            postgresql_where=text(
+                "kind = 'RENEWAL_REMINDER' AND calendar_date IS NOT NULL"
+            ),
+        ),
+        # A package used up, once per account and package.
+        Index(
+            "uq_notifications_package_ended",
+            "account_tax_code",
+            "student_payment_id",
+            unique=True,
+            postgresql_where=text(
+                "kind = 'PAYMENT_REMINDER' AND student_payment_id IS NOT NULL"
+            ),
+        ),
+        # A month begun with its fee unpaid, once per account and month.
+        Index(
+            "uq_notifications_month_started",
+            "account_tax_code",
+            "calendar_date",
+            unique=True,
+            postgresql_where=text(
+                "kind = 'PAYMENT_REMINDER' AND calendar_date IS NOT NULL"
+            ),
+        ),
+        # Hours due: one per account and pupil until they are paid, even deleted.
+        Index(
+            "uq_notifications_hours_due",
+            "account_tax_code",
+            "pupil_tax_code",
+            unique=True,
+            postgresql_where=text(
+                "kind = 'PAYMENT_REMINDER' AND student_payment_id IS NULL "
+                "AND calendar_date IS NULL AND expires_at IS NULL"
+            ),
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -215,6 +272,12 @@ class Notification(CreatedAtMixin, Base):
     # The administrator's note on the reader it announces; gone with it.
     administrator_note_id: Mapped[int | None] = mapped_column(
         ForeignKey("administrator_notes.id", ondelete="CASCADE"),
+        index=True,
+    )
+
+    # The package whose end it announces; gone with it.
+    student_payment_id: Mapped[int | None] = mapped_column(
+        ForeignKey("student_payments.id", ondelete="CASCADE"),
         index=True,
     )
 

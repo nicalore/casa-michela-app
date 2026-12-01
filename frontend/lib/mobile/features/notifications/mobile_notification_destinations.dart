@@ -115,6 +115,33 @@ void followMobileNotification(NotificationItem item)
 
       WeekJumps.bookings.request(DateTime.now(), role: role, pupil: pupil);
       MobileShellRequests.open(role, _bookingsSlug);
+    // Pagamenti of the child it is about, or one's own.
+    case NotificationKind.renewalReminder:
+    case NotificationKind.paymentReminder:
+    case NotificationKind.paymentRecorded:
+    case NotificationKind.paymentRevoked:
+    case NotificationKind.tariffChanged:
+      final String? pupil = item.pupilTaxCode;
+
+      if (pupil == null)
+      {
+        return;
+      }
+
+      final bool own = pupil == me.taxCode;
+      final String role = own ? _studentRole : _parentRole;
+
+      if (!me.availableRoles.contains(role))
+      {
+        return;
+      }
+
+      if (!own)
+      {
+        ChildPaymentsJumps.request(pupil);
+      }
+
+      MobileShellRequests.open(role, _paymentsSlug);
     case NotificationKind.availabilityAdded:
     case NotificationKind.availabilityChanged:
     case NotificationKind.availabilityCancelled:
@@ -135,6 +162,7 @@ void followMobileNotification(NotificationItem item)
       MobileShellRequests.open(me.activeRole, kMobileOwnPageSlug);
     // One's own Compensi on the month it tells of.
     case NotificationKind.volunteeringChanged:
+    case NotificationKind.payChanged:
     case NotificationKind.paymentReceiptAvailable:
       final DateTime? month = item.calendarDate;
 

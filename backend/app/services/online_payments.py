@@ -31,7 +31,7 @@ from app.schemas.student_payments import (
     RenewalData,
     SettlementData,
 )
-from app.services import bookings_block, push
+from app.services import bookings_block, payment_notices, push, renewal_reminders
 from app.services import student_payments as payments_service
 from app.services.accounting_lock import lock_account
 from app.services.bilingual import Bilingual
@@ -511,6 +511,13 @@ async def _fulfil(
         row.state = OnlinePaymentStateEnum.PAID
 
         await _reopen_bookings(db, row, now)
+        await renewal_reminders.after_payment(db, row.member_tax_code, now)
+        await payment_notices.paid_in_app(
+            db,
+            row.member_tax_code,
+            row_id,
+            payer=row.payer_tax_code,
+        )
 
     # A rolled-back savepoint expires what it changed: nothing is read after it.
     except (HTTPException, _NotAsPaid):

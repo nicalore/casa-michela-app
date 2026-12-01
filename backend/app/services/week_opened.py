@@ -10,18 +10,20 @@ from app.models.bookings_block import BookingsBlock
 from app.models.notification import Notification, NotificationKindEnum
 from app.models.opening_day import OpeningDay
 from app.services.daily_reminders import pupils_of
+from app.services.notice_words import both, range_words
 from app.services.notification_kinds import holds_kind
 from app.services.notifications import Bilingual, notify, reachable_identities
 from app.services.push import PushBatch, joined
 
+# {week}: «dal 7 al 13 dicembre», Monday to Sunday.
 _TITLES: Final[dict[NotificationKindEnum, Bilingual]] = {
     NotificationKindEnum.AVAILABILITY_OPENED: Bilingual(
-        "Da adesso è possibile inserire le disponibilità per la settimana prossima",
-        "You can now enter your availability for next week",
+        "Da adesso è possibile inserire le disponibilità per la settimana {week}",
+        "You can now enter your availability for the week {week}",
     ),
     NotificationKindEnum.BOOKINGS_OPENED: Bilingual(
-        "Da adesso è possibile prenotare le lezioni per la settimana prossima",
-        "You can now book lessons for next week",
+        "Da adesso è possibile prenotare le lezioni per la settimana {week}",
+        "You can now book lessons for the week {week}",
     ),
 }
 _BODY: Final[Bilingual] = Bilingual("Tocca per inserirle", "Tap to add them")
@@ -76,6 +78,7 @@ async def announce_opened_week(db: AsyncSession, now: datetime) -> PushBatch:
     if not kinds:
         return joined([])
 
+    sunday = monday + timedelta(days=6)
     accounts = await reachable_identities(db)
     blocked = set(await db.scalars(select(BookingsBlock.student_tax_code)))
 
@@ -94,7 +97,11 @@ async def announce_opened_week(db: AsyncSession, now: datetime) -> PushBatch:
                 db,
                 [account.tax_code for account in accounts if told(account, kind)],
                 kind=kind,
-                title=_TITLES[kind],
+                title=both(
+                    lambda language, kind=kind: _TITLES[kind]
+                    .to(language)
+                    .format(week=range_words(monday, sunday, language)),
+                ),
                 body=_BODY,
                 web_body=_WEB_BODY,
                 expires_at=ends,

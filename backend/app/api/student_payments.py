@@ -40,7 +40,13 @@ from app.schemas.student_payments import (
     StudentTariffResponse,
     TariffChangeData,
 )
-from app.services import bookings_block, online_payments, push
+from app.services import (
+    bookings_block,
+    online_payments,
+    payment_notices,
+    push,
+    renewal_reminders,
+)
 from app.services import student_payments as payments_service
 from app.services.accounting_lock import lock_account
 from app.services.membership_fees import (
@@ -666,13 +672,23 @@ async def _saved(
     member: Member,
     identity: IdentityContext,
     background: BackgroundTasks,
+    before: dict[payment_notices.Item, int] | None = None,
 ) -> StudentPaymentsResponse:
+    if before is not None:
+        await payment_notices.payment_recorded(
+            db,
+            member.tax_code,
+            before,
+            by=identity.tax_code,
+        )
+
     told = await bookings_block.reopen_if_in_order(
         db,
         member.tax_code,
         now_in_rome(),
         by=identity.tax_code,
     )
+    await renewal_reminders.after_payment(db, member.tax_code, now_in_rome())
     await db.commit()
     background.add_task(
         push.deliver,
@@ -821,8 +837,9 @@ async def renew(
     await online_payments.close_open(db, member.tax_code, now_in_rome())
     await _writable(db, member)
     await refuse_pending_pupil(db, member.tax_code)
+    before = await payment_notices.paid_items(db, member.tax_code)
     await payments_service.renew(db, member.tax_code, payload, now_in_rome())
-    return await _saved(db, member, identity, background)
+    return await _saved(db, member, identity, background, before)
 
 
 @router.post(
@@ -841,8 +858,19 @@ async def change_tariff(
     await online_payments.close_open(db, member.tax_code, now_in_rome())
     await _writable(db, member)
     await refuse_pending_pupil(db, member.tax_code)
-    await payments_service.change_tariff(db, member.tax_code, payload, now_in_rome())
-    return await _saved(db, member, identity, background)
+    before = await payment_notices.paid_items(db, member.tax_code)
+    first = not await payment_notices.has_tariff(db, member.tax_code)
+    now = now_in_rome()
+    tariff = await payments_service.change_tariff(db, member.tax_code, payload, now)
+    await payment_notices.tariff_changed(
+        db,
+        member.tax_code,
+        tariff,
+        now,
+        first=first,
+        by=identity.tax_code,
+    )
+    return await _saved(db, member, identity, background, before)
 
 
 # Hours paid before they are done: lessons by the hour, or online at the weekend,
@@ -863,8 +891,9 @@ async def pay_ahead(
     await online_payments.close_open(db, member.tax_code, now_in_rome())
     await _writable(db, member)
     await refuse_pending_pupil(db, member.tax_code)
+    before = await payment_notices.paid_items(db, member.tax_code)
     await payments_service.pay_ahead(db, member.tax_code, payload, now_in_rome())
-    return await _saved(db, member, identity, background)
+    return await _saved(db, member, identity, background, before)
 
 
 @router.post(
@@ -882,8 +911,9 @@ async def settle(
     member = await _member_or_404(db, tax_code.upper(), student=True)
     await online_payments.close_open(db, member.tax_code, now_in_rome())
     await refuse_pending_pupil(db, member.tax_code)
+    before = await payment_notices.paid_items(db, member.tax_code)
     await payments_service.settle(db, member.tax_code, payload, now_in_rome())
-    return await _saved(db, member, identity, background)
+    return await _saved(db, member, identity, background, before)
 
 
 # The settle window: the lines of hours and the fees ticked, one day and one way.
@@ -902,6 +932,7 @@ async def settle_items(
     member = await _member_or_404(db, tax_code.upper(), student=bool(payload.hours))
     now = now_in_rome()
     await online_payments.close_open(db, member.tax_code, now)
+    before = await payment_notices.paid_items(db, member.tax_code)
 
     # Fees are paid whatever the initial set-up; hours wait for it.
     if payload.hours:
@@ -962,7 +993,7 @@ async def settle_items(
             budget.spend(settled.cash_cents)
 
     budget.close()
-    return await _saved(db, member, identity, background)
+    return await _saved(db, member, identity, background, before)
 
 
 # An annual fee owed, paid now.
@@ -981,8 +1012,9 @@ async def settle_membership_fee(
     await lock_account(db, tax_code.upper())
     member = await _member_or_404(db, tax_code.upper())
     await online_payments.close_open(db, member.tax_code, now_in_rome())
+    before = await payment_notices.paid_items(db, member.tax_code)
     await settle_fee(db, member.tax_code, fee_id, payload, now_in_rome().date())
-    return await _saved(db, member, identity, background)
+    return await _saved(db, member, identity, background, before)
 
 
 # Revoking what was paid in the app gives it back on Stripe first: refused, nothing
@@ -1020,24 +1052,27 @@ async def cancel_payment(
     tax_code: str,
     payment_id: RowId,
     db: DbSession,
-    _: Admin,
+    identity: Admin,
+    background: BackgroundTasks,
 ) -> StudentPaymentsResponse:
     await lock_account(db, tax_code.upper())
     member = await _member_or_404(db, tax_code.upper(), student=True)
     await refuse_pending_pupil(db, member.tax_code)
     payment = await db.get(StudentPayment, payment_id)
     paid_in_app: tuple[int | None, int] = (None, 0)
+    revoked: payment_notices.Revoked | None = None
 
     if payment is not None and payment.student_tax_code == member.tax_code:
         paid_in_app = (payment.online_payment_id, payment.amount_cents)
         # Paid in part: the whole goes, its balances' payments too.
-        await _take_back(db, await balances_after(db, payment_id=payment.id))
+        taken = await balances_after(db, payment_id=payment.id)
+        revoked = payment_notices.revoked_payment(payment, taken)
+        await _take_back(db, taken)
 
     await _refund(db, paid_in_app, f"payment-{payment_id}")
     await payments_service.cancel_payment(db, member.tax_code, payment_id)
-    await db.commit()
 
-    return await _response(db, member)
+    return await _revoked(db, member, revoked, identity, background)
 
 
 # An annual fee of a past year paid by mistake: owed again.
@@ -1049,25 +1084,31 @@ async def cancel_membership_fee_payment(
     tax_code: str,
     fee_id: RowId,
     db: DbSession,
-    _: Admin,
+    identity: Admin,
+    background: BackgroundTasks,
 ) -> StudentPaymentsResponse:
     await lock_account(db, tax_code.upper())
     member = await _member_or_404(db, tax_code.upper())
     today = now_in_rome().date()
     fee = await db.get(MembershipFee, fee_id)
     paid_in_app: tuple[int | None, int] = (None, 0)
+    revoked: payment_notices.Revoked | None = None
 
     # Refused before anything goes back on Stripe.
     if fee is not None and fee.member_tax_code == member.tax_code:
         refuse_revoking_this_year(fee, today)
         paid_in_app = (fee.online_payment_id, fee.cash_cents)
-        await _take_back(db, await balances_after(db, fee_id=fee.id))
+        taken = await balances_after(db, fee_id=fee.id)
+
+        if fee.paid_on is not None:
+            revoked = payment_notices.revoked_fee(fee, taken)
+
+        await _take_back(db, taken)
 
     await _refund(db, paid_in_app, f"fee-{fee_id}")
     await cancel_fee_payment(db, member.tax_code, fee_id, today)
-    await db.commit()
 
-    return await _response(db, member)
+    return await _revoked(db, member, revoked, identity, background)
 
 
 # A balance's payment taken back: owed again, its own balance gone.
@@ -1079,18 +1120,42 @@ async def cancel_balance_settlement(
     tax_code: str,
     balance_id: RowId,
     db: DbSession,
-    _: Admin,
+    identity: Admin,
+    background: BackgroundTasks,
 ) -> StudentPaymentsResponse:
     await lock_account(db, tax_code.upper())
     member = await _member_or_404(db, tax_code.upper())
     balance = await paid_balance(db, member.tax_code, balance_id)
-    await _take_back(db, await balances_after(db, balance=balance))
+    taken = await balances_after(db, balance=balance)
+    revoked = payment_notices.revoked_balance(balance, taken)
+    await _take_back(db, taken)
     await _refund(
         db,
         (balance.online_payment_id, balance.cash_cents),
         f"balance-{balance_id}",
     )
     await cancel_balance_payment(db, member.tax_code, balance_id)
+
+    return await _revoked(db, member, revoked, identity, background)
+
+
+# A revocation committed: the family hears of it once the pushes can go.
+async def _revoked(
+    db: AsyncSession,
+    member: Member,
+    revoked: payment_notices.Revoked | None,
+    identity: IdentityContext,
+    background: BackgroundTasks,
+) -> StudentPaymentsResponse:
+    if revoked is not None:
+        await payment_notices.payment_revoked(
+            db,
+            member.tax_code,
+            revoked,
+            by=identity.tax_code,
+        )
+
     await db.commit()
+    background.add_task(push.deliver, push.queued(db))
 
     return await _response(db, member)

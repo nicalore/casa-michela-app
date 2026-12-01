@@ -27,6 +27,9 @@ _REPORT_READER: Final[str] = "REPORT_READER"
 # Nor this: the administrator who is the president.
 _PRESIDENT: Final[str] = "PRESIDENT"
 
+# Nor this: a pupil nobody answers for, who pays as parents do.
+_SELF_PAYER: Final[str] = "SELF_PAYER"
+
 # Who may turn each kind on or off, in settings order; every kind but TEST is here,
 # and the families' blocked and unblocked bookings, never muted not to alarm them.
 CHOOSABLE: Final[dict[NotificationKindEnum, frozenset[str]]] = {
@@ -77,6 +80,12 @@ CHOOSABLE: Final[dict[NotificationKindEnum, frozenset[str]]] = {
     NotificationKindEnum.ADMINISTRATOR_NOTE_ADDED: frozenset({"TEACHER"}),
     NotificationKindEnum.VOLUNTEERING_CHANGED: frozenset({"TEACHER"}),
     NotificationKindEnum.PAYMENT_RECEIPT_AVAILABLE: frozenset({"TEACHER"}),
+    NotificationKindEnum.PAY_CHANGED: frozenset({"TEACHER"}),
+    NotificationKindEnum.RENEWAL_REMINDER: frozenset({"PARENT", _SELF_PAYER}),
+    NotificationKindEnum.PAYMENT_REMINDER: frozenset({"PARENT", _SELF_PAYER}),
+    NotificationKindEnum.PAYMENT_RECORDED: frozenset({"PARENT", _SELF_PAYER}),
+    NotificationKindEnum.PAYMENT_REVOKED: frozenset({"PARENT", _SELF_PAYER}),
+    NotificationKindEnum.TARIFF_CHANGED: frozenset({"PARENT", _SELF_PAYER}),
 }
 
 
@@ -87,12 +96,22 @@ def books_alone(account: Account) -> bool:
     )
 
 
+# A pupil nobody answers for: they pay for themself.
+def pays_alone(account: Account) -> bool:
+    return "STUDENT" in RoleService.get_available_roles(
+        account.person,
+    ) and not RoleService.is_answered_for(account.person)
+
+
 # The account's roles, a pupil who books alone counted as such too.
 def _roles_of(account: Account) -> frozenset[str]:
     roles = set(RoleService.get_available_roles(account.person))
 
     if books_alone(account):
         roles.add(_SELF_BOOKER)
+
+    if pays_alone(account):
+        roles.add(_SELF_PAYER)
 
     if kinds_read_by(account.person):
         roles.add(_REPORT_READER)

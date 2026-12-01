@@ -75,10 +75,10 @@ String noHoursMessage(DateTime month)
 
 String workedDaysText(int days) => days == 1 ? tr('giorno', 'day') : tr('giorni', 'days');
 
-// Agrees with what is counted: «45m pagati», «1h pagata», «2h pagate».
+// Agrees with the last unit: «45m pagati», «1h pagata», «2h pagate», «2h 30m pagati».
 String _doneText(int minutes, String stem)
 {
-  if (minutes < 60)
+  if (minutes % 60 != 0 || minutes == 0)
   {
     return '${stem}i';
   }

@@ -55,22 +55,22 @@ Map<String, String> get kPaymentMethodLabels => {
   'IN_APP': tr('In App', 'In-app'),
 };
 
-// Minutes alone agree in the masculine: «30m usati», but «2h 30m usate» (his wording).
-bool _onlyMinutes(int minutes) => minutes > 0 && minutes < 60;
+// Agrees with the last unit: "7h rimaste", "7h 30m rimasti".
+bool _endsInMinutes(int minutes) => minutes % 60 != 0;
 
 // «0h», never «0m».
 String hoursText(int minutes) => minutes == 0 ? '0h' : formatMinutes(minutes);
 
 String usedLabel(int minutes) =>
-    '${hoursText(minutes)} ${tr(_onlyMinutes(minutes) ? 'usati' : 'usate', 'used')}';
+    '${hoursText(minutes)} ${tr(_endsInMinutes(minutes) ? 'usati' : 'usate', 'used')}';
 
 String leftLabel(int minutes) =>
     '${hoursText(minutes)} ${leftWord(minutes)}';
 
 // The word after the hours alone, for figures setting the hours larger.
-String leftWord(int minutes) => tr(_onlyMinutes(minutes) ? 'rimasti' : 'rimaste', 'left');
+String leftWord(int minutes) => tr(_endsInMinutes(minutes) ? 'rimasti' : 'rimaste', 'left');
 
-String paidWord(int minutes) => tr(_onlyMinutes(minutes) ? 'pagati' : 'pagate', 'paid');
+String paidWord(int minutes) => tr(_endsInMinutes(minutes) ? 'pagati' : 'pagate', 'paid');
 
 String get kToPayUnit => tr('da pagare', 'due');
 
@@ -105,7 +105,7 @@ String hoursLineUnit(String kind, int minutes)
 {
   return switch (kind)
   {
-    'HOURLY' => tr(_onlyMinutes(minutes) ? 'svolti' : 'svolte', 'done'),
+    'HOURLY' => tr(_endsInMinutes(minutes) ? 'svolti' : 'svolte', 'done'),
     'OVER_PACKAGE' => tr('oltre il pacchetto', 'over the package'),
     'OVER_FEE' => tr('oltre la quota', 'over the fee'),
     _ => tr('online nel weekend da pagare', 'online at the weekend due'),
@@ -228,8 +228,11 @@ String startsFromMonth(DateTime month) =>
 
 String startsFromDay(DateTime day) => tr('Parte da ${dayInSentence(day)}', 'Starts on ${dayInSentence(day)}');
 
-// «1h 30m» agrees as one: «La 1h 30m svolta», «Le 6h 30m svolte».
+// One hour, minutes or not: "Resta ancora 1h 30m", "La 1h svolta".
 bool _one(int minutes) => minutes ~/ 60 == 1;
+
+// Hours and minutes together go in brackets after "Le ore" (his sentences).
+bool _hoursAndMinutes(int minutes) => minutes > 60 && _endsInMinutes(minutes);
 
 String stillLeft(int minutes)
 {
@@ -244,7 +247,15 @@ String doneBeforeToSettle(int minutes)
 {
   final String hours = formatMinutes(minutes);
 
-  if (_onlyMinutes(minutes))
+  if (_hoursAndMinutes(minutes))
+  {
+    return tr(
+      'Le ore svolte prima ($hours) devono essere saldate come pagamento a ore.',
+      'The $hours done before must be settled as an hourly payment.',
+    );
+  }
+
+  if (_endsInMinutes(minutes))
   {
     return tr(
       'I $hours svolti prima devono essere saldati come pagamento a ore.',
@@ -268,7 +279,15 @@ String doneInMonthToSettle(int minutes, DateTime month)
   final String hours = formatMinutes(minutes);
   final String name = formatMonthName(month);
 
-  if (_onlyMinutes(minutes))
+  if (_hoursAndMinutes(minutes))
+  {
+    return tr(
+      'Le ore svolte a $name ($hours) devono essere saldate come pagamento a ore.',
+      'The $hours done in $name must be settled as an hourly payment.',
+    );
+  }
+
+  if (_endsInMinutes(minutes))
   {
     return tr(
       'I $hours svolti a $name devono essere saldati come pagamento a ore.',
@@ -291,7 +310,15 @@ String coveredByFee(int minutes)
 {
   final String hours = formatMinutes(minutes);
 
-  if (_onlyMinutes(minutes))
+  if (_hoursAndMinutes(minutes))
+  {
+    return tr(
+      'Le ore ancora da pagare ($hours) verranno coperte dalla quota mensile.',
+      'The $hours still due will be covered by the monthly fee.',
+    );
+  }
+
+  if (_endsInMinutes(minutes))
   {
     return tr(
       'I $hours ancora da pagare verranno coperti dalla quota mensile.',
@@ -387,7 +414,12 @@ String overPackageTakenNow(int minutes, DateTime from)
       'The $hours done since ${formatDayMonthFull(from)} and not yet paid will be deducted from the new package '
       'straight away.';
 
-  if (_onlyMinutes(minutes))
+  if (_hoursAndMinutes(minutes))
+  {
+    return tr('Le ore svolte $since e non ancora pagate ($hours) verranno scalate subito dal nuovo pacchetto.', english);
+  }
+
+  if (_endsInMinutes(minutes))
   {
     return tr('I $hours svolti $since e non ancora pagati verranno scalati subito dal nuovo pacchetto.', english);
   }
@@ -403,7 +435,12 @@ String doneTakenByAhead(int minutes)
   final String hours = formatMinutes(minutes);
   final String english = 'The $hours already done and not yet paid will be deducted from the hours bought straight away.';
 
-  if (_onlyMinutes(minutes))
+  if (_hoursAndMinutes(minutes))
+  {
+    return tr('Le ore già svolte e non ancora pagate ($hours) verranno scalate subito dalle ore acquistate.', english);
+  }
+
+  if (_endsInMinutes(minutes))
   {
     return tr('I $hours già svolti e non ancora pagati verranno scalati subito dalle ore acquistate.', english);
   }
@@ -417,7 +454,15 @@ String aheadKeepsItsPrice(int minutes)
 {
   final String hours = formatMinutes(minutes);
 
-  if (_onlyMinutes(minutes))
+  if (_hoursAndMinutes(minutes))
+  {
+    return tr(
+      'Le ore pagate in anticipo ($hours) restano al prezzo pagato.',
+      'The $hours paid in advance keep the price paid.',
+    );
+  }
+
+  if (_endsInMinutes(minutes))
   {
     return tr(
       'I $hours pagati in anticipo restano al prezzo pagato.',
@@ -523,7 +568,7 @@ String aheadPaidLine(int minutes)
 {
   final String said = aheadHours(minutes);
 
-  if (_onlyMinutes(minutes))
+  if (_endsInMinutes(minutes))
   {
     return tr('$said pagati in anticipo', '$said paid in advance');
   }
@@ -543,7 +588,7 @@ String weekendAheadPaidLine(int minutes)
 {
   final String said = aheadHours(minutes);
 
-  if (_onlyMinutes(minutes))
+  if (_endsInMinutes(minutes))
   {
     return tr('$said online nel weekend pagati in anticipo', '$said online at the weekend paid in advance');
   }

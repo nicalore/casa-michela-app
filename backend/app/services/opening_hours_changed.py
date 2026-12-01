@@ -2,10 +2,12 @@ from datetime import date, datetime, time, timedelta
 from typing import Final
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.notification import Notification, NotificationKindEnum
+from app.models.opening_day import OpeningDay
+from app.services.notice_words import both, capitalised, listed, span_words
 from app.services.notification_kinds import holds_kind
 from app.services.notifications import (
     Bilingual,
@@ -31,6 +33,49 @@ _SPAN_TITLE: Final[Bilingual] = Bilingual(
 )
 _BODY: Final[Bilingual] = Bilingual("Tocca per leggerla", "Tap to read it")
 _WEB_BODY: Final[Bilingual] = Bilingual("Clicca per leggerla", "Click to read it")
+
+
+_CLOSED: Final[Bilingual] = Bilingual("Chiuso", "Closed")
+
+
+# The day's hours as the notice says them: «Dalle 14:30 alle 19:00»; with both
+# modes «In presenza dalle 13:00 alle 18:30, online dalle 14:00 alle 19:00».
+async def _hours(db: AsyncSession, day: date) -> Bilingual:
+    rows = (
+        await db.execute(
+            select(OpeningDay.mode, OpeningDay.start_time, OpeningDay.end_time)
+            .where(
+                OpeningDay.date == day,
+                OpeningDay.start_time.is_not(None),
+                OpeningDay.end_time.is_not(None),
+            )
+            .order_by(OpeningDay.start_time),
+        )
+    ).all()
+
+    if not rows:
+        return _CLOSED
+
+    presence = [(start, end) for mode, start, end in rows if mode == "presence"]
+    online = [(start, end) for mode, start, end in rows if mode != "presence"]
+
+    def said(language: str) -> str:
+        def spans(of: list[tuple[time, time]]) -> str:
+            return listed([span_words(a, b, language) for a, b in of], language)
+
+        if not online:
+            return capitalised(spans(presence))
+
+        remote = f"online {spans(online)}"
+
+        if not presence:
+            return capitalised(remote)
+
+        place = "in person" if language == "en" else "in presenza"
+
+        return capitalised(f"{place} {spans(presence)}, {remote}")
+
+    return both(said)
 
 
 def _label(day: date) -> str:
@@ -83,6 +128,17 @@ async def announce_hours_change(
 
     ends = datetime.combine(last + timedelta(days=1), time(0), tzinfo=_ROME)
     replaced = await _replace(db, first, ends)
+    body, web_body = _BODY, _WEB_BODY
+
+    # One day: its new hours before the tap.
+    if first == last:
+        hours = await _hours(db, first)
+        body = Bilingual(f"{hours.it}. {_BODY.it}", f"{hours.en}. {_BODY.en}")
+        web_body = Bilingual(
+            f"{hours.it}. {_WEB_BODY.it}",
+            f"{hours.en}. {_WEB_BODY.en}",
+        )
+
     recipients = [
         account.tax_code
         for account in await reachable_identities(db)
@@ -97,8 +153,8 @@ async def announce_hours_change(
                 recipients,
                 kind=_KIND,
                 title=_title(first, last),
-                body=_BODY,
-                web_body=_WEB_BODY,
+                body=body,
+                web_body=web_body,
                 calendar=first,
                 expires_at=ends,
             ),

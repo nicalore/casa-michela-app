@@ -4,7 +4,7 @@ from app.api.dependencies import DbSession
 from app.api.rbac import CurrentIdentity, require_role
 from app.core.booking_window import now_in_rome
 from app.schemas.re_enrollment import ReEnrollmentPayload
-from app.services import bookings_block, push
+from app.services import bookings_block, payment_notices, push
 from app.services.accounting_lock import lock_account
 from app.services.re_enrollment import re_enroll
 
@@ -25,10 +25,18 @@ async def re_enroll_person(
     background: BackgroundTasks,
 ) -> None:
     await lock_account(db, tax_code.upper())
+    before = await payment_notices.paid_items(db, tax_code.upper())
 
     # A refusal halfway leaves nothing behind.
     async with db.begin_nested():
         await re_enroll(db, tax_code.upper(), payload, now_in_rome())
+
+    await payment_notices.payment_recorded(
+        db,
+        tax_code.upper(),
+        before,
+        by=identity.tax_code,
+    )
 
     # Paid back into order, a blocked pupil's bookings unblock.
     told = await bookings_block.reopen_if_in_order(

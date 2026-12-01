@@ -629,17 +629,21 @@ class HomeMonthSection extends StatelessWidget
 
         for (final (index, figure) in read.first.figures.indexed)
         {
-          double column = _textWidth(context, TextSpan(text: figure.label.toUpperCase(), style: _headStyle(dense: true)));
+          double column =
+              _textWidth(context, TextSpan(text: figure.label.toUpperCase(), style: _headStyle(dense: true))) +
+                  _denseColumnGap;
 
           for (final group in read)
           {
             if (index < group.figures.length)
             {
-              column = math.max(column, _textWidth(context, _TableValue.spanOf(group.figures[index], dense: true)));
+              final double value = _textWidth(context, _TableValue.spanOf(group.figures[index], dense: true));
+
+              column = math.max(column, value + _TableRow.valueEnd);
             }
           }
 
-          widths.add(column + _denseColumnGap);
+          widths.add(column);
         }
 
         final List<int> flexes = [for (final width in widths) width.round()];
@@ -849,6 +853,12 @@ class _TableRow extends StatelessWidget
   static const EdgeInsets _cellOutset = EdgeInsets.fromLTRB(8, -3, -6, -3);
   static const double _cellRadius = 8;
 
+  // Last in its line, nothing beside it: the frame goes past the cell as on the left.
+  static const EdgeInsets _lastCellOutset = EdgeInsets.fromLTRB(8, -3, 8, -3);
+
+  // Before a next column, the value keeps as much room from the frame on its right as on its left.
+  static const double valueEnd = 14;
+
   @override
   Widget build(BuildContext context)
   {
@@ -864,6 +874,8 @@ class _TableRow extends StatelessWidget
     final int across = perLine ?? group.figures.length;
 
     // Scaled down only past the measured room, on the narrowest windows.
+    bool lastOfLine(int index) => index % across == across - 1 || index == group.figures.length - 1;
+
     final List<Widget> figures = [
       for (final (index, figure) in group.figures.indexed)
         Expanded(
@@ -871,10 +883,13 @@ class _TableRow extends StatelessWidget
           child: HomeLinkFrame(
             onTap: _tapOf(figure, onLink),
             radius: _cellRadius,
-            outset: _cellOutset,
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: FittedBox(fit: BoxFit.scaleDown, child: _TableValue(figure: figure, dense: dense)),
+            outset: lastOfLine(index) ? _lastCellOutset : _cellOutset,
+            child: Padding(
+              padding: EdgeInsets.only(right: lastOfLine(index) ? 0 : valueEnd),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: FittedBox(fit: BoxFit.scaleDown, child: _TableValue(figure: figure, dense: dense)),
+              ),
             ),
           ),
         ),

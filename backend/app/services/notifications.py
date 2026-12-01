@@ -36,6 +36,18 @@ def worded_optional(text: Words | None, language: str | None) -> str | None:
     return None if text is None else worded(text, language)
 
 
+# His rule: the text under a title ends its sentence, with a period unless it
+# has its own mark («Buon lavoro!»). Titles keep theirs as they are.
+def sentence(text: str) -> str:
+    text = text.rstrip()
+
+    return text if text.endswith((".", "!", "?")) else f"{text}."
+
+
+def sentence_optional(text: str | None) -> str | None:
+    return None if text is None else sentence(text)
+
+
 # Each account's chosen language; None (Italian) for those who never chose.
 async def languages_of(
     db: AsyncSession,
@@ -123,6 +135,7 @@ async def notify(
     teacher_tax_code: str | None = None,
     teacher_note_id: int | None = None,
     administrator_note_id: int | None = None,
+    student_payment_id: int | None = None,
     item_ids: Sequence[int] | None = None,
     known: dict[str, Any] | None = None,
 ) -> PushBatch:
@@ -137,8 +150,10 @@ async def notify(
             account_tax_code=tax_code,
             kind=kind,
             title=worded(title, languages.get(tax_code)),
-            body=worded(body, languages.get(tax_code)),
-            web_body=worded_optional(web_body, languages.get(tax_code)),
+            body=sentence(worded(body, languages.get(tax_code))),
+            web_body=sentence_optional(
+                worded_optional(web_body, languages.get(tax_code)),
+            ),
             calendar_date=calendar_date,
             calendar_band=calendar_band,
             expires_at=expires_at,
@@ -149,6 +164,7 @@ async def notify(
             teacher_tax_code=teacher_tax_code,
             teacher_note_id=teacher_note_id,
             administrator_note_id=administrator_note_id,
+            student_payment_id=student_payment_id,
             item_ids=None if item_ids is None else list(item_ids),
             known=known,
         )

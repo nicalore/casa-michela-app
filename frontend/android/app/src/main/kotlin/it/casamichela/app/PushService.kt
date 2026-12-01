@@ -53,6 +53,8 @@ object PushTray {
             .setColor(context.getColor(R.color.notification_accent))
             .setContentTitle(title)
             .setContentText(body)
+            // Opened, the whole text shows, as Firebase lays out what it posts itself.
+            .setStyle(Notification.BigTextStyle().bigText(body))
             .setAutoCancel(true)
             .setContentIntent(tap)
             .build()

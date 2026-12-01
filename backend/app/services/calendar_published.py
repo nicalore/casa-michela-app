@@ -19,6 +19,9 @@ from app.models.opening_day import OpeningDay
 from app.models.parental_responsibility import ParentalResponsibility
 from app.models.person import GenderEnum
 from app.models.presence import Presence
+from app.models.room import Room
+from app.models.teacher_room_assignment import TeacherRoomAssignment
+from app.services.notice_words import both, capitalised, listed, span_words
 from app.services.notifications import (
     Bilingual,
     dismissals,
@@ -44,12 +47,12 @@ _CALLED_TITLES: Final[dict[GenderEnum, Bilingual]] = {
     GenderEnum.F: Bilingual("Sei stata convocata!", "You've been called in!"),
 }
 _CALLED_BODY: Final[Bilingual] = Bilingual(
-    "Tocca per visualizzare il calendario delle lezioni {band}.",
-    "Tap to view the {band} lesson calendar.",
+    "Tocca per visualizzare il calendario delle lezioni",
+    "Tap to view the lesson calendar",
 )
 _CALLED_WEB_BODY: Final[Bilingual] = Bilingual(
-    "Clicca per visualizzare il calendario delle lezioni {band}.",
-    "Click to view the {band} lesson calendar.",
+    "Clicca per visualizzare il calendario delle lezioni",
+    "Click to view the lesson calendar",
 )
 
 _NOT_CALLED_TITLES: Final[dict[GenderEnum, Bilingual]] = {
@@ -195,14 +198,134 @@ async def _reach(db: AsyncSession) -> tuple[dict[str, Account], Holding]:
 
 Texts = tuple[Bilingual, Bilingual, Bilingual | None]
 
+_PRESENCE: Final[str] = "presence"
+_ONLINE: Final[str] = "online"
 
-def _called_texts(title: Bilingual, band: TimeBandEnum) -> Texts:
-    phrase = time_band_phrase(band, "it")
+
+def _place(room: str | None, language: str) -> str:
+    if room == _ONLINE:
+        return "online"
+
+    if room is None:
+        return "in person" if language == "en" else "in presenza"
+
+    return f"in {room}"
+
+
+# Where the teacher is called in the band: «Dalle 15:00 alle 16:30 in Aula 2 e
+# dalle 17:00 alle 18:00 online», a stretch for each run in one place.
+async def _call_words(
+    db: AsyncSession,
+    day: date,
+    band: TimeBandEnum,
+    teachers: Iterable[str],
+) -> dict[str, Bilingual]:
+    codes = sorted(set(teachers))
+
+    if not codes:
+        return {}
+
+    lessons = (
+        select(
+            Availability.teacher_tax_code,
+            Lesson.start_time,
+            Lesson.end_time,
+            Lesson.teacher_mode,
+        )
+        .join(Availability, Availability.id == Lesson.availability_id)
+        .where(
+            Lesson.date == day,
+            Lesson.band == band,
+            Availability.teacher_tax_code.in_(codes),
+        )
+    )
+    activities = (
+        select(
+            Availability.teacher_tax_code,
+            CalendarActivity.start_time,
+            CalendarActivity.end_time,
+            CalendarActivity.teacher_mode,
+        )
+        .join(Availability, Availability.id == CalendarActivity.availability_id)
+        .where(
+            CalendarActivity.date == day,
+            CalendarActivity.band == band,
+            CalendarActivity.start_time.is_not(None),
+            Availability.teacher_tax_code.in_(codes),
+        )
+    )
+    rooms: dict[str, list[tuple[Any, str]]] = defaultdict(list)
+
+    # A teacher is in a room from its row's hour until their next row.
+    for teacher, start, name in await db.execute(
+        select(
+            TeacherRoomAssignment.teacher_tax_code,
+            TeacherRoomAssignment.start_time,
+            Room.name,
+        )
+        .join(Room, Room.id == TeacherRoomAssignment.room_id)
+        .where(
+            TeacherRoomAssignment.date == day,
+            TeacherRoomAssignment.teacher_tax_code.in_(codes),
+        )
+        .order_by(TeacherRoomAssignment.start_time)
+    ):
+        rooms[teacher].append((start, name))
+
+    spans: dict[str, list[tuple[Any, Any, str | None]]] = defaultdict(list)
+
+    for teacher, start, end, mode in await db.execute(lessons.union_all(activities)):
+        if mode != _PRESENCE:
+            place: str | None = _ONLINE
+        else:
+            place = next(
+                (
+                    name
+                    for since, name in reversed(rooms[teacher])
+                    if since <= start
+                ),
+                None,
+            )
+
+        spans[teacher].append((start, end, place))
+
+    words: dict[str, Bilingual] = {}
+
+    for teacher, own in spans.items():
+        runs: list[list[Any]] = []
+
+        for start, end, place in sorted(own, key=lambda span: span[0]):
+            if runs and runs[-1][2] == place:
+                runs[-1][1] = max(runs[-1][1], end)
+            else:
+                runs.append([start, end, place])
+
+        def said(language: str, runs: list[list[Any]] = runs) -> str:
+            return capitalised(
+                listed(
+                    [
+                        f"{span_words(start, end, language)} {_place(place, language)}"
+                        for start, end, place in runs
+                    ],
+                    language,
+                )
+            )
+
+        words[teacher] = both(said)
+
+    return words
+
+
+def _called_texts(title: Bilingual, where: Bilingual | None = None) -> Texts:
+    body, web_body = _CALLED_BODY, _CALLED_WEB_BODY
+
+    if where is None:
+        return title, body, web_body
 
     return (
         title,
-        _phrased(_CALLED_BODY, phrase, band),
-        _phrased(_CALLED_WEB_BODY, phrase, band),
+        Bilingual(f"{where.it}. {body.it}", f"{where.en}. {body.en}"),
+        Bilingual(f"{where.it}. {web_body.it}", f"{where.en}. {web_body.en}"),
     )
 
 
@@ -261,6 +384,7 @@ async def announce_publication(
 
     called = await _called(db, day, band)
     online_only = await _online_only(db, day, band)
+    where = await _call_words(db, day, band, called)
     texts: dict[str, Texts] = {}
 
     # An online-only band tells only those called.
@@ -268,7 +392,7 @@ async def announce_publication(
         gender = accounts[code].person.gender
 
         if code in called:
-            texts[code] = _called_texts(_CALLED_TITLES[gender], band)
+            texts[code] = _called_texts(_CALLED_TITLES[gender], where.get(code))
         elif not online_only:
             texts[code] = _not_called_texts(_NOT_CALLED_TITLES[gender])
 
@@ -442,6 +566,7 @@ async def announce_changes(
     called_before = _called_in(before)
     called_after = _called_in(after)
     online_only = await _online_only(db, day, band)
+    where = await _call_words(db, day, band, called_after)
 
     # The first notice, as announce_publication words it for that reader.
     def first(kind: NotificationKindEnum, code: str) -> Texts | None:
@@ -455,7 +580,7 @@ async def announce_changes(
         gender = accounts[code].person.gender
 
         if code in called_after:
-            return _called_texts(_CALLED_TITLES[gender], band)
+            return _called_texts(_CALLED_TITLES[gender], where.get(code))
 
         if online_only:
             return None
@@ -470,7 +595,7 @@ async def announce_changes(
         gender = accounts[code].person.gender
 
         if code in called_after - called_before:
-            return _called_texts(_NEWLY_CALLED_TITLES[gender], band)
+            return _called_texts(_NEWLY_CALLED_TITLES[gender], where.get(code))
 
         if code in called_before - called_after:
             return _not_called_texts(_NO_LONGER_CALLED_TITLES[gender])

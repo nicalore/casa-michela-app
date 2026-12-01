@@ -1,12 +1,13 @@
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from datetime import date
+from datetime import date, time
 from typing import Final
 
 from sqlalchemy import ColumnElement, and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account
+from app.models.association_subject import AssociationSubject
 from app.models.booking import Booking
 from app.models.booking_preferred_teacher import BookingPreferredTeacher
 from app.models.notification import NotificationKindEnum
@@ -17,6 +18,7 @@ from app.models.subject_requested import SubjectRequested
 from app.repositories.identity_repository import IdentityRepository
 from app.services import change_notices
 from app.services.change_notices import Days, Item, Scene, Texts, Topic
+from app.services.notice_words import both, span_words
 from app.services.notifications import Bilingual, is_reachable
 from app.services.push import PushBatch, joined
 from app.services.role_service import RoleService
@@ -83,6 +85,8 @@ _BOOKINGS: Final[Topic] = Topic(
             ),
         ),
         NotificationKindEnum.BOOKING_CHANGED: Texts(
+            # «Martedì 2 dicembre: ora Matematica dalle 16:00 alle 17:30».
+            detail=Bilingual("{day}: ora {said}", "{day}: now {said}"),
             one=Bilingual(
                 "{author} ha modificato una tua prenotazione",
                 "{author} changed one of your bookings",
@@ -106,6 +110,39 @@ _BOOKINGS: Final[Topic] = Topic(
         ),
     },
 )
+
+
+def _minutes_said(minutes: int) -> str:
+    hours, rest = divmod(minutes, 60)
+
+    if not hours:
+        return f"{rest}m"
+
+    return f"{hours}h\u00a0{rest}m" if rest else f"{hours}h"
+
+
+# «Matematica dalle 15:00 alle 16:30»; a lesson shorter than the stay gives its
+# length: «Matematica (1h 30m), dalle 15:00 alle 18:00».
+def _said(
+    subject: str | None,
+    start: time,
+    end: time,
+    duration: int | None,
+) -> Bilingual:
+    stay = (end.hour * 60 + end.minute) - (start.hour * 60 + start.minute)
+
+    def words(language: str) -> str:
+        span = span_words(start, end, language)
+
+        if not subject:
+            return span
+
+        if duration is None or duration >= stay:
+            return f"{subject} {span}"
+
+        return f"{subject} ({_minutes_said(duration)}), {span}"
+
+    return both(words)
 
 
 # The lessons matching, each as a reader sees it, with the pupil they belong to.
@@ -154,6 +191,28 @@ async def _read(
         ):
             subjects[booking_id].add(subject)
 
+    names = (
+        dict(
+            (
+                await db.execute(
+                    select(AssociationSubject.id, AssociationSubject.name).where(
+                        AssociationSubject.id.in_(
+                            {
+                                row.association_subject_id
+                                for row in rows
+                                if row.association_subject_id is not None
+                            }
+                        )
+                    )
+                )
+            )
+            .tuples()
+            .all()
+        )
+        if rows
+        else {}
+    )
+
     lessons = {
         row.id: Item(
             row.date,
@@ -170,6 +229,12 @@ async def _read(
                 row.notes,
                 tuple(sorted(teachers[row.id])),
                 tuple(sorted(subjects[row.id])),
+            ),
+            _said(
+                names.get(row.association_subject_id) or row.service_name,
+                row.start_time,
+                row.end_time,
+                row.duration,
             ),
         )
         for row in rows

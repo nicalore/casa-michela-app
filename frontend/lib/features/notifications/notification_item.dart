@@ -31,6 +31,12 @@ enum NotificationKind
   bookingsBlocked,
   bookingsUnblocked,
   bookingsReopened,
+  renewalReminder,
+  paymentReminder,
+  paymentRecorded,
+  paymentRevoked,
+  tariffChanged,
+  payChanged,
   unknown,
 }
 
@@ -62,6 +68,12 @@ const Map<NotificationKind, String> _kindCodes = {
   NotificationKind.bookingsBlocked: 'BOOKINGS_BLOCKED',
   NotificationKind.bookingsUnblocked: 'BOOKINGS_UNBLOCKED',
   NotificationKind.bookingsReopened: 'BOOKINGS_REOPENED',
+  NotificationKind.renewalReminder: 'RENEWAL_REMINDER',
+  NotificationKind.paymentReminder: 'PAYMENT_REMINDER',
+  NotificationKind.paymentRecorded: 'PAYMENT_RECORDED',
+  NotificationKind.paymentRevoked: 'PAYMENT_REVOKED',
+  NotificationKind.tariffChanged: 'TARIFF_CHANGED',
+  NotificationKind.payChanged: 'PAY_CHANGED',
 };
 
 NotificationKind _kindOf(Object? value)

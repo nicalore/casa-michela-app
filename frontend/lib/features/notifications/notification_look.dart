@@ -44,6 +44,12 @@ class NotificationLook
       NotificationKind.bookingsBlocked => NotificationLook(Icons.lock_rounded, AppTheme.modifiedAccent),
       NotificationKind.bookingsUnblocked => NotificationLook(Icons.lock_open_rounded, AppTheme.trialTealDeepText),
       NotificationKind.bookingsReopened => NotificationLook(Icons.lock_open_rounded, AppTheme.trialTealDeepText),
+      NotificationKind.renewalReminder => NotificationLook(Icons.autorenew_rounded, AppTheme.trialTealDeepText),
+      NotificationKind.paymentReminder => NotificationLook(Icons.payments_rounded, AppTheme.modifiedAccent),
+      NotificationKind.paymentRecorded => NotificationLook(Icons.price_check_rounded, AppTheme.trialTealDeepText),
+      NotificationKind.paymentRevoked => NotificationLook(Icons.money_off_rounded, AppTheme.modifiedAccent),
+      NotificationKind.tariffChanged => NotificationLook(Icons.swap_horiz_rounded, AppTheme.trialOceanText),
+      NotificationKind.payChanged => NotificationLook(Icons.euro_rounded, AppTheme.trialTealDeepText),
       NotificationKind.unknown => NotificationLook(Icons.notifications_rounded, AppTheme.trialOceanText),
     };
   }

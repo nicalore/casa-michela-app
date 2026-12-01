@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.account import Account
 from app.models.notification import Notification, NotificationKindEnum
 from app.models.person import Person
+from app.services.notice_words import day_words, days_words
 from app.services.notification_kinds import holds_kind
 from app.services.notifications import (
     Bilingual,
@@ -17,6 +18,7 @@ from app.services.notifications import (
     fingerprint,
     languages_of,
     notify,
+    sentence,
 )
 from app.services.push import PushBatch, joined
 
@@ -31,6 +33,8 @@ class Item:
     day: date
     # All a reader could see change of it.
     shape: tuple[object, ...]
+    # How a notice tells of it after its day: «Matematica dalle 15:00 alle 16:30».
+    said: Bilingual | None = None
 
     @property
     def fingerprint(self) -> str:
@@ -49,6 +53,8 @@ class Texts:
     # For anyone but the owner, where one and many say "tua".
     others_one: Bilingual | None = None
     others_many: Bilingual | None = None
+    # One item told before the tap: its day and what it is.
+    detail: Bilingual = Bilingual("{day}, {said}", "{day}, {said}")
 
 
 # What someone else wrote for another: the kinds its news is told in, and the words.
@@ -77,6 +83,36 @@ def _first_day(known: dict[str, Any]) -> date:
     return min(date.fromisoformat(entry["day"]) for entry in known.values())
 
 
+def _key(language: str | None) -> str:
+    return "en" if language == "en" else "it"
+
+
+# Before the tap: one item's day and what it is, or the days of several.
+def _detail(
+    row: Notification,
+    texts: Texts,
+    language: str | None,
+) -> str | None:
+    known = row.known or {}
+    entries = [known[str(i)] for i in row.item_ids or () if str(i) in known]
+
+    if not entries:
+        return None
+
+    key = _key(language)
+    days = [date.fromisoformat(entry["day"]) for entry in entries]
+
+    if len(entries) > 1:
+        return days_words(days, key)
+
+    said = (entries[0].get("said") or {}).get(key)
+
+    if not said:
+        return day_words(days[0], key)
+
+    return texts.detail.to(language).format(day=day_words(days[0], key), said=said)
+
+
 # Worded for the items it tells of now, in its reader's language; the owner named
 # to anyone else.
 def _word(
@@ -98,8 +134,16 @@ def _word(
         title = _FOR.to(language).format(title=title, owner=owner.first_name)
 
     row.title = title
-    row.body = (texts.body_many if many else texts.body_one).to(language)
-    row.web_body = (texts.web_body_many if many else texts.web_body_one).to(language)
+    body = (texts.body_many if many else texts.body_one).to(language)
+    web_body = (texts.web_body_many if many else texts.web_body_one).to(language)
+    detail = _detail(row, texts, language)
+
+    if detail is not None:
+        body = f"{detail}. {body}"
+        web_body = f"{detail}. {web_body}"
+
+    row.body = sentence(body)
+    row.web_body = sentence(web_body)
 
 
 # One live notice per reader, author and owner: the next replaces it, items merged.
@@ -135,6 +179,7 @@ async def _tell(
         account_tax_code=reader.tax_code,
         kind=kind,
         item_ids=sorted(int(i) for i in merged),
+        known=merged,
     )
     _word(told, topic.texts[kind], scene.author, scene.owner, reader.language)
 
@@ -207,15 +252,28 @@ async def _trim(
     return await dismissals(db, [row for row in emptied if row.read_at is None])
 
 
-def _days(items: Days) -> dict[int, dict[str, str]]:
-    return {i: {"day": day.isoformat()} for i, day in items.items()}
+# Each item's day and, when it is known, how it is told.
+def _entry(item: Item | date) -> dict[str, Any]:
+    if isinstance(item, date):
+        return {"day": item.isoformat()}
+
+    entry: dict[str, Any] = {"day": item.day.isoformat()}
+
+    if item.said is not None:
+        entry["said"] = {"it": item.said.it, "en": item.said.en}
+
+    return entry
+
+
+def _days(items: Mapping[int, Item | date]) -> dict[int, dict[str, Any]]:
+    return {i: _entry(item) for i, item in items.items()}
 
 
 async def announce(
     db: AsyncSession,
     topic: Topic,
     scene: Scene,
-    items: Days,
+    items: Mapping[int, Item | date],
 ) -> PushBatch:
     if not items:
         return joined([])
@@ -235,7 +293,7 @@ async def cancel(
     db: AsyncSession,
     topic: Topic,
     scene: Scene,
-    items: Days,
+    items: Mapping[int, Item | date],
 ) -> PushBatch:
     if not items:
         return joined([])
@@ -261,7 +319,7 @@ async def cancel(
 
     for reader in scene.readers:
         seen = {
-            i: day for i, day in items.items() if i not in unseen[reader.tax_code]
+            i: item for i, item in items.items() if i not in unseen[reader.tax_code]
         }
 
         if seen and holds_kind(reader, topic.cancelled):
@@ -317,7 +375,7 @@ async def change(
         batches.append(await _trim(db, topic, live, undone))
 
         told = {
-            i: {"day": new.day.isoformat(), "knew": knew.get(i, old.fingerprint)}
+            i: {**_entry(new), "knew": knew.get(i, old.fingerprint)}
             for i, (old, new) in items.items()
             if i not in undone
         }
@@ -356,13 +414,13 @@ async def tell_changes(
                 db,
                 topic,
                 scene,
-                {i: item.day for i, item in before.items() if i not in after},
+                {i: item for i, item in before.items() if i not in after},
             ),
             await announce(
                 db,
                 topic,
                 scene,
-                {i: item.day for i, item in after.items() if i not in before},
+                {i: item for i, item in after.items() if i not in before},
             ),
             await change(
                 db,

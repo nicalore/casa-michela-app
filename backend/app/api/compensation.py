@@ -45,6 +45,7 @@ from app.services.compensation import (
     set_volunteering_rule,
     worked_days,
 )
+from app.services.pay_notifications import announce_pay_change
 from app.services.push import joined
 from app.services.role_service import RoleService
 from app.services.volunteering_notifications import announce_volunteering_rule
@@ -324,12 +325,15 @@ async def update_compensation(
     tax_code: str,
     payload: CompensationUpdate,
     db: DbSession,
+    identity: Admin,
+    background: BackgroundTasks,
 ) -> dict[str, str]:
     tax_code = tax_code.upper()
 
     await lock_account(db, tax_code)
     staff = await _staff_or_404(db, tax_code)
     first = _month_or_400(payload.year, payload.month)
+    before = (await load_terms(db, tax_code)).of_month(first)
     collaboration_type = CollaborationTypeEnum(payload.collaboration_type)
     admin_role = await _admin_role(db, tax_code)
 
@@ -348,7 +352,16 @@ async def update_compensation(
         if collaboration_type == CollaborationTypeEnum.PAID
         else None,
     )
+    batch = await announce_pay_change(
+        db,
+        tax_code,
+        first,
+        before,
+        (await load_terms(db, tax_code)).of_month(first),
+        identity.tax_code,
+    )
     await db.commit()
+    background.add_task(push.deliver, batch)
 
     return {"status": "ok"}
 

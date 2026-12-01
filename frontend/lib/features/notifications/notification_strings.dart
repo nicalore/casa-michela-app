@@ -148,6 +148,34 @@ Map<NotificationKind, (String, String)> get kNotificationKindLabels => {
     tr('Ricevuta bonifico', 'Transfer receipt'),
     tr('Avvisa quando è disponibile la ricevuta di un pagamento a tuo favore.', 'Alerts you when a payment receipt for you is available.'),
   ),
+  NotificationKind.renewalReminder: (
+    tr('Rinnovo in anticipo', 'Early renewal'),
+    tr('Avvisa quando sta per terminare la tariffa in corso.', 'Alerts you when the current rate is about to end.'),
+  ),
+  // One switch for the package used up, the month begun unpaid and the hours due.
+  NotificationKind.paymentReminder: (
+    tr('Pagamenti', 'Payments'),
+    tr(
+      'Avvisa quando la tariffa è terminata e quando ci sono ore di lezione da pagare.',
+      'Alerts you when the rate has ended and when there are lesson hours due.',
+    ),
+  ),
+  NotificationKind.paymentRecorded: (
+    tr('Pagamenti registrati', 'Payments recorded'),
+    tr('Avvisa quando viene registrato un pagamento.', 'Alerts you when a payment is recorded.'),
+  ),
+  NotificationKind.paymentRevoked: (
+    tr('Pagamenti revocati', 'Payments revoked'),
+    tr('Avvisa quando un pagamento viene revocato.', 'Alerts you when a payment is revoked.'),
+  ),
+  NotificationKind.tariffChanged: (
+    tr('Cambi di tariffa', 'Rate changes'),
+    tr('Avvisa quando cambia la tariffa.', 'Alerts you when the rate changes.'),
+  ),
+  NotificationKind.payChanged: (
+    tr('Compenso', 'Pay'),
+    tr('Avvisa quando cambia il tuo compenso orario.', 'Alerts you when your hourly pay changes.'),
+  ),
   // The families' blocked and unblocked bookings have no switch: never muted.
   NotificationKind.bookingsReopened: (
     tr('Sblocco prenotazioni', 'Bookings unblocked'),

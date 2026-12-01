@@ -10,6 +10,7 @@ from app.services.daily_reminders import remind_tomorrow
 from app.services.notifications import expire
 from app.services.push import deliver, forget_ended_sessions
 from app.services.rating_reminders import remind_ratings
+from app.services.renewal_reminders import sync as sync_renewals
 from app.services.week_opened import announce_opened_week
 
 # Times are whole minutes: just past one, everything due at it has come.
@@ -87,6 +88,18 @@ async def _remind_ratings() -> None:
         logger.exception("Promemoria delle valutazioni non riuscito.")
 
 
+async def _remind_renewals() -> None:
+    try:
+        async with AsyncSessionLocal() as session:
+            batch = await sync_renewals(session, now_in_rome())
+            await session.commit()
+
+        await deliver(batch)
+
+    except Exception:
+        logger.exception("Promemoria dei rinnovi non riuscito.")
+
+
 # Startup hook: runs at once, for what fell due while down, then every minute.
 async def sweep_every_minute() -> None:
     while True:
@@ -96,6 +109,7 @@ async def sweep_every_minute() -> None:
         await _announce_week()
         await _remind_tomorrow()
         await _remind_ratings()
+        await _remind_renewals()
 
         now = now_in_rome()
         await asyncio.sleep(

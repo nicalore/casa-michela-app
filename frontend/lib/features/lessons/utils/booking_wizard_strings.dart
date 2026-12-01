@@ -274,6 +274,11 @@ String minutesLeftLabel(int minutes)
     return tr('Rimaste 0h', '0h left');
   }
 
+  if (minutes < 60)
+  {
+    return tr('Rimasti ${formatMinutes(minutes)}', '${formatMinutes(minutes)} left');
+  }
+
   return minutes == 60 ? tr('Rimasta 1h', '1h left') : tr('Rimaste ${formatMinutes(minutes)}', '${formatMinutes(minutes)} left');
 }
 
@@ -283,6 +288,11 @@ String minutesLeftNote(int minutes)
   if (minutes <= 0)
   {
     return tr('rimaste 0h', '0h left');
+  }
+
+  if (minutes < 60)
+  {
+    return tr('rimasti ${formatMinutes(minutes)}', '${formatMinutes(minutes)} left');
   }
 
   return minutes == 60 ? tr('rimasta 1h', '1h left') : tr('rimaste ${formatMinutes(minutes)}', '${formatMinutes(minutes)} left');
