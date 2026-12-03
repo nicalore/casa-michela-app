@@ -80,6 +80,10 @@ AUDIT_RULES: Final[dict[RouteKey, AuditRule]] = {
         "template_id",
         body_fields=("weekday",),
     ),
+    ("POST", "/weekly-templates/announce"): AuditRule(
+        "Standard hours change announcement",
+        body_fields=("effective_from",),
+    ),
     **_crud(
         "/availabilities",
         "Availability",

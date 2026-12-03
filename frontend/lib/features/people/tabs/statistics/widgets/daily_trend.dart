@@ -167,7 +167,8 @@ int _daysApart(DateTime from, DateTime to)
 }
 
 // Each bucket's place from 0 to 1 by calendar days, so closures keep their real length.
-// The axis starts at [from], also when the period opens with a closure.
+// The axis starts at [from], also when the period opens with a closure; by week at the first point,
+// as the Monday before [from] would add days outside the period.
 List<double> trendPositions(List<TrendBucket> buckets, {DateTime? from})
 {
   if (buckets.length < 2)
@@ -175,7 +176,8 @@ List<double> trendPositions(List<TrendBucket> buckets, {DateTime? from})
     return [for (final _ in buckets) 0.5];
   }
 
-  final start = from == null ? buckets.first.axisDay : _bucketKey(from, buckets.first.resolution);
+  final resolution = buckets.first.resolution;
+  final start = from == null || resolution == kTrendByWeek ? buckets.first.axisDay : _bucketKey(from, resolution);
   final span = _daysApart(start, buckets.last.axisDay);
 
   return [for (final bucket in buckets) _daysApart(start, bucket.axisDay) / span];

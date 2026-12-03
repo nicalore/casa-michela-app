@@ -3,19 +3,23 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import date
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends, Response, status
 
 from app.api.dependencies import DbSession
-from app.api.rbac import require_role
+from app.api.rbac import CurrentIdentity, require_role
+from app.core.booking_window import today_in_rome
 from app.core.i18n import tr
 from app.models.weekly_template import WeeklyTemplate
 from app.repositories.opening_day_repository import OpeningDayRepository
 from app.repositories.weekly_template_repository import WeeklyTemplateRepository
 from app.schemas.weekly_template import (
+    StandardHoursChanged,
     WeeklyTemplateCreate,
     WeeklyTemplateResponse,
     WeeklyTemplateUpdate,
 )
+from app.services import push
+from app.services.opening_hours_changed import announce_standard_change
 from app.services.weekly_template_service import WeeklyTemplateService
 
 router = APIRouter(
@@ -57,6 +61,26 @@ async def create_weekly_template(
     template = await _service(db).create(payload)
 
     return _to_response(template)
+
+
+# Called once a save of the standard hours is over, so its rows make one notice.
+@router.post("/announce", status_code=status.HTTP_204_NO_CONTENT)
+async def announce_standard_hours(
+    payload: StandardHoursChanged,
+    identity: CurrentIdentity,
+    db: DbSession,
+    background: BackgroundTasks,
+) -> Response:
+    batch = await announce_standard_change(
+        db,
+        payload.effective_from,
+        author=identity.tax_code,
+        today=today_in_rome(),
+    )
+    await db.commit()
+    background.add_task(push.deliver, batch)
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/{template_id}", response_model=WeeklyTemplateResponse)

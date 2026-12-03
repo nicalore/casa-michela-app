@@ -1502,7 +1502,8 @@ class _CalendarTabState extends State<CalendarTab>
             warned.add(lesson.id);
           }
 
-          if (entry.booking.preferredTeacherTaxCodes.contains(lesson.teacherTaxCode))
+          // The star helps while placing lessons: a calendar out of editing leaves it out.
+          if (!_isSettled && entry.booking.preferredTeacherTaxCodes.contains(lesson.teacherTaxCode))
           {
             preferred.add(lesson.id);
           }

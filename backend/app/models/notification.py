@@ -163,14 +163,16 @@ class Notification(CreatedAtMixin, Base):
                 "kind = 'RENEWAL_REMINDER' AND calendar_date IS NOT NULL"
             ),
         ),
-        # A package used up, once per account and package.
+        # A package used up: one per account and package until it is renewed or
+        # no longer used up, even deleted.
         Index(
             "uq_notifications_package_ended",
             "account_tax_code",
             "student_payment_id",
             unique=True,
             postgresql_where=text(
-                "kind = 'PAYMENT_REMINDER' AND student_payment_id IS NOT NULL"
+                "kind = 'PAYMENT_REMINDER' AND student_payment_id IS NOT NULL "
+                "AND expires_at IS NULL"
             ),
         ),
         # A month begun with its fee unpaid, once per account and month.

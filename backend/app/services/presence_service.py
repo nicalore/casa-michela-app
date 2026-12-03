@@ -44,6 +44,7 @@ from app.services.pupil_lock import (
     pupil_of_presence,
 )
 from app.services.schedule_cascade import unschedule
+from app.services.two_hats import assert_not_available_as_teacher
 
 _ENTITY_LABEL: Final[Bilingual] = Bilingual(
     "la presenza",
@@ -237,6 +238,14 @@ class PresenceService:
             start_time,
             end_time,
             others,
+        )
+        await assert_not_available_as_teacher(
+            self.repository.session,
+            identity,
+            student_tax_code,
+            target_date,
+            start_time,
+            end_time,
         )
 
     async def _assert_student_exists(self, student_tax_code: str) -> None:
@@ -452,6 +461,14 @@ class PresenceService:
             payload.end_time,
             exclude_id=None,
         )
+        await assert_not_available_as_teacher(
+            self.repository.session,
+            identity,
+            student_tax_code,
+            payload.date,
+            payload.start_time,
+            payload.end_time,
+        )
 
         presence = Presence(
             student_tax_code=student_tax_code,
@@ -484,6 +501,12 @@ class PresenceService:
             ],
         )
         presence = await self.get_owned_or_404(identity, presence_id)
+        hours_before = (
+            presence.student_tax_code,
+            presence.date,
+            presence.start_time,
+            presence.end_time,
+        )
         await assert_may_book_for(
             self.repository.session,
             identity,
@@ -578,6 +601,22 @@ class PresenceService:
             payload.end_time,
             exclude_id=presence.id,
         )
+
+        # Unchanged hours stay editable, as they were before the rule.
+        if hours_before != (
+            presence.student_tax_code,
+            payload.date,
+            payload.start_time,
+            payload.end_time,
+        ):
+            await assert_not_available_as_teacher(
+                self.repository.session,
+                identity,
+                presence.student_tax_code,
+                payload.date,
+                payload.start_time,
+                payload.end_time,
+            )
 
         presence.date = payload.date
         presence.mode = payload.mode.value

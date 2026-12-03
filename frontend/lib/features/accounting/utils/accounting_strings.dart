@@ -64,7 +64,7 @@ String get kNoRoomForStretch => tr(
 
 String teachersCount(int count) => count == 1 ? tr('1 docente', '1 teacher') : tr('$count docenti', '$count teachers');
 
-String firstFinishesAt(int minutes) => tr('Il primo finisce alle ${clockOf(minutes)}.', 'The first one finishes at ${clockOf(minutes)}.');
+String firstFinishesAt(int minutes) => tr('Il primo finisce alle ${clockOf(minutes)}', 'The first one finishes at ${clockOf(minutes)}.');
 
 String confirmFrom(int minutes) => tr(
   'Si potrà confermare dalle ${clockOf(minutes)}, quando finirà l\'ultima lezione.',

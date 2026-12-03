@@ -1443,6 +1443,13 @@ class ApiService
       'date_to': formatDateOnly(dateTo),
     });
   }
+
+  Future<void> announceStandardHours({required DateTime effectiveFrom}) async
+  {
+    await _dio.post('/weekly-templates/announce', data: {
+      'effective_from': formatDateOnly(effectiveFrom),
+    });
+  }
   Future<AssociationSubjectItem> createAssociationSubject(String name, String area, String description) async
   {
     try

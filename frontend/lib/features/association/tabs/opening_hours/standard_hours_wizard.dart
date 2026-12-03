@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -240,23 +242,25 @@ class _StandardHoursWizardState extends State<StandardHoursWizard>
     return null;
   }
 
+  List<(int, String, BandDrafts)> get _allWrites => [
+    for (final group in _groups)
+      for (final weekday in group.weekdays)
+        for (final mode in kHoursModes) (weekday, mode, _draftsOf(group)[mode]!),
+  ];
+
+  List<(int, String, BandDrafts)> get _changedWrites => _allWrites.where((write)
+  {
+    final rows = _rowsOf(write.$1, write.$2);
+
+    return !draftsMatchRows(write.$3, rows) || rows.values.any((band) => band.length > 1);
+  }).toList();
+
   // Only changed weekdays and modes are written; with no change, all are re-applied from the date.
   List<(int, String, BandDrafts)> get _writes
   {
-    final all = [
-      for (final group in _groups)
-        for (final weekday in group.weekdays)
-          for (final mode in kHoursModes) (weekday, mode, _draftsOf(group)[mode]!),
-    ];
+    final changed = _changedWrites;
 
-    final changed = all.where((write)
-    {
-      final rows = _rowsOf(write.$1, write.$2);
-
-      return !draftsMatchRows(write.$3, rows) || rows.values.any((band) => band.length > 1);
-    }).toList();
-
-    return changed.isEmpty ? all : changed;
+    return changed.isEmpty ? _allWrites : changed;
   }
 
   Future<void> _save() async
@@ -269,6 +273,8 @@ class _StandardHoursWizardState extends State<StandardHoursWizard>
     setState(() => _isSaving = true);
 
     final effectiveFrom = parseDateString(_effectiveFromCtrl.text.trim());
+    // Re-applying unchanged hours tells nobody.
+    final changesHours = _changedWrites.isNotEmpty;
     var successCount = 0;
     final errors = <String>[];
 
@@ -349,6 +355,12 @@ class _StandardHoursWizardState extends State<StandardHoursWizard>
               '${modeLabel(mode).toLowerCase()}: ${readableApiError(e)}');
         }
       }
+    }
+
+    // One notice for the whole save.
+    if (changesHours && successCount > 0)
+    {
+      unawaited(_apiService.announceStandardHours(effectiveFrom: effectiveFrom).catchError((Object _) {}));
     }
 
     if (!mounted)

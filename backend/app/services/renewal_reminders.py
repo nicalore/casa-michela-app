@@ -163,6 +163,12 @@ def _hours_due_row(row: Notification) -> bool:
     )
 
 
+# Hours due and a package used up are told by episodes: one ends (expires_at set)
+# when paid, renewed or no longer due, and the next one is news, even deleted.
+def _episode_row(row: Notification) -> bool:
+    return row.kind == _PAYMENT and row.calendar_date is None
+
+
 def _key(row: Notification) -> _Key:
     return (
         row.kind,
@@ -557,9 +563,9 @@ async def sync(
                     Notification.withdrawn_at.is_(None),
                     Notification.student_payment_id.in_(packages),
                     Notification.calendar_date.in_(months),
+                    # Episodes not over yet, deleted or not.
                     and_(
                         Notification.kind == _PAYMENT,
-                        Notification.student_payment_id.is_(None),
                         Notification.calendar_date.is_(None),
                         Notification.expires_at.is_(None),
                     ),
@@ -574,11 +580,18 @@ async def sync(
 
     for row in rows:
         item = by_key.get(_key(row))
-        open_hours = _hours_due_row(row) and row.expires_at is None
+        open_episode = _episode_row(row) and row.expires_at is None
+        hours_again = (
+            open_episode
+            and _hours_due_row(row)
+            and sending
+            and item is not None
+            and _due_again(row, item, now)
+        )
 
-        # Paid, or due again: this notice is over, the next one is news.
-        if item is None or (open_hours and sending and _due_again(row, item, now)):
-            if open_hours:
+        # Paid, renewed, or due again: this notice is over, the next one is news.
+        if item is None or hours_again:
+            if open_episode:
                 row.expires_at = func.now()
 
             if row.withdrawn_at is None:
@@ -597,19 +610,27 @@ async def sync(
         row.title = worded(item.title, language)
         row.body = sentence(worded(item.body, language))
 
-    # Packages and months are told once; hours due until the notice is over, so a
-    # reader who deleted it hears again only of new hours or a week on.
+    # Months and packages running low are told once; episodes until they are
+    # over, so a reader who deleted one hears again only of the next.
     told = {
         _key(row)
         for row in rows
-        if not _hours_due_row(row) or row.expires_at is None
+        if not _episode_row(row) or row.expires_at is None
+    }
+    # A package used up again after an episode over is news however long ago.
+    again = {
+        _key(row)
+        for row in rows
+        if _episode_row(row)
+        and row.student_payment_id is not None
+        and row.expires_at is not None
     }
     await db.flush()
     batches = [await dismissals(db, [row for row in gone if row.read_at is None])]
 
     if sending:
         for item in wanted:
-            if item.key in told or not item.sendable:
+            if item.key in told or not (item.sendable or item.key in again):
                 continue
 
             batches.append(

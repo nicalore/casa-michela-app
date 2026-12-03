@@ -31,6 +31,14 @@ _SPAN_TITLE: Final[Bilingual] = Bilingual(
     "dal {first} al {last}",
     "The opening hours from {first} to {last} have changed",
 )
+_STANDARD_TITLE: Final[Bilingual] = Bilingual(
+    "C'è stata una modifica agli orari di apertura a partire dal {day}",
+    "The opening hours from {day} onwards have changed",
+)
+
+# Standard hours have no last day: told for the first week they apply.
+_STANDARD_DAYS: Final[int] = 7
+
 _BODY: Final[Bilingual] = Bilingual("Tocca per leggerla", "Tap to read it")
 _WEB_BODY: Final[Bilingual] = Bilingual("Clicca per leggerla", "Click to read it")
 
@@ -114,31 +122,22 @@ async def _replace(db: AsyncSession, first: date, ends: datetime) -> PushBatch:
     return await dismissals(db, [row for row in notifications if row.read_at is None])
 
 
-# Everyone but who made the change; gone once its last day is over.
-async def announce_hours_change(
+def _midnight_after(day: date) -> datetime:
+    return datetime.combine(day + timedelta(days=1), time(0), tzinfo=_ROME)
+
+
+# Everyone but who made the change.
+async def _tell(
     db: AsyncSession,
     first: date,
-    last: date,
+    ends: datetime,
     *,
     author: str,
-    today: date,
+    title: Bilingual,
+    body: Bilingual = _BODY,
+    web_body: Bilingual = _WEB_BODY,
 ) -> PushBatch:
-    if last < today:
-        return joined([])
-
-    ends = datetime.combine(last + timedelta(days=1), time(0), tzinfo=_ROME)
     replaced = await _replace(db, first, ends)
-    body, web_body = _BODY, _WEB_BODY
-
-    # One day: its new hours before the tap.
-    if first == last:
-        hours = await _hours(db, first)
-        body = Bilingual(f"{hours.it}. {_BODY.it}", f"{hours.en}. {_BODY.en}")
-        web_body = Bilingual(
-            f"{hours.it}. {_WEB_BODY.it}",
-            f"{hours.en}. {_WEB_BODY.en}",
-        )
-
     recipients = [
         account.tax_code
         for account in await reachable_identities(db)
@@ -152,11 +151,70 @@ async def announce_hours_change(
                 db,
                 recipients,
                 kind=_KIND,
-                title=_title(first, last),
+                title=title,
                 body=body,
                 web_body=web_body,
                 calendar=first,
                 expires_at=ends,
             ),
         ]
+    )
+
+
+# Gone once its last day is over.
+async def announce_hours_change(
+    db: AsyncSession,
+    first: date,
+    last: date,
+    *,
+    author: str,
+    today: date,
+) -> PushBatch:
+    if last < today:
+        return joined([])
+
+    body, web_body = _BODY, _WEB_BODY
+
+    # One day: its new hours before the tap.
+    if first == last:
+        hours = await _hours(db, first)
+        body = Bilingual(f"{hours.it}. {_BODY.it}", f"{hours.en}. {_BODY.en}")
+        web_body = Bilingual(
+            f"{hours.it}. {_WEB_BODY.it}",
+            f"{hours.en}. {_WEB_BODY.en}",
+        )
+
+    return await _tell(
+        db,
+        first,
+        _midnight_after(last),
+        author=author,
+        title=_title(first, last),
+        body=body,
+        web_body=web_body,
+    )
+
+
+async def announce_standard_change(
+    db: AsyncSession,
+    first: date,
+    *,
+    author: str,
+    today: date,
+) -> PushBatch:
+    if first < today:
+        return joined([])
+
+    label = _label(first)
+    last = first + timedelta(days=_STANDARD_DAYS - 1)
+
+    return await _tell(
+        db,
+        first,
+        _midnight_after(last),
+        author=author,
+        title=Bilingual(
+            _STANDARD_TITLE.it.format(day=label),
+            _STANDARD_TITLE.en.format(day=label),
+        ),
     )

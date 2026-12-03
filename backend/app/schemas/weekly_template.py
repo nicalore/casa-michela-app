@@ -32,6 +32,10 @@ class WeeklyTemplateUpdate(TimeRangeMixin, _EffectiveFromMixin):
     expected_updated_at: datetime | None = None
 
 
+class StandardHoursChanged(BaseModel):
+    effective_from: date
+
+
 class WeeklyTemplateResponse(WeeklyTemplateBase):
     model_config = ConfigDict(from_attributes=True)
 

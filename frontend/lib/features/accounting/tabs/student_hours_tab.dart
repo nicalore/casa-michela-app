@@ -38,6 +38,7 @@ import '../models/student_hours_items.dart';
 import '../models/teacher_hours_items.dart';
 import '../utils/accounting_jump.dart';
 import '../utils/accounting_strings.dart';
+import '../utils/summary_band.dart';
 import '../widgets/add_student_dialog.dart';
 import '../widgets/hours_table_parts.dart' show hoursDayLabelWidth, kHoursFirstMinute, kHoursLastMinute;
 import '../widgets/student_hours_table.dart';
@@ -88,6 +89,9 @@ class _StudentHoursTabState extends State<StudentHoursTab> with DestinationRefre
   // A later answer for another day or band drops an earlier one.
   int _request = 0;
 
+  // The day changed and no band was chosen for it yet.
+  bool _pickBand = false;
+
   Timer? _arrival;
 
   // Who is looked for by name: kept across days and bands.
@@ -109,8 +113,9 @@ class _StudentHoursTabState extends State<StudentHoursTab> with DestinationRefre
       _band = jump.band;
     }
 
+    _pickBand = jump == null;
     AccountingJumps.studentHours.asked.addListener(_jump);
-    unawaited(_load(pickOpenBand: jump == null));
+    unawaited(_load());
   }
 
   @override
@@ -148,6 +153,7 @@ class _StudentHoursTabState extends State<StudentHoursTab> with DestinationRefre
     {
       _day = jump.day;
       _band = jump.band;
+      _pickBand = false;
       _data = null;
     });
 
@@ -162,39 +168,63 @@ class _StudentHoursTabState extends State<StudentHoursTab> with DestinationRefre
 
   bool _isClosed(TimeBucket band) => unionOpeningWindow(_openings, _day, band) == null;
 
-  Future<void> _load({bool pickOpenBand = false}) async
+  // The band under way; a shut one gives way to the first open one after it, else the last open one.
+  TimeBucket _currentBand()
+  {
+    final TimeBucket current = _bandOf(romeNow());
+    final List<TimeBucket> open = [for (final band in TimeBucket.values) if (!_isClosed(band)) band];
+
+    if (!_isClosed(current) || open.isEmpty)
+    {
+      return current;
+    }
+
+    return open.firstWhere((band) => band.index >= current.index, orElse: () => open.last);
+  }
+
+  Future<void> _load() async
   {
     final int request = ++_request;
+    final DateTime day = _day;
     _arrival?.cancel();
     _today = _dateOf(romeNow());
 
     try
     {
-      final List<OpeningDayItem> openings = await _api.getOpeningDays(dateFrom: _day, dateTo: _day);
+      final Future<List<OpeningDayItem>> openings = _api.getOpeningDays(dateFrom: day, dateTo: day);
+
+      // A new day reads every band, to open on the one to look at.
+      final Future<List<StudentHoursBand>>? bands = _pickBand
+          ? Future.wait([for (final band in TimeBucket.values) _api.getStudentHours(day, band)])
+          : null;
+
+      await Future.wait([openings, ?bands]);
 
       if (!mounted || request != _request)
       {
         return;
       }
 
-      _openings = openings;
+      _openings = await openings;
 
-      // A shut band is not offered: the first open one after it, else the first open one at all.
-      if (pickOpenBand && _isClosed(_band))
+      final StudentHoursBand data;
+
+      if (bands != null)
       {
-        final List<TimeBucket> open = [for (final band in TimeBucket.values) if (!_isClosed(band)) band];
+        final List<StudentHoursBand> read = await bands;
 
-        if (open.isNotEmpty)
+        _band = bandToReview([for (final band in read) band.status]) ?? _currentBand();
+        _pickBand = false;
+        data = read[_band.index];
+      }
+      else
+      {
+        data = await _api.getStudentHours(day, _band);
+
+        if (!mounted || request != _request)
         {
-          _band = open.firstWhere((band) => band.index >= _band.index, orElse: () => open.last);
+          return;
         }
-      }
-
-      final StudentHoursBand data = await _api.getStudentHours(_day, _band);
-
-      if (!mounted || request != _request)
-      {
-        return;
       }
 
       setState(()
@@ -238,10 +268,11 @@ class _StudentHoursTabState extends State<StudentHoursTab> with DestinationRefre
     setState(()
     {
       _day = _dateOf(day);
+      _pickBand = true;
       _data = null;
     });
 
-    unawaited(_load(pickOpenBand: true));
+    unawaited(_load());
   }
 
   void _showBand(int index)
@@ -249,6 +280,7 @@ class _StudentHoursTabState extends State<StudentHoursTab> with DestinationRefre
     setState(()
     {
       _band = TimeBucket.values[index];
+      _pickBand = false;
       _data = null;
     });
 

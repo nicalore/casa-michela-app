@@ -35,6 +35,7 @@ from app.services.lesson_guard import (
 from app.services.opening_window import assert_within_opening
 from app.services.schedule_cascade import unassign, unschedule
 from app.services.teacher_band_mode import rehome_online_lessons, settle_teacher_days
+from app.services.two_hats import assert_not_booked_as_pupil
 
 _ENTITY_LABEL: Final[Bilingual] = Bilingual(
     "le disponibilità",
@@ -308,6 +309,14 @@ class AvailabilityService:
             payload.end_time,
             exclude_id=None,
         )
+        await assert_not_booked_as_pupil(
+            self.repository.session,
+            identity,
+            teacher_tax_code,
+            payload.date,
+            payload.start_time,
+            payload.end_time,
+        )
 
         availability = Availability(
             teacher_tax_code=teacher_tax_code,
@@ -345,6 +354,12 @@ class AvailabilityService:
             payload.teacher_tax_code or availability.teacher_tax_code,
         )
         before = (availability.teacher_tax_code, availability.date)
+        hours_before = (
+            availability.teacher_tax_code,
+            availability.date,
+            availability.start_time,
+            availability.end_time,
+        )
 
         assert_not_stale(
             availability,
@@ -410,6 +425,22 @@ class AvailabilityService:
             payload.end_time,
             exclude_id=availability.id,
         )
+
+        # Unchanged hours stay editable, as they were before the rule.
+        if hours_before != (
+            availability.teacher_tax_code,
+            payload.date,
+            payload.start_time,
+            payload.end_time,
+        ):
+            await assert_not_booked_as_pupil(
+                self.repository.session,
+                identity,
+                availability.teacher_tax_code,
+                payload.date,
+                payload.start_time,
+                payload.end_time,
+            )
 
         availability.date = payload.date
         availability.mode = payload.mode.value
