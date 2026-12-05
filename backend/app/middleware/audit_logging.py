@@ -15,7 +15,10 @@ from app.core.audit import (
     decode_payload,
     log_audit_entry,
     resolve_actor,
+    resolve_device,
+    resolve_ip,
     resolve_role,
+    resolve_session,
     resolve_target,
 )
 
@@ -97,6 +100,9 @@ async def _record(
                 SUCCESS_OUTCOME if status_code < _ERROR_STATUS else FAILURE_OUTCOME
             ),
             status_code=status_code,
+            ip=resolve_ip(request),
+            session=resolve_session(request, rule, payload),
+            device=resolve_device(request),
             target=resolve_target(
                 rule,
                 request.scope.get("path_params", {}),

@@ -39,4 +39,8 @@ class AuditEntry:
     operation: str
     outcome: str
     status_code: int
+    # Where the request came from: which address, which sign-in, which browser or app.
+    ip: str
+    session: str
+    device: str
     target: str

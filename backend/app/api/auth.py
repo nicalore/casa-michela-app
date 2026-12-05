@@ -19,6 +19,7 @@ from app.api.current_account import (
 )
 from app.api.dependencies import DbSession
 from app.api.rbac import worn_role
+from app.core.audit import AUDIT_SESSION_KEY
 from app.core.client_device import (
     DEVICE_KEY_HEADER,
     FORM_FACTOR_HEADER,
@@ -187,6 +188,7 @@ async def login(
             password=request.password,
             device=device,
         )
+        setattr(http_request.state, AUDIT_SESSION_KEY, result.session_id)
         told = await device_seen(
             db,
             result.account_tax_code,

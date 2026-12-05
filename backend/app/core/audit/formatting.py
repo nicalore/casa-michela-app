@@ -10,6 +10,11 @@ OPERATION_WIDTH: Final[int] = 38
 _OUTCOME_WIDTH: Final[int] = 7
 # The "http" header is wider than any status code.
 _STATUS_WIDTH: Final[int] = 4
+# The longest IPv4 address; an IPv6 one widens its own row.
+_IP_WIDTH: Final[int] = 15
+SESSION_WIDTH: Final[int] = 8
+# "Chrome su ChromeOS"; "Samsung Internet su Android" widens its own row.
+_DEVICE_WIDTH: Final[int] = 18
 # Last column: padding it would only leave trailing blanks.
 _TARGET_WIDTH: Final[int] = 0
 
@@ -20,6 +25,9 @@ _WIDTHS: Final[tuple[int, ...]] = (
     OPERATION_WIDTH,
     _OUTCOME_WIDTH,
     _STATUS_WIDTH,
+    _IP_WIDTH,
+    SESSION_WIDTH,
+    _DEVICE_WIDTH,
     _TARGET_WIDTH,
 )
 
@@ -36,7 +44,18 @@ def _row(values: tuple[str, ...]) -> str:
 
 
 AUDIT_HEADER: Final[str] = _row(
-    ("timestamp", "actor", "role", "operation", "outcome", "http", "target"),
+    (
+        "timestamp",
+        "actor",
+        "role",
+        "operation",
+        "outcome",
+        "http",
+        "ip",
+        "session",
+        "device",
+        "target",
+    ),
 )
 
 
@@ -49,6 +68,9 @@ def format_audit_line(entry: AuditEntry) -> str:
             entry.operation,
             entry.outcome,
             str(entry.status_code),
+            entry.ip or EMPTY_VALUE,
+            entry.session or EMPTY_VALUE,
+            entry.device or EMPTY_VALUE,
             entry.target or EMPTY_VALUE,
         ),
     )

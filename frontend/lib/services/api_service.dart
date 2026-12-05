@@ -508,15 +508,11 @@ class ApiService
     unawaited(SessionService.saveRole(role));
   }
 
-  // Login and refresh name the device for the sessions list; every request names the language for the server's texts.
+  // Every request names the language for the server's texts and the device for the audit;
+  // login and refresh also give the device key, for the sessions list.
   void _describeClient(RequestOptions options)
   {
     options.headers['Accept-Language'] = AppLanguages.current.value.key;
-
-    if (options.path != '/auth/login' && options.path != '/auth/refresh')
-    {
-      return;
-    }
 
     _formFactor ??= clientFormFactor();
 
@@ -528,6 +524,11 @@ class ApiService
     if (_appUserAgent != null)
     {
       options.headers['User-Agent'] = _appUserAgent;
+    }
+
+    if (options.path != '/auth/login' && options.path != '/auth/refresh')
+    {
+      return;
     }
 
     final String? deviceKey = ClientDeviceKey.value;

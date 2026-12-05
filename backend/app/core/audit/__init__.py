@@ -1,9 +1,12 @@
 from app.core.audit.actor import (
     ANONYMOUS_ACTOR,
     AUDIT_ACTOR_KEY,
+    AUDIT_SESSION_KEY,
     resolve_actor,
     resolve_role,
+    resolve_session,
 )
+from app.core.audit.client import resolve_device, resolve_ip
 from app.core.audit.formatting import (
     AUDIT_HEADER,
     EMPTY_VALUE,
@@ -38,6 +41,7 @@ __all__ = [
     "AUDIT_ACTOR_KEY",
     "AUDIT_HEADER",
     "AUDIT_RULES",
+    "AUDIT_SESSION_KEY",
     "EMPTY_VALUE",
     "FAILURE_OUTCOME",
     "IGNORED_ROUTES",
@@ -57,6 +61,9 @@ __all__ = [
     "format_audit_line",
     "log_audit_entry",
     "resolve_actor",
+    "resolve_device",
+    "resolve_ip",
     "resolve_role",
+    "resolve_session",
     "resolve_target",
 ]
