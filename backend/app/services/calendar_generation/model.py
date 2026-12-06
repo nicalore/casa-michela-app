@@ -361,9 +361,14 @@ def candidate_starts(instance: Instance) -> Starts:
     return starts
 
 
-# In two from an hour up, and only while no lesson holds a part of it.
-def is_divisible(booking: Booking) -> bool:
-    return booking.slots >= 2 * PART_SLOTS and not booking.begun
+# In two from an hour up, never online, and only while no lesson holds a
+# part of it.
+def is_divisible(instance: Instance, booking: Booking) -> bool:
+    return (
+        booking.slots >= 2 * PART_SLOTS
+        and not booking.begun
+        and instance.students[booking.student].mode == PRESENCE
+    )
 
 
 # Where each teacher could hold the first part of a booking and where the
@@ -376,7 +381,7 @@ def part_starts(instance: Instance) -> Parts:
     open_to: dict[str, set[tuple[int, int]]] = {}
 
     for teacher, booking in _qualified(instance):
-        if not is_divisible(booking):
+        if not is_divisible(instance, booking):
             continue
 
         for slots in range(PART_SLOTS, booking.slots - PART_SLOTS + 1):

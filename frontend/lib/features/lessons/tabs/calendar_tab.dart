@@ -674,6 +674,25 @@ class _CalendarTabState extends State<CalendarTab>
     );
   }
 
+  // Nothing can start in it any more, so a draft would change nothing.
+  bool get _isBandOver => hasBegun(_day, TimeOfDay(hour: _bandEnd ~/ 60, minute: _bandEnd % 60), _now);
+
+  // Its hours confirmed, or the band over.
+  String? get _shutReason
+  {
+    if (!(_publication?.hoursConfirmed ?? false) && !_isBandOver)
+    {
+      return null;
+    }
+
+    return tr(
+      'Il calendario non può più essere modificato. '
+          'Eventuali correzioni devono essere inserite dal riepilogo giornaliero della Contabilità.',
+      'The calendar can no longer be edited. '
+          'Any corrections must be entered from the daily summary in Accounting.',
+    );
+  }
+
   Map<String, LaneRoomLabel> _roomLabelsFor(List<CalendarLane> lanes)
   {
     return laneRoomLabels(
@@ -1047,6 +1066,7 @@ class _CalendarTabState extends State<CalendarTab>
             competentTeachers: teachersWhoCouldTeach(index, payload),
             windows: dragWindows(index, payload),
             femaleTaxCodes: index.femaleTaxCodes,
+            stretches: pupilStretches(index, payload),
           );
 
     if (payload == null)
@@ -1932,6 +1952,7 @@ class _CalendarTabState extends State<CalendarTab>
           xOf: metrics.xOf,
           trackWidth: metrics.trackWidth,
           widthOf: (lesson) => lessonCaptionWidth(context, lesson, widget.ministrySubjects),
+          narrowestOf: (lesson) => lessonCaptionNarrowest(context, lesson),
           linesOf: (lesson, width) => lessonCaptionLines(context, lesson, widget.ministrySubjects, width),
         ),
     };
@@ -3004,6 +3025,7 @@ class _CalendarTabState extends State<CalendarTab>
             label: tr('MODIFICA CALENDARIO', 'EDIT CALENDAR'),
             icon: Icons.edit_outlined,
             busy: _isPublishing,
+            disabledReason: _shutReason,
             width: _isDense ? null : _publishedActionWidth,
             height: _actionHeight,
             fontSize: _actionFontSize,

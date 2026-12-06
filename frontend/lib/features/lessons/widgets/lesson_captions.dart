@@ -22,6 +22,10 @@ const double _captionSpacing = 14;
 const double _iconSize = 13;
 const double _iconGap = 5;
 
+const double _wordsSize = 11.5;
+
+const double _personIconSize = 12;
+
 const double _padLeft = 4;
 const double _padRight = 7;
 
@@ -46,12 +50,37 @@ int captionLinesOf(Map<int, CaptionSpot>? spots)
   return spots == null || spots.isEmpty ? 0 : spots.values.map((spot) => spot.line + spot.lines).reduce(math.max);
 }
 
+TextStyle get _base => GoogleFonts.plusJakartaSans(fontSize: _wordsSize, fontWeight: FontWeight.w600, height: 1.2);
+
+// The icon is a widget, not a glyph: the icon font sits on the baseline, above the middle of the words.
+TextSpan _personWords(LessonItem lesson)
+{
+  return TextSpan(
+    style: _base.copyWith(color: AppTheme.trialInk),
+    children: [
+      WidgetSpan(
+        alignment: PlaceholderAlignment.middle,
+        child: Icon(
+          Icons.person_outline_rounded,
+          size: _personIconSize,
+          color: AppTheme.trialMutedText.withValues(alpha: 0.6),
+        ),
+      ),
+      TextSpan(text: '\u00A0${lessonTitle(lesson)}'),
+    ],
+  );
+}
+
+const List<PlaceholderDimensions> _personIcon = [
+  PlaceholderDimensions(size: Size.square(_personIconSize), alignment: PlaceholderAlignment.middle),
+];
+
 TextSpan _captionSpan(LessonItem lesson, List<MinistrySubjectItem> ministrySubjects)
 {
   final accent = lessonAccent(lesson.mode);
   final topic = lessonTopic(lesson, ministrySubjects);
 
-  final base = GoogleFonts.plusJakartaSans(fontSize: 11.5, fontWeight: FontWeight.w600, height: 1.2);
+  final base = _base;
   final quiet = base.copyWith(color: AppTheme.trialMutedText);
 
   return TextSpan(
@@ -64,23 +93,61 @@ TextSpan _captionSpan(LessonItem lesson, List<MinistrySubjectItem> ministrySubje
       const TextSpan(text: '  '),
       TextSpan(text: topic.discipline, style: base.copyWith(fontWeight: FontWeight.w700, color: AppTheme.trialOceanText)),
       if (topic.subject case final subject?) TextSpan(text: ' ($subject)', style: quiet.copyWith(fontSize: 11)),
-      // Wrapping, the icon and the name keep together.
       const TextSpan(text: '  '),
-      iconGlyphSpan(Icons.person_outline_rounded, quiet.copyWith(color: AppTheme.trialMutedText.withValues(alpha: 0.6))),
-      TextSpan(text: '\u00A0${lessonTitle(lesson).replaceAll(' ', '\u00A0')}', style: base.copyWith(color: AppTheme.trialInk)),
+      // One piece, so wrapping never parts the icon from the name. Unscaled: the caption scales its widgets.
+      WidgetSpan(
+        alignment: PlaceholderAlignment.baseline,
+        baseline: TextBaseline.alphabetic,
+        child: Text.rich(_personWords(lesson), textScaler: TextScaler.noScaling, maxLines: 1, softWrap: false),
+      ),
     ],
   );
+}
+
+// Text.rich scales its widgets like the words around them.
+double _widgetScale(BuildContext context) => MediaQuery.textScalerOf(context).scale(_wordsSize) / _wordsSize;
+
+// The person piece, unscaled.
+TextPainter _personPainter(LessonItem lesson)
+{
+  return TextPainter(
+    text: _personWords(lesson),
+    maxLines: 1,
+    textDirection: TextDirection.ltr,
+  )
+    ..setPlaceholderDimensions(_personIcon)
+    ..layout();
+}
+
+// Measures the caption as Text.rich lays it out.
+TextPainter _captionPainter(BuildContext context, LessonItem lesson, List<MinistrySubjectItem> ministrySubjects, {int? maxLines})
+{
+  final scaler = MediaQuery.textScalerOf(context);
+  final scale = _widgetScale(context);
+
+  final person = _personPainter(lesson);
+
+  final dimensions = PlaceholderDimensions(
+    size: person.size * scale,
+    alignment: PlaceholderAlignment.baseline,
+    baseline: TextBaseline.alphabetic,
+    baselineOffset: person.computeDistanceToActualBaseline(TextBaseline.alphabetic) * scale,
+  );
+
+  person.dispose();
+
+  return TextPainter(
+    text: _captionSpan(lesson, ministrySubjects),
+    maxLines: maxLines,
+    textDirection: TextDirection.ltr,
+    textScaler: scaler,
+  )..setPlaceholderDimensions([dimensions]);
 }
 
 // As drawn inside [BlockTexts], at the text scale of [context].
 double lessonCaptionWidth(BuildContext context, LessonItem lesson, List<MinistrySubjectItem> ministrySubjects)
 {
-  final painter = TextPainter(
-    text: _captionSpan(lesson, ministrySubjects),
-    maxLines: 1,
-    textDirection: TextDirection.ltr,
-    textScaler: MediaQuery.textScalerOf(context),
-  )..layout();
+  final painter = _captionPainter(context, lesson, ministrySubjects, maxLines: 1)..layout();
 
   final width = painter.width;
 
@@ -89,14 +156,21 @@ double lessonCaptionWidth(BuildContext context, LessonItem lesson, List<Ministry
   return _chrome + width;
 }
 
+// Never so narrow that the name, which does not break, is cut.
+double lessonCaptionNarrowest(BuildContext context, LessonItem lesson)
+{
+  final person = _personPainter(lesson);
+  final width = _chrome + person.width * _widgetScale(context);
+
+  person.dispose();
+
+  return math.max(_narrowestCaption, width);
+}
+
 // The lines the words take in a caption [width] wide.
 int lessonCaptionLines(BuildContext context, LessonItem lesson, List<MinistrySubjectItem> ministrySubjects, double width)
 {
-  final painter = TextPainter(
-    text: _captionSpan(lesson, ministrySubjects),
-    textDirection: TextDirection.ltr,
-    textScaler: MediaQuery.textScalerOf(context),
-  )..layout(maxWidth: math.max(1, width - _chrome));
+  final painter = _captionPainter(context, lesson, ministrySubjects)..layout(maxWidth: math.max(1, width - _chrome));
 
   final lines = painter.computeLineMetrics().length;
 
@@ -111,6 +185,7 @@ Map<int, CaptionSpot> placeLessonCaptions(
   required double Function(int minutes) xOf,
   required double trackWidth,
   required double Function(LessonItem lesson) widthOf,
+  required double Function(LessonItem lesson) narrowestOf,
   required int Function(LessonItem lesson, double width) linesOf,
 })
 {
@@ -134,7 +209,7 @@ Map<int, CaptionSpot> placeLessonCaptions(
   for (final lesson in ordered)
   {
     final natural = widthOf(lesson);
-    final narrowest = math.min(natural, _narrowestCaption);
+    final narrowest = math.min(natural, narrowestOf(lesson));
     final left = math.max(0.0, math.min(xOf(lesson.startMinutes) + kBlockSideGap, trackWidth - narrowest));
     final width = math.min(natural, trackWidth - left);
     final wraps = width < natural;

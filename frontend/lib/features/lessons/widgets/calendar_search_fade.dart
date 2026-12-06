@@ -47,6 +47,8 @@ mixin CalendarSearchMarks<T extends StatefulWidget> on State<T> implements Searc
 
   bool isFoundBy(CalendarSearch search);
 
+  // What the card shows, kept by every build that can change it: a card born or updated
+  // during a search would otherwise never repaint when the search goes.
   ({bool found, bool missed}) _marks = (found: false, missed: false);
 
   SearchRevealState? _revealer;
@@ -74,6 +76,7 @@ mixin CalendarSearchMarks<T extends StatefulWidget> on State<T> implements Searc
   void initState()
   {
     super.initState();
+    _marks = searchMarks;
     searchOf(widget)?.addListener(_remark);
     _revealer = SearchReveal.maybeOf(context);
     _revealer?.enrol(this);
@@ -89,6 +92,8 @@ mixin CalendarSearchMarks<T extends StatefulWidget> on State<T> implements Searc
       searchOf(oldWidget)?.removeListener(_remark);
       searchOf(widget)?.addListener(_remark);
     }
+
+    _marks = searchMarks;
   }
 
   @override

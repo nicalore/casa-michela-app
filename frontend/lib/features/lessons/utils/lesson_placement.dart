@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import '../../../core/language/app_language.dart';
 import '../../../core/utils/time_bucket.dart';
 import '../../../core/utils/week_range.dart';
+import '../../../core/utils/word_lists.dart';
 import '../../association/models/association_subject_item.dart';
 import '../../association/models/study_program_item.dart';
 import '../../people/models/person_item.dart';
@@ -433,24 +434,44 @@ class CarriedRequest
 
   final Set<String> femaleTaxCodes;
 
+  // The pupil's stretches before the hours already taken come off: shown while carrying.
+  final List<(int, int)> stretches;
+
   const CarriedRequest({
     required this.payload,
     this.competentTeachers = const {},
     this.windows = const [],
     this.femaleTaxCodes = const {},
+    this.stretches = const [],
   });
 
   bool get femalePupils
   {
-    final Set<String> pupils = switch (payload)
-    {
-      BookingDragPayload(:final entry) => {entry.presence.studentTaxCode},
-      LessonDragPayload(:final lesson) => lesson.studentTaxCodes,
-      ActivityDragPayload() => const {},
-    };
+    final pupils = _pupilsOf(payload);
 
     return pupils.isNotEmpty && femaleTaxCodes.containsAll(pupils);
   }
+
+  // "Anna Rossi", "Anna Rossi e Luca Bianchi"; empty for an activity.
+  String get pupilNames
+  {
+    return switch (payload)
+    {
+      BookingDragPayload(:final entry) => entry.presence.student.fullName,
+      LessonDragPayload(:final lesson) => joinWithAnd([for (final link in lesson.bookings) link.presence.student.fullName]),
+      ActivityDragPayload() => '',
+    };
+  }
+}
+
+Set<String> _pupilsOf(CalendarDragPayload payload)
+{
+  return switch (payload)
+  {
+    BookingDragPayload(:final entry) => {entry.presence.studentTaxCode},
+    LessonDragPayload(:final lesson) => lesson.studentTaxCodes,
+    ActivityDragPayload() => const {},
+  };
 }
 
 // [shortest]: the least time a stretch must share with the pupil's hours to take the lesson.
@@ -502,25 +523,13 @@ List<(int, int)> intersectWindows(List<(int, int)> first, List<(int, int)> secon
   ];
 }
 
-// Drop windows: the pupil's stretches for a booking, the common ones for a multi-pupil lesson,
-// less the hours the pupil is already in a lesson; a carried lesson leaves its own free.
-List<(int, int)> dragWindows(CalendarDayIndex index, CalendarDragPayload payload)
+// The pupil's stretches for a booking, the common ones for a multi-pupil lesson; none for an activity.
+List<(int, int)> pupilStretches(CalendarDayIndex index, CalendarDragPayload payload)
 {
-  List<(int, int)> free(List<(int, int)> windows, Set<String> students, {int? lessonId})
-  {
-    final taken = [
-      for (final student in students)
-        for (final lesson in index.lessonsByStudent[student] ?? const <LessonItem>[])
-          if (lesson.id != lessonId) (lesson.startMinutes, lesson.endMinutes),
-    ];
-
-    return [for (final window in windows) ...subtractSpans([window], taken)];
-  }
-
   switch (payload)
   {
     case BookingDragPayload(:final entry):
-      return free(entry.windowsIn(index.bandStart, index.bandEnd), {entry.presence.studentTaxCode});
+      return entry.windowsIn(index.bandStart, index.bandEnd);
 
     case LessonDragPayload(:final lesson):
       List<(int, int)>? common;
@@ -536,11 +545,26 @@ List<(int, int)> dragWindows(CalendarDayIndex index, CalendarDragPayload payload
         common = common == null ? own : intersectWindows(common, own);
       }
 
-      return free(common ?? const [], lesson.studentTaxCodes, lessonId: lesson.id);
+      return common ?? const [];
 
     case ActivityDragPayload():
       return const [];
   }
+}
+
+// Drop windows: the pupil's stretches less the hours the pupil is already in a lesson; a carried
+// lesson leaves its own free.
+List<(int, int)> dragWindows(CalendarDayIndex index, CalendarDragPayload payload)
+{
+  final int? carriedLesson = payload is LessonDragPayload ? payload.lesson.id : null;
+
+  final taken = [
+    for (final student in _pupilsOf(payload))
+      for (final lesson in index.lessonsByStudent[student] ?? const <LessonItem>[])
+        if (lesson.id != carriedLesson) (lesson.startMinutes, lesson.endMinutes),
+  ];
+
+  return [for (final window in pupilStretches(index, payload)) ...subtractSpans([window], taken)];
 }
 
 class LessonDragPayload extends CalendarDragPayload
@@ -1476,9 +1500,10 @@ LessonPlacement planDrop(
 
   final last = math.min(within?.$2 ?? index.bandEnd, index.bandEnd);
   final shortest = minimumLessonMinutes(entry.booking.duration);
-  final start = math.min(startMinutes, last - shortest);
+  final pushed = math.min(startMinutes, last - shortest);
+  final (start, end) = _squeezedIntoHours(lane, entry.presence.mode, pushed, pushed + drag.minutes, shortest);
   final ceiling = math.min(_roomAt(index, lane, entry, start), last - start);
-  final minutes = snapQuarterDown(drag.minutes.clamp(0, ceiling));
+  final minutes = snapQuarterDown((end - start).clamp(0, ceiling));
 
   // Too little room: its whole length, never past the end, so the refusal names what is in the way.
   return validatePlacement(
@@ -1512,6 +1537,59 @@ int _grownEnd(CalendarDayIndex index, TeacherLane lane, SchedulableBooking entry
   final grown = snapQuarterDown(math.min(host.minutes + minutes, ceiling));
 
   return grown > host.minutes ? host.startMinutes + grown : host.endMinutes;
+}
+
+// [start, end) pushed over an end of the teacher's hours is squeezed against it, as against the
+// band's, never under [shortest]: inside the stretch it overlaps the most. In presence only the
+// hours offered in presence hold a lesson, online either kind. Left as it is when it already fits,
+// overlaps no stretch, or the stretch is too short for it.
+(int, int) _squeezedIntoHours(TeacherLane lane, String mode, int start, int end, int shortest)
+{
+  final stretches = [
+    for (final slot in lane.availabilities)
+      if (mode == kOnlineMode || slot.mode == kPresenceMode)
+        (minutesOfTimeOfDay(slot.startTime), minutesOfTimeOfDay(slot.endTime)),
+  ];
+
+  if (stretches.any((stretch) => stretch.$1 <= start && end <= stretch.$2))
+  {
+    return (start, end);
+  }
+
+  (int, int)? held;
+  var most = 0;
+
+  for (final stretch in stretches)
+  {
+    final int shared = math.min(end, stretch.$2) - math.max(start, stretch.$1);
+
+    if (shared > most)
+    {
+      most = shared;
+      held = stretch;
+    }
+  }
+
+  if (held == null || held.$2 - held.$1 < shortest)
+  {
+    return (start, end);
+  }
+
+  var (first, last) = (start, end);
+
+  if (last > held.$2)
+  {
+    last = held.$2;
+    first = math.min(first, last - shortest);
+  }
+
+  if (first < held.$1)
+  {
+    first = held.$1;
+    last = math.max(last, first + shortest);
+  }
+
+  return (first, last);
 }
 
 int _roomAt(CalendarDayIndex index, TeacherLane lane, SchedulableBooking entry, int startMinutes, {int? ignoring})
@@ -1610,6 +1688,13 @@ LessonPlacement planMove(
   {
     start = first;
     end = math.max(end, start + shortest);
+  }
+
+  final lane = index.lanesByTeacher[teacherTaxCode];
+
+  if (lane != null)
+  {
+    (start, end) = _squeezedIntoHours(lane, lesson.mode, start, end, shortest);
   }
 
   if (lesson.isLocked)

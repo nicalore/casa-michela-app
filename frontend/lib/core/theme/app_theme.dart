@@ -165,6 +165,9 @@ abstract final class AppTheme
     stops: [0.15, 0.95],
   );
 
+  // The carried pupil's hours under the calendar's hour labels: the greeting's, lit up in the dark.
+  static LinearGradient get pupilHoursGradient => greetingGradient;
+
   // The same as a fill under white text: deep in both modes.
   static LinearGradient get greetingFillGradient => LinearGradient(
     colors: [oceanFill, secondAccent],

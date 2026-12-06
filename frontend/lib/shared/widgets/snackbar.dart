@@ -82,6 +82,24 @@ class _SnackBarStyle
   }
 }
 
+// Over every page and dialog, outside what a dialog snapshots and blurs behind it: a banner
+// caught in that picture would stay there, blurred, after leaving.
+final GlobalKey<OverlayState> _bannerOverlay = GlobalKey<OverlayState>(debugLabel: 'banners');
+
+class BannerLayer extends StatelessWidget
+{
+  const BannerLayer({super.key});
+
+  @override
+  Widget build(BuildContext context) => Overlay(key: _bannerOverlay);
+}
+
+// The banners' layer where the app has one, else the root overlay: over the dialogs either way.
+OverlayState bannerOverlayOf(BuildContext context)
+{
+  return _bannerOverlay.currentState ?? Overlay.of(context, rootOverlay: true);
+}
+
 class SnackBarButton
 {
   final String label;
@@ -110,8 +128,8 @@ abstract final class CustomSnackBar
   {
     dismiss();
 
-    // Root overlay: a page's overlay puts the banner under a dialog, blurred by its backdrop.
-    final overlay = Overlay.of(context, rootOverlay: true);
+    // Not a page's overlay: that puts the banner under a dialog, blurred by its backdrop.
+    final overlay = bannerOverlayOf(context);
     late OverlayEntry entry;
 
     final key = GlobalKey<_SnackBarAnimationWidgetState>();

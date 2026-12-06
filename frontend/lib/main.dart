@@ -27,6 +27,7 @@ import 'services/account_language.dart';
 import 'services/api_service.dart';
 import 'services/seen_tours.dart';
 import 'shared/widgets/dialog_components.dart';
+import 'shared/widgets/snackbar.dart';
 
 void main() async 
 {
@@ -110,6 +111,7 @@ class CasaMichelaApp extends StatelessWidget
                     fit: StackFit.expand,
                     children: [
                       RepaintBoundary(key: dialogBackdropKey, child: child!),
+                      const BannerLayer(),
                       const NotificationToastLayer(),
                     ],
                   ),

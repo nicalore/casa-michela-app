@@ -194,11 +194,15 @@ def _placement_refusal(
 
 # Whole, or where it may be split in two parts of half an hour at least, one
 # right after the other.
-def _is_covered(booking: Booking, lessons: list[tuple[str, int, int]]) -> bool:
+def _is_covered(
+    instance: Instance,
+    booking: Booking,
+    lessons: list[tuple[str, int, int]],
+) -> bool:
     if len(lessons) == 1:
         return lessons[0][2] == booking.slots
 
-    if len(lessons) != 2 or not is_divisible(booking):
+    if len(lessons) != 2 or not is_divisible(instance, booking):
         return False
 
     (_, first, early), (_, second, late) = sorted(
@@ -241,7 +245,7 @@ def evaluate(
     for booking_id, lessons in assignment.items():
         booking = instance.bookings[booking_id]
 
-        if not _is_covered(booking, lessons):
+        if not _is_covered(instance, booking, lessons):
             return None, f"{booking_id}: neither whole nor in two parts in a row"
 
         if len(lessons) > 1:

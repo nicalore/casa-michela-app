@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -31,6 +32,9 @@ const double _stillness = 4;
 
 // From the card to the details: long enough to cross the gap between them.
 const Duration _leaveGrace = Duration(milliseconds: 180);
+
+// A fade out that has not ended by then (its ticker muted) ends at once.
+const Duration _fadeLimit = Duration(milliseconds: 400);
 
 const String _empty = '—';
 
@@ -245,7 +249,7 @@ class _DetailsPlace extends SingleChildLayoutDelegate
 }
 
 // Opens [details] beside [child] once the pointer has rested on it for [kRequestDetailsWait];
-// leaving both, or pressing to drag, closes them.
+// leaving both, or pressing to drag, closes them. One at a time on the page.
 class CalendarDetailsHover extends StatefulWidget
 {
   final WidgetBuilder details;
@@ -259,13 +263,23 @@ class CalendarDetailsHover extends StatefulWidget
 
 class _CalendarDetailsHoverState extends State<CalendarDetailsHover> with SingleTickerProviderStateMixin
 {
+  // The one whose details are open.
+  static _CalendarDetailsHoverState? _open;
+
   final OverlayPortalController _portal = OverlayPortalController();
+
+  final GlobalKey _detailsKey = GlobalKey();
 
   late final AnimationController _fade;
 
   Timer? _wait;
   Timer? _grace;
+  Timer? _fadeOut;
   Offset? _restingAt;
+
+  // Every pointer event while waiting or open: a missed exit must not leave the details behind.
+  bool _following = false;
+  Offset? _pointer;
 
   @override
   void initState()
@@ -278,10 +292,81 @@ class _CalendarDetailsHoverState extends State<CalendarDetailsHover> with Single
   @override
   void dispose()
   {
+    _follow(false);
     _wait?.cancel();
     _grace?.cancel();
+    _fadeOut?.cancel();
+
+    if (_open == this)
+    {
+      _open = null;
+    }
+
     _fade.dispose();
     super.dispose();
+  }
+
+  void _follow(bool on)
+  {
+    if (on == _following)
+    {
+      return;
+    }
+
+    _following = on;
+
+    final router = GestureBinding.instance.pointerRouter;
+
+    if (on)
+    {
+      router.addGlobalRoute(_onPointer);
+    }
+    else
+    {
+      router.removeGlobalRoute(_onPointer);
+      _pointer = null;
+    }
+  }
+
+  static Rect? _rectOf(RenderObject? box)
+  {
+    if (box is! RenderBox || !box.attached || !box.hasSize)
+    {
+      return null;
+    }
+
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  bool _covers(Offset position)
+  {
+    final Rect? anchor = mounted ? _rectOf(context.findRenderObject()) : null;
+    final Rect? details = _rectOf(_detailsKey.currentContext?.findRenderObject());
+
+    return (anchor?.contains(position) ?? false) || (details?.contains(position) ?? false);
+  }
+
+  void _onPointer(PointerEvent event)
+  {
+    if (event is PointerRemovedEvent)
+    {
+      _leave();
+
+      return;
+    }
+
+    if (event is! PointerHoverEvent && event is! PointerMoveEvent)
+    {
+      return;
+    }
+
+    _pointer = event.position;
+
+    // Only ever closes: opening stays with the regions, which know what lies on top.
+    if (!_covers(event.position) && !(_grace?.isActive ?? false))
+    {
+      _leave();
+    }
   }
 
   void _rest(Offset position)
@@ -303,15 +388,30 @@ class _CalendarDetailsHoverState extends State<CalendarDetailsHover> with Single
     _restingAt = position;
     _wait?.cancel();
     _wait = Timer(kRequestDetailsWait, _show);
+    _follow(true);
   }
 
   void _show()
   {
-    if (!mounted)
+    final Offset? pointer = _pointer;
+
+    if (!mounted || (pointer != null && !_covers(pointer)))
     {
+      _leave();
+
       return;
     }
 
+    final other = _open;
+
+    if (other != null && other != this)
+    {
+      other._close();
+    }
+
+    _open = this;
+    _fadeOut?.cancel();
+    _follow(true);
     _portal.show();
 
     if (VisualEffects.on)
@@ -334,6 +434,10 @@ class _CalendarDetailsHoverState extends State<CalendarDetailsHover> with Single
       _grace?.cancel();
       _grace = Timer(_leaveGrace, _hide);
     }
+    else
+    {
+      _follow(false);
+    }
   }
 
   void _stay() => _grace?.cancel();
@@ -346,13 +450,14 @@ class _CalendarDetailsHoverState extends State<CalendarDetailsHover> with Single
 
     if (!_portal.isShowing)
     {
+      _follow(false);
+
       return;
     }
 
     if (!VisualEffects.on)
     {
-      _fade.value = 0;
-      _portal.hide();
+      _close();
 
       return;
     }
@@ -361,9 +466,45 @@ class _CalendarDetailsHoverState extends State<CalendarDetailsHover> with Single
     {
       if (mounted && _fade.isDismissed)
       {
-        _portal.hide();
+        _close();
       }
     });
+
+    _fadeOut?.cancel();
+    _fadeOut = Timer(_fadeLimit, ()
+    {
+      if (mounted && (_fade.status == AnimationStatus.reverse || _fade.isDismissed))
+      {
+        _close();
+      }
+    });
+  }
+
+  // At once, without fading.
+  void _close()
+  {
+    _wait?.cancel();
+    _grace?.cancel();
+    _fadeOut?.cancel();
+    _restingAt = null;
+    _follow(false);
+
+    if (_open == this)
+    {
+      _open = null;
+    }
+
+    if (!mounted)
+    {
+      return;
+    }
+
+    _fade.value = 0;
+
+    if (_portal.isShowing)
+    {
+      _portal.hide();
+    }
   }
 
   @override
@@ -374,6 +515,7 @@ class _CalendarDetailsHoverState extends State<CalendarDetailsHover> with Single
       overlayChildBuilder: (context, info) => CustomSingleChildLayout(
         delegate: _DetailsPlace(MatrixUtils.transformRect(info.childPaintTransform, Offset.zero & info.childSize)),
         child: MouseRegion(
+          key: _detailsKey,
           onEnter: (_) => _stay(),
           onExit: (_) => _leave(),
           child: FadeTransition(opacity: _fade, child: widget.details(context)),

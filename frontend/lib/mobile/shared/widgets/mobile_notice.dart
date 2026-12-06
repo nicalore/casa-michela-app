@@ -31,7 +31,7 @@ const TextHeightBehavior _tightBox = TextHeightBehavior(
   applyHeightToLastDescent: false,
 );
 
-// In the root overlay so it clears modal sheets.
+// In the banners' layer so it clears modal sheets and dialogs.
 abstract final class MobileNotice
 {
   static OverlayEntry? _entry;
@@ -40,7 +40,7 @@ abstract final class MobileNotice
   {
     dismiss();
 
-    final overlay = Overlay.of(context, rootOverlay: true);
+    final overlay = bannerOverlayOf(context);
     late OverlayEntry entry;
 
     entry = OverlayEntry(

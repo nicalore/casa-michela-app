@@ -11,6 +11,7 @@ import '../../../core/layout/dense_text_scale.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_colours.dart';
 import '../../../core/utils/week_range.dart';
+import '../../../core/utils/word_lists.dart';
 import '../../../shared/widgets/app_text_link.dart';
 import '../../../shared/widgets/app_tooltip.dart';
 import '../../../shared/widgets/descender_room.dart';
@@ -1919,25 +1920,42 @@ class _CalendarTimelineState extends State<CalendarTimeline>
       }
     }
 
+    // Online is hatched over the hours the teacher is also in the building, in full where only online.
+    void addOnline((int, int) span, Widget Function(bool alsoPresent) stretch)
+    {
+      final both = intersectWindows([span], presence);
+
+      for (final alone in subtractSpans([span], both))
+      {
+        layers.add(placed(alone, stretch(false)));
+      }
+
+      for (final shared in both)
+      {
+        layers.add(placed(shared, stretch(true)));
+      }
+    }
+
     for (final span in online)
     {
-      final alsoPresent = presence.any((other) => spansOverlap(span.$1, span.$2, other.$1, other.$2));
-
-      layers.add(placed(
+      addOnline(
         span,
-        alsoPresent ? _OnlineAlsoHatch(reach: under) : CalendarAvailabilityStretch(mode: kOnlineMode, reach: under),
-      ));
+        (alsoPresent) => alsoPresent
+            ? _OnlineAlsoHatch(reach: under)
+            : CalendarAvailabilityStretch(mode: kOnlineMode, reach: under),
+      );
 
+      // Landings over the whole stretch first: one across both kinds of hour keeps its length.
       for (final landing in landings(kOnlineMode, span))
       {
-        layers.add(placed(
+        addOnline(
           landing,
-          _Lit(
+          (alsoPresent) => _Lit(
             child: alsoPresent
                 ? const _OnlineAlsoHatch(reach: StretchReach.open)
                 : const CalendarAvailabilityStretch(mode: kOnlineMode, reach: StretchReach.open),
           ),
-        ));
+        );
       }
     }
 
@@ -2547,7 +2565,7 @@ class _CalendarTimelineState extends State<CalendarTimeline>
             travel: metrics.trackHeight,
             child: Column(
               children: [
-                SizedBox(height: kTimelineAxisHeight),
+                SizedBox(height: kTimelineAxisHeight, child: _PupilCorner(carried: widget.carried)),
                 Divider(height: 1, thickness: 1, color: AppTheme.trialLine),
               ],
             ),
@@ -2601,7 +2619,14 @@ class _CalendarTimelineState extends State<CalendarTimeline>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _TimelineAxis(metrics: metrics, keepsInside: true),
+              Stack(
+                children: [
+                  _TimelineAxis(metrics: metrics, keepsInside: true),
+                  Positioned.fill(
+                    child: IgnorePointer(child: _PupilHoursBar(metrics: metrics, carried: widget.carried)),
+                  ),
+                ],
+              ),
               Divider(height: 1, thickness: 1, color: AppTheme.trialLine),
             ],
           ),
@@ -2739,4 +2764,188 @@ class _BelowHead extends CustomClipper<Rect>
 
   @override
   bool shouldReclip(_BelowHead oldClipper) => oldClipper.scroller != scroller;
+}
+
+// Who is carried and when they are in, above the names while a lesson or request is dragged.
+class _PupilCorner extends StatelessWidget
+{
+  final ValueListenable<CarriedRequest?>? carried;
+
+  const _PupilCorner({required this.carried});
+
+  @override
+  Widget build(BuildContext context)
+  {
+    final listenable = carried;
+
+    if (listenable == null)
+    {
+      return const SizedBox.shrink();
+    }
+
+    return ValueListenableBuilder<CarriedRequest?>(
+      valueListenable: listenable,
+      builder: (context, carried, _)
+      {
+        if (carried == null || carried.stretches.isEmpty)
+        {
+          return const SizedBox.shrink();
+        }
+
+        final hours = joinWithAnd([for (final span in carried.stretches) formatMinutesRange(span.$1, span.$2)]);
+
+        return _Lit(
+          child: Padding(
+            padding: const EdgeInsets.only(left: 22, right: 6),
+            child: Row(
+              children: [
+                ShaderMask(
+                  blendMode: BlendMode.srcIn,
+                  shaderCallback: AppTheme.pupilHoursGradient.createShader,
+                  child: const Icon(Icons.person_rounded, size: 20, color: Colors.white),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        carried.pupilNames,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _pupilCornerStyle(13, AppTheme.trialOceanText),
+                      ),
+                      Text(
+                        hours,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _pupilCornerStyle(12, AppTheme.trialTealDeepText),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+TextStyle _pupilCornerStyle(double size, Color colour) =>
+    GoogleFonts.plusJakartaSans(fontSize: size, fontWeight: FontWeight.w800, height: 1.15, color: colour);
+
+// The carried pupil's hours, a bar under the hour labels.
+class _PupilHoursBar extends StatelessWidget
+{
+  final TimelineMetrics metrics;
+
+  final ValueListenable<CarriedRequest?>? carried;
+
+  const _PupilHoursBar({required this.metrics, required this.carried});
+
+  @override
+  Widget build(BuildContext context)
+  {
+    final listenable = carried;
+
+    if (listenable == null)
+    {
+      return const SizedBox.shrink();
+    }
+
+    return ValueListenableBuilder<CarriedRequest?>(
+      valueListenable: listenable,
+      builder: (context, carried, _) => carried == null || carried.stretches.isEmpty
+          ? const SizedBox.shrink()
+          : _Lit(
+              child: CustomPaint(
+                painter: _PupilHoursPainter(
+                  metrics: metrics,
+                  stretches: carried.stretches,
+                  free: carried.windows,
+                  gradient: AppTheme.pupilHoursGradient,
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+class _PupilHoursPainter extends CustomPainter
+{
+  static const double _height = 7;
+
+  final TimelineMetrics metrics;
+
+  final List<(int, int)> stretches;
+
+  // The stretches less the hours the pupil is already in another lesson.
+  final List<(int, int)> free;
+
+  final LinearGradient gradient;
+
+  _PupilHoursPainter({required this.metrics, required this.stretches, required this.free, required this.gradient});
+
+  Rect _span((int, int) span, double top) => Rect.fromLTRB(metrics.xOf(span.$1), top, metrics.xOf(span.$2), top + _height);
+
+  // The gradient across the whole stretch, faded to [alpha].
+  Paint _shade(Rect stretch, double alpha)
+  {
+    final faded = LinearGradient(
+      colors: [for (final colour in gradient.colors) colour.withValues(alpha: colour.a * alpha)],
+      stops: gradient.stops,
+    );
+
+    return Paint()..shader = faded.createShader(stretch);
+  }
+
+  @override
+  void paint(Canvas canvas, Size size)
+  {
+    final double top = size.height - _height - 1;
+
+    // Solid where the pupil is free, hatched where already in a lesson.
+    for (final stretch in stretches)
+    {
+      final rect = _span(stretch, top);
+      final rim = RRect.fromRectAndRadius(rect, const Radius.circular(_height / 2));
+      final hatch = _shade(rect, 0.8)..strokeWidth = 1.2;
+
+      canvas.save();
+      canvas.clipRRect(rim);
+      canvas.drawRect(rect, _shade(rect, 0.16));
+
+      for (final window in free)
+      {
+        canvas.drawRect(_span(window, top), _shade(rect, 1));
+      }
+
+      for (final taken in subtractSpans([stretch], free))
+      {
+        final hole = _span(taken, top);
+
+        for (var x = hole.left - _height; x < hole.right; x += 7)
+        {
+          canvas.drawLine(Offset(x, hole.bottom), Offset(x + _height, hole.top), hatch);
+        }
+      }
+
+      canvas.restore();
+      canvas.drawRRect(
+        rim,
+        _shade(rect, 1)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _PupilHoursPainter old)
+  {
+    return old.metrics != metrics || old.stretches != stretches || old.free != free || old.gradient != gradient;
+  }
 }
