@@ -1,9 +1,11 @@
 from collections.abc import Collection, Sequence
+from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from typing import Final
 
 from fastapi import HTTPException, status
 from sqlalchemy import ColumnElement, and_, func, or_, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -17,6 +19,7 @@ from app.models.lesson import Lesson
 from app.models.member import Member
 from app.models.person import GenderEnum
 from app.models.presence import Presence
+from app.models.tariff_to_agree import TariffToAgree
 from app.models.teacher_room_assignment import TeacherRoomAssignment
 from app.repositories.calendar_activity_repository import (
     CalendarActivityRepository,
@@ -95,13 +98,21 @@ async def _member(session: AsyncSession, tax_code: str) -> Member | None:
     )
 
 
-# Hours entered since the pause count once their bookings close; maps owner to pause.
+# Who comes back: the pause each was seen under, and for pupils back by a booking
+# the first day booked.
+@dataclass
+class _DueBack:
+    paused: dict[str, datetime] = field(default_factory=dict)
+    booked_from: dict[str, date] = field(default_factory=dict)
+
+
+# Hours entered since the pause count once their bookings close.
 async def _due_back(
     session: AsyncSession,
     now: datetime,
     tax_code: str | None,
-) -> dict[str, datetime]:
-    due: dict[str, datetime] = {}
+) -> _DueBack:
+    due = _DueBack()
 
     for model, owner in (
         (Presence, Presence.student_tax_code),
@@ -128,21 +139,28 @@ async def _due_back(
         for owner_tax_code, paused_at, day, start_time, end_time in (
             await session.execute(query)
         ):
-            if first_close(day, start_time, end_time) <= now:
-                due[owner_tax_code] = paused_at
+            if first_close(day, start_time, end_time) > now:
+                continue
+
+            due.paused[owner_tax_code] = paused_at
+
+            if model is Presence:
+                first = due.booked_from.get(owner_tax_code, day)
+                due.booked_from[owner_tax_code] = min(first, day)
 
     return due
 
 
-# Locked and checked again: a pause in between keeps the person out.
-async def _resume(session: AsyncSession, due: dict[str, datetime]) -> None:
-    if not due:
+# Locked and checked again: a pause in between keeps the person out. A pupil back
+# by a booking has the rate to agree from that day on.
+async def _resume(session: AsyncSession, due: _DueBack) -> None:
+    if not due.paused:
         return
 
     members = await session.scalars(
         select(Member)
         .options(selectinload(Member.memberships))
-        .where(Member.tax_code.in_(due))
+        .where(Member.tax_code.in_(due.paused))
         .order_by(Member.tax_code)
         .with_for_update(of=Member)
         .execution_options(populate_existing=True),
@@ -151,10 +169,18 @@ async def _resume(session: AsyncSession, due: dict[str, datetime]) -> None:
     for member in members:
         if (
             not member.collaborating_active
-            and member.collaboration_paused_at == due[member.tax_code]
+            and member.collaboration_paused_at == due.paused[member.tax_code]
             and RoleService.is_enrolled(member)
         ):
             member.collaborating_active = True
+            since = due.booked_from.get(member.tax_code)
+
+            if since is not None:
+                await session.execute(
+                    insert(TariffToAgree)
+                    .values(student_tax_code=member.tax_code, since=since)
+                    .on_conflict_do_nothing(),
+                )
 
     await session.flush()
 

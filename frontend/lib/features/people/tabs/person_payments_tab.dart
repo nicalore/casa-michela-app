@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/layout/app_breakpoints.dart';
+import '../../../core/language/app_language.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_colours.dart';
 import '../../../core/utils/error_message.dart';
@@ -245,7 +246,8 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
       ];
     }
 
-    if (payments.state == PaymentState.ok)
+    // A rate to be agreed is not in order either.
+    if (payments.state == PaymentState.ok && !payments.tariffToAgree)
     {
       return const [];
     }
@@ -335,6 +337,22 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
         standard: _standard?.of(fresh.schoolLevel),
       ),
       kTariffChanged,
+    );
+  }
+
+  // The return's window, for a pupil back by a booking: the rate covers the hours since then.
+  void _agreeTariff(StudentPaymentsItem payments)
+  {
+    _openFresh(
+      payments,
+      (fresh) => showReturnTariffDialog(
+        context: context,
+        person: widget.person,
+        payments: fresh,
+        standard: _standard?.of(fresh.schoolLevel),
+        toAgree: true,
+      ),
+      kTariffSet,
     );
   }
 
@@ -754,7 +772,7 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
 
     // A member's tariff buttons; none for fees alone, none for whoever is not enrolled (what is owed is still
     // settled in the history).
-    final bool tariffActions = !own && payments.tariff != null && !payments.readOnly;
+    final bool tariffActions = !own && payments.tariff != null && !payments.readOnly && !payments.tariffToAgree;
     final bool exportAlone = !own && dense && !tariffActions && payments.history.isNotEmpty;
 
     final List<Widget> blocks = [
@@ -774,7 +792,7 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
         else
           _actions(payments),
       ],
-      if (!own && payments.student && payments.tariff == null && !payments.readOnly) ...[
+      if (!own && payments.student && payments.tariff == null && !payments.readOnly && !payments.tariffToAgree) ...[
         SizedBox(height: gap),
         _firstTariffAction(payments),
       ],
@@ -782,7 +800,23 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
         SizedBox(height: gap),
         Align(alignment: Alignment.centerLeft, child: _exportButton(payments)),
       ],
-      if (payments.openingPending) ...[
+      if (payments.tariffToAgree) ...[
+        SizedBox(height: gap),
+        _ToAgreeCard(
+          metrics: metrics,
+          family: own,
+          female: widget.person.gender == 'F',
+          onSet: own ? null : () => _agreeTariff(payments),
+          onSettle: (widget.family ? familyCanPay(payments) : !widget.ownPage && hasSomethingToSettle(payments))
+              ? () => _settle(payments)
+              : null,
+          settleLabel: widget.family ? kPayLabel : kSettleLabel,
+          blockActions: _blockActions(payments),
+          blockedSince: own ? null : payments.bookingsBlockedSince,
+        ),
+        ..._history(payments, gap),
+      ]
+      else if (payments.openingPending) ...[
         SizedBox(height: gap),
         _PendingCard(
           lastDay: payments.openingDay,
@@ -1288,6 +1322,100 @@ class _PendingCard extends StatelessWidget
                         color: AppTheme.trialMutedText,
                       ),
                     ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// Back to collaborating by a booking: the rate waits for an administrator, the family is told to
+// call.
+class _ToAgreeCard extends StatelessWidget
+{
+  final _Metrics metrics;
+  final bool family;
+  final bool female;
+  final VoidCallback? onSet;
+  final VoidCallback? onSettle;
+  final String settleLabel;
+
+  // The administrator's: blocking or unblocking the pupil's bookings, and since when they are blocked.
+  final List<Widget> blockActions;
+  final DateTime? blockedSince;
+
+  const _ToAgreeCard({
+    required this.metrics,
+    required this.family,
+    required this.female,
+    this.onSet,
+    this.onSettle,
+    required this.settleLabel,
+    this.blockActions = const [],
+    this.blockedSince,
+  });
+
+  @override
+  Widget build(BuildContext context)
+  {
+    final VoidCallback? onSettle = this.onSettle;
+    final VoidCallback? onSet = this.onSet;
+
+    final String note = family
+        ? tr('Contatta l’Associazione.', 'Please contact the Association.')
+        : tr(
+            '${female ? 'Tornata' : 'Tornato'} collaborante con una nuova prenotazione.',
+            'Back to collaborating with a new booking.',
+          );
+
+    return _Card(
+      metrics: metrics,
+      child: _WithActions(
+        actions: [
+          ...blockActions,
+          if (onSettle != null)
+            tabActionButton(label: settleLabel, icon: Icons.payments_outlined, onPressed: onSettle),
+          if (onSet != null)
+            tabActionButton(label: tr('IMPOSTA TARIFFA', 'SET RATE'), icon: Icons.handshake_rounded, onPressed: onSet),
+        ],
+        child: Row(
+          children: [
+            Container(
+              width: metrics.badge,
+              height: metrics.badge,
+              decoration: BoxDecoration(shape: BoxShape.circle, gradient: AppTheme.goldGradient),
+              child: Icon(Icons.handshake_rounded, size: metrics.badgeIcon, color: Colors.white),
+            ),
+            const SizedBox(width: 18),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    tr('Tariffa da concordare', 'Rate to be agreed'),
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: metrics.titleText,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.modifiedAccent,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    note,
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: metrics.subtitleText,
+                      fontWeight: FontWeight.w500,
+                      color: AppTheme.trialMutedText,
+                    ),
+                  ),
+                  if (blockedSince case final DateTime since) ...[
+                    const SizedBox(height: 6),
+                    BlockedSinceLine(since: since, fontSize: metrics.subtitleText),
                   ],
                 ],
               ),

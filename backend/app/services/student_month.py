@@ -51,6 +51,7 @@ StandingKind = Literal[
     "AHEAD_LEFT",
     "AHEAD_ENDED",
     "PENDING",
+    "TO_AGREE",
 ]
 
 
@@ -124,6 +125,8 @@ class _Ledger:
     spans: list[EnrolledSpan]
     pending: bool = False
     money_from: date | None = None
+    # Back by a booking, the rate still to agree.
+    agree_from: date | None = None
     # What part payments of hours and purchases left, paid or not.
     balances: tuple[PaymentBalance, ...] = ()
 
@@ -294,8 +297,11 @@ def _standing(ledger: _Ledger, day: date) -> Standing:
     if ledger.pending:
         return Standing("PENDING")
 
+    # The hours since the return wait for the rate; those before it are still owed.
+    agreeing = ledger.agree_from is not None and day >= ledger.agree_from
+
     if not ledger.tariffs:
-        return Standing("NONE")
+        return Standing("TO_AGREE" if agreeing else "NONE")
 
     payments = [item for item in ledger.payments if item.paid_on <= day]
     kept = {item.id for item in payments}
@@ -331,6 +337,12 @@ def _standing(ledger: _Ledger, day: date) -> Standing:
         and item.month == day.replace(day=1)
         for item in payments
     )
+
+    if agreeing:
+        return Standing(
+            "TO_AGREE",
+            due_cents=owed if status is None else status.due_cents + owed,
+        )
 
     return standing_of(status, payments, owed, fee_part_paid=fee_part_paid)
 
@@ -532,6 +544,7 @@ async def _ledgers(
             book.spans,
             book.pending,
             book.money_from,
+            book.agree_from,
             tuple(balances[tax_code]),
         )
         for tax_code, book in (await pupil_books(db, tax_codes, now)).items()

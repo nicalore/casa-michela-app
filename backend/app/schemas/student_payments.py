@@ -47,6 +47,11 @@ _NOTHING_CHOSEN_ERROR: Final[tuple[str, str]] = (
     "Choose at least one item to settle.",
 )
 
+_KEEP_OR_TARIFF_ERROR: Final[tuple[str, str]] = (
+    "Scegli se tenere la tariffa in corso o indicarne una.",
+    "Choose whether to keep the running rate or give one.",
+)
+
 _CHOSEN_TWICE_ERROR: Final[tuple[str, str]] = (
     "Una voce è stata scelta due volte.",
     "An item was chosen twice.",
@@ -122,10 +127,30 @@ class TariffChangeData(StudentTariffData):
     starts_on: date | None = None
     # From next month rather than this one, where months decide.
     next_month: bool = False
-    # Required when the new tariff is a package or a monthly fee.
+    # A package or a monthly fee paid now; null: not paid, nothing bought.
     payment: PaymentData | None = None
     # The package or fee paid in part: the money received.
     paid_cents: int | None = Field(None, gt=0, le=_MAX_AMOUNT_CENTS)
+
+
+# A pupil back among the collaborators: what still runs is kept, or a tariff
+# starts on the return day, its package or fee paid now or not.
+class ReturnTariffData(BaseModel):
+    keep: bool = False
+    tariff: StudentTariffData | None = None
+    # A monthly fee from next month rather than this one.
+    next_month: bool = False
+    payment: PaymentData | None = None
+    paid_cents: int | None = Field(None, gt=0, le=_MAX_AMOUNT_CENTS)
+    # From Iscrizioni: the collaboration goes back on with it.
+    activate: bool = False
+
+    @model_validator(mode="after")
+    def _keep_or_tariff(self) -> Self:
+        if self.keep == (self.tariff is not None):
+            raise ValueError(tr(*_KEEP_OR_TARIFF_ERROR))
+
+        return self
 
 
 # Hours paid before they are done, by the quarter hour, as lessons are booked.
@@ -366,6 +391,7 @@ class HistoryRowResponse(BaseModel):
         "OVER_PACKAGE",
         "OVER_FEE",
         "WEEKEND_ONLINE",
+        "TO_AGREE",
         "MEMBERSHIP_FEE",
         "INSURANCE_FEE",
         "BALANCE",
@@ -457,6 +483,9 @@ class StudentPaymentsResponse(BaseModel):
     paying_in_app: bool = False
     # Since when an administrator blocked the pupil's bookings; null while free.
     bookings_blocked_at: datetime | None = None
+    # Back by a booking: the rate is to be agreed, and the hours from this day on
+    # have no price until an administrator sets it.
+    tariff_to_agree_since: date | None = None
 
 
 # What blocking a pupil's bookings would do, for its confirmation.

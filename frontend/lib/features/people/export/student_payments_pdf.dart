@@ -38,6 +38,9 @@ AccountingGroup get _dayGroup => AccountingGroup(
   leading: true,
 );
 
+// Hours with a cost each; those with a rate still to agree have none.
+bool _priced(PaymentHistoryRow row) => (row.isHours && !row.isToAgree) || row.isBalance;
+
 List<AccountingGroup> _lessonGroups(PaymentHistoryRow row)
 {
   return [
@@ -46,7 +49,7 @@ List<AccountingGroup> _lessonGroups(PaymentHistoryRow row)
       parts: [
         (label: kHoursColumn, width: 64),
         if (row.countsDown) (label: kLeftColumn, width: 72),
-        if (row.isHours || row.isBalance) (label: kCostColumn, width: 72),
+        if (_priced(row)) (label: kCostColumn, width: 72),
       ],
     ),
   ];
@@ -146,6 +149,17 @@ pw.Widget _section(AccountingPdfStyles styles, String label)
 pw.Widget _toPay(AccountingPdfStyles styles)
 {
   return accountingStatePill(styles, kToPayFlag.toUpperCase(), accent: kPdfOnline, surface: kPdfOnlineSurface);
+}
+
+// Hours with no price yet: nothing to pay until the rate is agreed.
+pw.Widget _unpaid(AccountingPdfStyles styles, PaymentHistoryRow row)
+{
+  if (row.isToAgree)
+  {
+    return accountingStatePill(styles, kToAgreeFlag.toUpperCase(), accent: kPdfInk, surface: kPdfHeaderGround);
+  }
+
+  return _toPay(styles);
 }
 
 pw.Widget _figure(AccountingPdfStyles styles, String label, String value, {pw.TextStyle? style})
@@ -264,16 +278,19 @@ pw.TableRow _paymentRow(AccountingPdfStyles styles, PaymentHistoryRow row)
     [_titled(styles, row)],
     [
       accountingText(styles, row.minutes == 0 ? null : hoursText(row.minutes)),
-      pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.start,
-        children: [
-          pw.Text(formatAmount(row.amountCents), style: styles.strong.copyWith(color: row.isPaid ? kPdfPresence : kPdfOnline)),
-          // Paid in part: what it cost.
-          if (row.wholeCents case final int whole)
-            pw.Text(ofWholeAmount(whole), style: styles.caption.copyWith(fontSize: 7.6)),
-        ],
-      ),
-      paidOn == null ? _toPay(styles) : accountingText(styles, formatWeekdayColumnLabel(paidOn)),
+      if (row.isToAgree)
+        accountingDash(styles)
+      else
+        pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Text(formatAmount(row.amountCents), style: styles.strong.copyWith(color: row.isPaid ? kPdfPresence : kPdfOnline)),
+            // Paid in part: what it cost.
+            if (row.wholeCents case final int whole)
+              pw.Text(ofWholeAmount(whole), style: styles.caption.copyWith(fontSize: 7.6)),
+          ],
+        ),
+      paidOn == null ? _unpaid(styles, row) : accountingText(styles, formatWeekdayColumnLabel(paidOn)),
       paidOn == null ? accountingDash(styles) : accountingText(styles, _method(row)),
     ],
   ]);
@@ -291,7 +308,7 @@ List<pw.Widget> _detail(AccountingPdfStyles styles, PaymentHistoryRow row, {requ
       crossAxisAlignment: pw.CrossAxisAlignment.end,
       children: [
         pw.Expanded(child: pw.Text(historyTitle(row), style: styles.name)),
-        if (!row.isPaid) _toPay(styles),
+        if (!row.isPaid) _unpaid(styles, row),
       ],
     ),
   );
@@ -339,7 +356,7 @@ pw.TableRow _lessonRow(
     [
       hours,
       if (row.countsDown) accountingText(styles, hoursText(lesson.leftMinutes ?? 0)),
-      if (row.isHours || row.isBalance) accountingText(styles, formatAmount(lesson.cents ?? 0)),
+      if (_priced(row)) accountingText(styles, formatAmount(lesson.cents ?? 0)),
     ],
   ]);
 }

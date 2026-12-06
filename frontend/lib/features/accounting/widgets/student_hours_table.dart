@@ -296,7 +296,7 @@ class _Row extends StatelessWidget
 
     if (!editable)
     {
-      return HoursReadOnly(text: clockOf(value), changed: row.changedAt(index, end: end));
+      return HoursReadOnly(text: clockOf(value));
     }
 
     final List<HoursSpan>? planned = row.planned;
@@ -498,6 +498,7 @@ class _Situation extends StatelessWidget
           ahead: false,
         ),
       StudentSituationKind.pending => (text: kOpeningPending, below: null, badge: null, ahead: false),
+      StudentSituationKind.toAgree => (text: kToAgreeSituation, below: null, badge: null, ahead: false),
       StudentSituationKind.none => null,
     };
   }

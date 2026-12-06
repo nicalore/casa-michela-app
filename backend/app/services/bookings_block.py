@@ -147,9 +147,13 @@ async def lessons_to_cancel(db: AsyncSession, tax_code: str) -> int:
     return await count_bookings_ahead(db, tax_code)
 
 
-# «In regola» as the payments tab shows it.
+# «In regola» as the payments tab shows it; a rate still to agree is not.
 async def in_order(db: AsyncSession, tax_code: str, now: datetime) -> bool:
     found = await student_payment_status(db, tax_code, now)
+
+    if found.agree_from is not None:
+        return False
+
     fees = await member_fees(db, tax_code)
     balances = await member_balances(db, tax_code)
     state = shown_state(

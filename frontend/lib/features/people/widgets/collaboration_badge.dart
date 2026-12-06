@@ -13,9 +13,12 @@ import '../../../services/api_service.dart';
 import '../../../shared/widgets/app_tooltip.dart';
 import '../../../shared/widgets/dialog_components.dart';
 import '../../../shared/widgets/snackbar.dart';
+import '../../association/models/standard_tariffs_item.dart';
 import '../../association/tabs/opening_hours/lost_calendars.dart';
 import '../models/person_item.dart';
+import '../models/student_payments_item.dart';
 import '../tabs/person_account_shared.dart';
+import 'student_payment_dialogs.dart';
 
 const double _height = 34;
 const double _padding = 14;
@@ -282,6 +285,51 @@ class _CollaborationBadgeState extends State<CollaborationBadge> with TickerProv
     }
   }
 
+  // A pupil coming back is asked the tariff, and its window turns the collaboration on: false when
+  // it was closed, null for whoever is not a pupil.
+  Future<bool?> _returnAsPupil() async
+  {
+    final PersonItem person = widget.person;
+
+    if (!person.roles.any((role) => role.toUpperCase() == 'STUDENTE'))
+    {
+      return null;
+    }
+
+    final StudentPaymentsItem payments = await ApiService().getStudentPayments(person.fiscalCode);
+    StandardTariffItem? standard;
+
+    try
+    {
+      standard = (await ApiService().getStandardTariffs()).of(payments.schoolLevel);
+    }
+    catch (_)
+    {
+      standard = null;
+    }
+
+    if (!mounted)
+    {
+      return false;
+    }
+
+    setState(() => _busy = false);
+
+    final StudentPaymentsItem? saved = await showReturnTariffDialog(
+      context: context,
+      person: person,
+      payments: payments,
+      standard: standard,
+    );
+
+    if (mounted)
+    {
+      setState(() => _busy = true);
+    }
+
+    return saved != null;
+  }
+
   Future<void> _toggle() async
   {
     final bool target = !_shown;
@@ -290,7 +338,9 @@ class _CollaborationBadgeState extends State<CollaborationBadge> with TickerProv
 
     try
     {
-      if (!await _write(target) || !mounted)
+      final bool? back = target ? await _returnAsPupil() : null;
+
+      if (back == false || (back == null && !await _write(target)) || !mounted)
       {
         return;
       }

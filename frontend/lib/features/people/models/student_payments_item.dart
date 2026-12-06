@@ -349,6 +349,8 @@ class PaymentHistoryRow
   // By the hour or online at the weekend: both count down what was bought.
   bool get isAhead => kind == 'AHEAD' || isWeekendAhead;
   bool get isWeekendAhead => kind == 'WEEKEND_AHEAD';
+  // Hours done since a return by booking, before the rate was agreed: no price yet.
+  bool get isToAgree => kind == 'TO_AGREE';
 
   // Hours bought in a block, each lesson saying what is left.
   bool get countsDown => isPackage || isAhead;
@@ -450,6 +452,12 @@ class StudentPaymentsItem
   // Not enrolled: nothing new to buy, only what is owed to settle.
   final bool readOnly;
 
+  // Back to collaborating by a booking: from this day the hours wait for an administrator to set
+  // the rate.
+  final DateTime? tariffToAgreeSince;
+
+  bool get tariffToAgree => tariffToAgreeSince != null;
+
   final StudentTariffItem? tariff;
 
   // As SchoolLevel spells it; null without a school year on record.
@@ -507,6 +515,7 @@ class StudentPaymentsItem
   const StudentPaymentsItem({
     this.student = true,
     this.readOnly = false,
+    this.tariffToAgreeSince,
     this.tariff,
     this.schoolLevel,
     this.paymentMethod,
@@ -603,6 +612,9 @@ class StudentPaymentsItem
     return StudentPaymentsItem(
       student: json['student'] as bool? ?? true,
       readOnly: json['read_only'] as bool? ?? false,
+      tariffToAgreeSince: json['tariff_to_agree_since'] == null
+          ? null
+          : DateTime.parse(json['tariff_to_agree_since'] as String),
       tariff: tariff == null ? null : StudentTariffItem.fromJson(tariff),
       schoolLevel: json['school_level'] as String?,
       paymentMethod: json['payment_method'] as String?,

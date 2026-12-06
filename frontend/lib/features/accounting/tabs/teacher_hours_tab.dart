@@ -662,15 +662,7 @@ class _TeacherHoursTabState extends State<TeacherHoursTab> with DestinationRefre
     );
   }
 
-  // The server takes nobody written by hand into a band still to come.
-  bool get _bandBegun
-  {
-    final DateTime start = DateTime(_day.year, _day.month, _day.day, 0, bandStartMinutes(_band));
-
-    return !romeNow().isBefore(start);
-  }
-
-  // Somebody may have come in for something else, in a band with nothing planned or still under way.
+  // Somebody may come for something else: any band of any day, the association open or not.
   Widget _buildAddButton()
   {
     return AppAddRowButton(
@@ -687,7 +679,7 @@ class _TeacherHoursTabState extends State<TeacherHoursTab> with DestinationRefre
     {
       return AppEmptyRoom(
         card: AppEmptyCard(icon: Icons.event_note_rounded, message: kNothingPlanned),
-        below: [if (_bandBegun) _buildAddButton()],
+        below: [_buildAddButton()],
       );
     }
 
@@ -701,7 +693,7 @@ class _TeacherHoursTabState extends State<TeacherHoursTab> with DestinationRefre
           message: kNoTeacherFinished,
           detail: firstEnd == null ? null : firstFinishesAt(firstEnd),
         ),
-        below: [if (_bandBegun) _buildAddButton()],
+        below: [_buildAddButton()],
       );
     }
 

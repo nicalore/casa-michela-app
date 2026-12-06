@@ -22,6 +22,7 @@ enum StudentStandingKind
   aheadLeft,
   aheadEnded,
   pending,
+  toAgree,
 }
 
 StudentStandingKind _standingKind(String text)
@@ -38,6 +39,7 @@ StudentStandingKind _standingKind(String text)
     'AHEAD_LEFT' => StudentStandingKind.aheadLeft,
     'AHEAD_ENDED' => StudentStandingKind.aheadEnded,
     'PENDING' => StudentStandingKind.pending,
+    'TO_AGREE' => StudentStandingKind.toAgree,
     _ => StudentStandingKind.none,
   };
 }
@@ -108,6 +110,14 @@ class StudentStanding
           due: true,
         ),
       StudentStandingKind.pending => (text: kOpeningPending, below: null, badge: null, ahead: false, due: false),
+      // Hours owed from before the return come first, the rate to agree under them.
+      StudentStandingKind.toAgree => (
+          text: dueCents == 0 ? kToAgreeSituation : toSettleAmount(dueCents),
+          below: dueCents == 0 ? null : kToAgreeSituation,
+          badge: null,
+          ahead: false,
+          due: true,
+        ),
       StudentStandingKind.none => null,
     };
 

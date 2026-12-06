@@ -55,72 +55,91 @@ const String _dueSvg = '<svg viewBox="0 0 24 24"><path d="M12 3.6 21.6 20.2H2.4Z
     'stroke-width="2.1" stroke-linejoin="round"/><path d="M12 9.6v4.6" stroke="#E3A83C" stroke-width="2.1" '
     'stroke-linecap="round"/><circle cx="12" cy="17.2" r="1.25" fill="#E3A83C"/></svg>';
 
-// The whole day, each band with somebody in it on a page of its own.
+// The whole day, each band with somebody present on a page of its own: the absent stay out.
 Future<Uint8List> buildStudentHoursPdf(DateTime day, List<StudentHoursPdfBand> bands) async
 {
   final AccountingPdfStyles styles = await accountingPdfStyles();
   final pw.Document document = accountingPdfDocument(styles, dailyStudentsPdfTab(day));
   final String exported = exportedAt(romeNow());
 
+  pw.Widget header() => accountingPdfHeader(
+        styles,
+        title: dailyPdfTitle(day),
+        pills: [accountingPill(styles, kDailySummaryGroup), accountingPill(styles, kStudentsEntry)],
+        meta: [exported],
+      );
+
+  pw.MultiPage page(List<pw.Widget> body) => pw.MultiPage(
+        pageFormat: kAccountingPortrait,
+        maxPages: 20,
+        footer: (context) => accountingFooter(context, styles, dailyStudentsPdfFooter(day)),
+        build: (context) => [header(), pw.SizedBox(height: 14), ...body],
+      );
+
+  var pages = 0;
+
   for (final band in bands)
   {
-    if (band.data.rows.isEmpty)
+    final List<StudentHoursRow> rows = [for (final row in band.data.rows) if (!row.absent) row];
+
+    if (rows.isEmpty)
     {
       continue;
     }
 
+    pages++;
     document.addPage(
-      pw.MultiPage(
-        pageFormat: kAccountingPortrait,
-        maxPages: 20,
-        footer: (context) => accountingFooter(context, styles, dailyStudentsPdfFooter(day)),
-        build: (context) => [
-          accountingPdfHeader(
-            styles,
-            title: dailyPdfTitle(day),
-            pills: [accountingPill(styles, kDailySummaryGroup), accountingPill(styles, kStudentsEntry)],
-            meta: [exported],
-          ),
-          pw.SizedBox(height: 14),
-          _bandBar(styles, band),
-          pw.SizedBox(height: 6),
-          accountingTable(_groups, [
-            accountingHeadRow(styles, _groups),
-            for (final row in band.data.rows) _row(styles, row, band.data.date),
-            _totals(styles, band.data.rows),
-          ], format: kAccountingPortrait),
-        ],
-      ),
+      page([
+        _bandBar(styles, band.band, rows.length),
+        pw.SizedBox(height: 6),
+        accountingTable(_groups, [
+          accountingHeadRow(styles, _groups),
+          for (final row in rows) _row(styles, row, band.data.date),
+          _totals(styles, rows),
+        ], format: kAccountingPortrait),
+      ]),
     );
+  }
+
+  // Everybody absent: the day still has its page, saying so.
+  if (pages == 0)
+  {
+    document.addPage(page([accountingNobody(styles, kNoStudentPresent)]));
   }
 
   return document.save();
 }
 
-// No state: a band's page says only its name and how many pupils it holds.
-pw.Widget _bandBar(AccountingPdfStyles styles, StudentHoursPdfBand band)
+// No state: a band's page says only its name and how many pupils came.
+pw.Widget _bandBar(AccountingPdfStyles styles, TimeBucket band, int count)
 {
-  return pw.Row(
-    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-    crossAxisAlignment: pw.CrossAxisAlignment.center,
-    children: [
-      // One line of text: name and count sit on the same baseline.
-      pw.RichText(
-        text: pw.TextSpan(
-          children: [
-            pw.TextSpan(text: '${bandLabel(band.band)}  ', style: styles.bandName),
-            pw.TextSpan(text: studentsCount(band.data.rows.length), style: styles.bandCount),
-          ],
-        ),
-      ),
-      accountingModeLegend(styles),
-    ],
+  // One line of text: name and count sit on the same baseline. No mode legend: online is said by the name.
+  return pw.RichText(
+    text: pw.TextSpan(
+      children: [
+        pw.TextSpan(text: '${bandLabel(band)}  ', style: styles.bandName),
+        pw.TextSpan(text: studentsCount(count), style: styles.bandCount),
+      ],
+    ),
   );
 }
 
-List<({String text, bool online})> _ends(List<HoursSpan> spans, {required bool online, required bool end})
+List<String> _ends(List<HoursSpan> spans, {required bool end})
 {
-  return [for (final span in spans) (text: clockOf(end ? span.end : span.start), online: online)];
+  return [for (final span in spans) clockOf(end ? span.end : span.start)];
+}
+
+// The name, with «Online» under it for who was online.
+pw.Widget _name(AccountingPdfStyles styles, String name, {required bool online})
+{
+  return pw.Column(
+    mainAxisSize: pw.MainAxisSize.min,
+    crossAxisAlignment: pw.CrossAxisAlignment.start,
+    children: [
+      pw.Text(name, style: styles.name),
+      if (online) ...[pw.SizedBox(height: 1.5), accountingTag(styles, kOnlineBadge, online: true)],
+    ],
+  );
 }
 
 pw.Widget _small(AccountingPdfStyles styles, String text)
@@ -200,6 +219,7 @@ pw.Widget _situation(AccountingPdfStyles styles, StudentSituation situation, Dat
         ahead: false,
       ),
     StudentSituationKind.pending => (text: kOpeningPending, below: null, badge: null, ahead: false),
+    StudentSituationKind.toAgree => (text: kToAgreeSituation, below: null, badge: null, ahead: false),
     StudentSituationKind.none => null,
   };
 
@@ -233,29 +253,20 @@ pw.Widget _situation(AccountingPdfStyles styles, StudentSituation situation, Dat
 
 pw.TableRow _row(AccountingPdfStyles styles, StudentHoursRow row, DateTime day)
 {
-  final List<HoursSpan> work = row.absent ? const [] : row.work;
-  final String? hours = row.absent || work.isEmpty ? null : formatMinutes(row.minutes);
+  final List<HoursSpan> work = row.work;
+  final String? hours = work.isEmpty ? null : formatMinutes(row.minutes);
   final int cost = row.situation.costCents;
 
   return accountingRow(_groups, [
+    [_name(styles, row.fullName, online: row.isOnline)],
     [
-      pw.Column(
-        mainAxisSize: pw.MainAxisSize.min,
-        crossAxisAlignment: pw.CrossAxisAlignment.start,
-        children: [
-          pw.Text(row.fullName, style: styles.name),
-          if (row.absent) ...[pw.SizedBox(height: 1.5), accountingTag(styles, kAbsentBadge)],
-        ],
-      ),
-    ],
-    [
-      accountingTimes(styles, _ends(work, online: row.isOnline, end: false)),
-      accountingTimes(styles, _ends(work, online: row.isOnline, end: true)),
+      accountingTimes(styles, _ends(work, end: false)),
+      accountingTimes(styles, _ends(work, end: true)),
       accountingText(styles, hours, strong: true),
     ],
     [
       _tariff(styles, row.situation),
-      row.absent ? accountingDash(styles) : _situation(styles, row.situation, day),
+      _situation(styles, row.situation, day),
       accountingText(styles, cost == 0 ? null : formatAmount(cost)),
     ],
   ]);
@@ -263,7 +274,7 @@ pw.TableRow _row(AccountingPdfStyles styles, StudentHoursRow row, DateTime day)
 
 pw.TableRow _totals(AccountingPdfStyles styles, List<StudentHoursRow> rows)
 {
-  final int minutes = rows.fold(0, (sum, row) => sum + (row.absent ? 0 : row.minutes));
+  final int minutes = rows.fold(0, (sum, row) => sum + row.minutes);
   final int cost = rows.fold(0, (sum, row) => sum + row.situation.costCents);
 
   return accountingRow(

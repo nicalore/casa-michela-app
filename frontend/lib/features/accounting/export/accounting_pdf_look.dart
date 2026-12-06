@@ -4,7 +4,6 @@ import 'package:pdf/widgets.dart' as pw;
 import '../../lessons/export/calendar_pdf_fonts.dart';
 import '../../lessons/export/calendar_pdf_palette.dart';
 import '../../lessons/export/pdf_parts.dart';
-import '../../lessons/utils/opening_window.dart';
 import '../utils/accounting_strings.dart';
 
 // The calendar list's margins.
@@ -104,8 +103,8 @@ class AccountingPdfStyles
 
   pw.TextStyle state(PdfColor accent) => _style(7.6, fonts.bold, accent, spacing: 1);
 
-  // Hours in their mode's colour, as on the calendar's PDF.
-  pw.TextStyle hours({required bool online}) => _style(cellSize, fonts.bold, online ? kPdfOnline : kPdfPresence);
+  // Times in one colour, whatever the mode: an «Online» tag by the name says it.
+  late final pw.TextStyle hours = _style(cellSize, fonts.bold, kPdfPresence);
 }
 
 Future<AccountingPdfStyles> accountingPdfStyles({bool compact = false}) async
@@ -160,18 +159,6 @@ pw.Widget accountingPdfHeader(
 pw.Widget accountingFooter(pw.Context context, AccountingPdfStyles styles, String said)
 {
   return pdfFooter(context, said, styles.caption);
-}
-
-pw.Widget accountingModeLegend(AccountingPdfStyles styles)
-{
-  return pw.Row(
-    mainAxisSize: pw.MainAxisSize.min,
-    children: [
-      pdfSwatch(modeLabel(kPresenceMode), kPdfPresence, kPdfPresenceSurface, styles.caption),
-      pw.SizedBox(width: 12),
-      pdfSwatch(modeLabel(kOnlineMode), kPdfOnline, kPdfOnlineSurface, styles.caption),
-    ],
-  );
 }
 
 // A glyph centred on the capitals of text set at `textSize` in the same row, not on its line.
@@ -231,13 +218,22 @@ pw.Widget accountingLivePill(AccountingPdfStyles styles, String label)
 
 pw.Widget accountingDash(AccountingPdfStyles styles) => pw.Text('—', style: styles.dash);
 
+// In place of the tables, when nobody came all day.
+pw.Widget accountingNobody(AccountingPdfStyles styles, String text)
+{
+  return pw.Padding(
+    padding: const pw.EdgeInsets.only(top: 40),
+    child: pw.Center(child: pw.Text(text, style: styles.figureLine)),
+  );
+}
+
 pw.Widget accountingText(AccountingPdfStyles styles, String? text, {bool strong = false})
 {
   return text == null ? accountingDash(styles) : pw.Text(text, style: strong ? styles.strong : styles.cell);
 }
 
 // Several stretches of a day stand one under the other.
-pw.Widget accountingTimes(AccountingPdfStyles styles, List<({String text, bool online})> times)
+pw.Widget accountingTimes(AccountingPdfStyles styles, List<String> times)
 {
   if (times.isEmpty)
   {
@@ -249,18 +245,22 @@ pw.Widget accountingTimes(AccountingPdfStyles styles, List<({String text, bool o
     children: [
       for (final (index, time) in times.indexed) ...[
         if (index > 0) pw.SizedBox(height: 1.5),
-        pw.Text(time.text, style: styles.hours(online: time.online)),
+        pw.Text(time, style: styles.hours),
       ],
     ],
   );
 }
 
-pw.Widget accountingTag(AccountingPdfStyles styles, String label)
+// [online]: in the online colour, the times themselves staying in one colour.
+pw.Widget accountingTag(AccountingPdfStyles styles, String label, {bool online = false})
 {
   return pw.Container(
     padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-    decoration: pw.BoxDecoration(color: kPdfHeaderGround, borderRadius: pw.BorderRadius.circular(2)),
-    child: pw.Text(label, style: styles.tag),
+    decoration: pw.BoxDecoration(
+      color: online ? kPdfOnlineSurface : kPdfHeaderGround,
+      borderRadius: pw.BorderRadius.circular(2),
+    ),
+    child: pw.Text(label, style: online ? styles.tag.copyWith(color: kPdfOnline) : styles.tag),
   );
 }
 

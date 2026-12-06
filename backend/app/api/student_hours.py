@@ -139,7 +139,6 @@ async def add_row(
         payload.tax_code.upper(),
         payload.mode,
         [_minutes(span) for span in payload.work],
-        now_in_rome(),
     )
     await db.commit()
 

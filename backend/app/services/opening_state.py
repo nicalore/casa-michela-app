@@ -16,6 +16,7 @@ from app.models.accounting_opening import (
 )
 from app.models.member import Member
 from app.models.person import GenderEnum
+from app.models.tariff_to_agree import TariffToAgree
 from app.repositories.person_repository import PersonRepository
 from app.services.bilingual import Bilingual
 from app.services.role_service import RoleService
@@ -105,6 +106,8 @@ class PupilStart:
     opening: PupilOpening | None = None
     # Collaborating now: only then is a set-up still to do waited for.
     listed: bool = True
+    # Back by a booking with the rate to agree: the hours from then have no price.
+    agree_from: date | None = None
 
     @property
     def pending(self) -> bool:
@@ -120,9 +123,13 @@ async def pupil_starts(
     tax_codes: Sequence[str],
 ) -> dict[str, PupilStart]:
     first = await money_from(db)
+    to_agree = await agree_from(db, tax_codes)
 
     if first is None or not tax_codes:
-        return {tax_code: PupilStart() for tax_code in tax_codes}
+        return {
+            tax_code: PupilStart(agree_from=to_agree.get(tax_code))
+            for tax_code in tax_codes
+        }
 
     rows = {
         row.tax_code: row
@@ -142,9 +149,23 @@ async def pupil_starts(
             rows.get(tax_code) is None
             or rows[tax_code].confirmed_at is not None
             or tax_code in active,
+            to_agree.get(tax_code),
         )
         for tax_code in tax_codes
     }
+
+
+async def agree_from(db: AsyncSession, tax_codes: Sequence[str]) -> dict[str, date]:
+    if not tax_codes:
+        return {}
+
+    rows = await db.execute(
+        select(TariffToAgree.student_tax_code, TariffToAgree.since).where(
+            TariffToAgree.student_tax_code.in_(tax_codes),
+        ),
+    )
+
+    return dict(rows.tuples().all())
 
 
 async def pupil_start(db: AsyncSession, tax_code: str) -> PupilStart:

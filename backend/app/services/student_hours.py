@@ -34,7 +34,6 @@ from app.services.teacher_hours import (
     SUMMARY_BOUNDS,
     BandStatus,
     assert_apart,
-    assert_band_begun,
     confirm_from_error,
 )
 from app.services.worked_hours import (
@@ -658,10 +657,9 @@ async def add_row(
     tax_code: str,
     mode: str,
     work: Sequence[Span],
-    now: datetime,
 ) -> None:
+    # Any band of any day, open or not, planned or not: somebody may come anyway.
     await _assert_editable(db, day, band)
-    assert_band_begun(day, band, now)
 
     if await db.get(Student, tax_code) is None:
         raise HTTPException(

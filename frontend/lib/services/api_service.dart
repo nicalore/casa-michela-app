@@ -2766,6 +2766,32 @@ class ApiService
     });
   }
 
+  // A pupil back among the collaborators: what runs is kept, or a tariff from the return day.
+  // From Iscrizioni activate turns the collaboration back on; from Pagamenti it sets a rate to agree.
+  Future<StudentPaymentsItem> returnStudentTariff({
+    required String taxCode,
+    required bool activate,
+    bool keep = false,
+    String? kind,
+    int? amountCents,
+    int? packageHours,
+    bool nextMonth = false,
+    Map<String, dynamic>? payment,
+    int? paidCents,
+  })
+  {
+    return _postStudentPayments(taxCode, 'return', {
+      'keep': keep,
+      'tariff': kind == null
+          ? null
+          : {'kind': kind, 'amount_cents': amountCents, 'package_hours': packageHours},
+      'next_month': nextMonth,
+      'payment': payment,
+      'paid_cents': paidCents,
+      'activate': activate,
+    });
+  }
+
   // The settle window: lines of hours (the days ticked) and fees, paid on one day in one way.
   // Each line carries the minutes shown: the server refuses one grown meanwhile.
   Future<StudentPaymentsItem> settleStudentItems({

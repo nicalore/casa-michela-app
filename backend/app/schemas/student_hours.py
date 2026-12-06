@@ -20,6 +20,7 @@ class StudentSituationResponse(BaseModel):
         "AHEAD_LEFT",
         "AHEAD_ENDED",
         "PENDING",
+        "TO_AGREE",
     ]
     tariff_kind: Literal["HOURLY", "PACKAGE", "MONTHLY"] | None
     # By the hour, the package or the month, as the tariff is paid.

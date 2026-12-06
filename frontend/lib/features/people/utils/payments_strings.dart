@@ -616,7 +616,11 @@ Map<String, String> get kHoursTitles => {
   'OVER_PACKAGE': tr('Ore oltre il pacchetto', 'Hours over the package'),
   'OVER_FEE': tr('Ore oltre la quota', 'Hours over the fee'),
   'WEEKEND_ONLINE': tr('Ore online nel weekend', 'Online hours at the weekend'),
+  'TO_AGREE': tr('Ore con tariffa da concordare', 'Hours at a rate to be agreed'),
 };
+
+// Where the day paid goes, for hours with no price yet.
+String get kToAgreeFlag => tr('Da concordare', 'To be agreed');
 
 String runningSince(DateTime day) =>
     tr('In corso ${fromDayInSentence(day)}', 'Running since ${formatDayMonthFull(day)}');
@@ -1092,6 +1096,7 @@ String get kPackageRenewed => tr('Pacchetto rinnovato.', 'Package renewed.');
 String get kFeeRenewed => tr('Quota rinnovata.', 'Fee renewed.');
 String get kTariffChanged => tr('Tariffa cambiata.', 'Rate changed.');
 String get kTariffGiven => tr('Tariffa assegnata.', 'Rate assigned.');
+String get kTariffSet => tr('Tariffa impostata.', 'Rate set.');
 String get kRateChanged => tr('Costo orario cambiato.', 'Hourly cost changed.');
 String get kSettled => tr('Pagamento registrato.', 'Payment recorded.');
 String get kHoursPaidAhead => tr('Ore pagate in anticipo.', 'Hours paid in advance.');

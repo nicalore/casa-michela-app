@@ -22,7 +22,7 @@ import '../../../features/people/person_jump.dart';
 import '../../../features/people/utils/payments_strings.dart';
 import '../../../features/people/widgets/family_pay_choice.dart' show familyCanPay, renewInsteadLine;
 import '../../../features/people/widgets/person_detail_widgets.dart' show DetailRowData;
-import '../../../features/people/widgets/student_payment_history.dart' show PaymentDueFlag, hoursUse;
+import '../../../features/people/widgets/student_payment_history.dart' show PaymentDueFlag, ToAgreeFlag, hoursUse;
 import '../../../services/api_service.dart';
 import '../../../shared/widgets/whole_words.dart';
 import '../../layout/mobile_breakpoints.dart';
@@ -113,16 +113,21 @@ TextStyle _titleStyle({double size = 16.5}) => GoogleFonts.plusJakartaSans(
 TextStyle _amountStyle(PaymentHistoryRow row, {double size = 17}) => GoogleFonts.plusJakartaSans(
       fontSize: size,
       fontWeight: FontWeight.w800,
-      color: row.isPaid ? AppTheme.trialTealDeepText : AppTheme.modifiedAccent,
+      color: row.isToAgree
+          ? MobilePalette.mutedText
+          : (row.isPaid ? AppTheme.trialTealDeepText : AppTheme.modifiedAccent),
       fontFeatures: const [FontFeature.tabularFigures()],
     );
+
+// Hours with no price yet: «Da concordare» in place of «Da pagare».
+Widget _toAgree({bool tablet = false}) => ToAgreeFlag(height: tablet ? 28 : 26, fontSize: tablet ? 13 : 12.5);
 
 Widget _due({bool tablet = false}) => PaymentDueFlag(height: tablet ? 28 : 26, fontSize: tablet ? 13 : 12.5);
 
 // The amount, and «di € 91,00» under it when paid in part.
 Widget _amount(PaymentHistoryRow row, {double size = 17})
 {
-  final Widget amount = Text(formatAmount(row.amountCents), style: _amountStyle(row, size: size));
+  final Widget amount = Text(row.isToAgree ? '—' : formatAmount(row.amountCents), style: _amountStyle(row, size: size));
   final int? whole = row.wholeCents;
 
   if (whole == null)
@@ -848,7 +853,11 @@ class _PaymentsView extends StatelessWidget
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (payments.student) _tourCard(own ? null : kFamilyTourTariff, _SummaryCard(payments: payments, tablet: tablet)),
-        if (payments.state != null) ...[
+        if (payments.tariffToAgree) ...[
+          if (payments.student) const SizedBox(height: _gap),
+          _ToAgreeCard(tablet: tablet),
+        ]
+        else if (payments.state != null) ...[
           if (payments.student) const SizedBox(height: _gap),
           _tourCard(own ? null : kFamilyTourStatus, _StatusCard(payments: payments, tablet: tablet)),
         ],
@@ -1112,6 +1121,56 @@ List<Widget> _details(StudentPaymentsItem payments, bool tablet)
       _HoursBar(used: weekend.usedMinutes, total: weekend.totalMinutes, tablet: tablet),
     ],
   ];
+}
+
+// Back to collaborating by a booking: the rate waits for the Association, the family is told to call.
+class _ToAgreeCard extends StatelessWidget
+{
+  final bool tablet;
+
+  const _ToAgreeCard({required this.tablet});
+
+  @override
+  Widget build(BuildContext context)
+  {
+    final double badge = tablet ? 50 : 44;
+
+    return MobileGlassPanel(
+      padding: tablet ? const EdgeInsets.fromLTRB(24, 18, 24, 20) : const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      borderRadius: const BorderRadius.all(Radius.circular(_cardRadius)),
+      child: Row(
+        children: [
+          Container(
+            width: badge,
+            height: badge,
+            decoration: BoxDecoration(shape: BoxShape.circle, gradient: AppTheme.goldGradient),
+            child: Icon(Icons.handshake_rounded, size: badge * 0.54, color: Colors.white),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                WholeWords(
+                  child: Text(
+                    tr('Tariffa da concordare', 'Rate to be agreed'),
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: tablet ? 24 : 21,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.modifiedAccent,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 3),
+                _PartLine(tr('Contatta l’Associazione.', 'Please contact the Association.'), tablet: tablet),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _StatusCard extends StatelessWidget
@@ -1446,14 +1505,14 @@ class _PhoneTiles extends StatelessWidget
             ],
             if (!row.isPaid) ...[
               const SizedBox(height: 7),
-              Align(alignment: Alignment.centerLeft, child: _due()),
+              Align(alignment: Alignment.centerLeft, child: row.isToAgree ? _toAgree() : _due()),
             ],
           ],
         ),
       ),
     );
 
-    if (row.isPaid)
+    if (row.isPaid || row.isToAgree)
     {
       return tile;
     }
@@ -1570,7 +1629,7 @@ class _TabletTable extends StatelessWidget
                 clipped: true,
                 radius: 4,
                 child: _Owed(
-                  owed: !row.isPaid,
+                  owed: !row.isPaid && !row.isToAgree,
                   child: MobileLink(
                     onTap: () => _openSheet(context, row, sheet),
                     child: Container(
@@ -1603,7 +1662,9 @@ class _TabletTable extends StatelessWidget
                             ],
                           ),
                           _amount(row, size: 16),
-                          row.isPaid ? WholeWords(child: Text(formatWeekdayColumnLabel(row.paidOn!), style: cell)) : _due(tablet: true),
+                          row.isPaid
+                              ? WholeWords(child: Text(formatWeekdayColumnLabel(row.paidOn!), style: cell))
+                              : (row.isToAgree ? _toAgree(tablet: true) : _due(tablet: true)),
                           // Still to pay: no way yet, as on the computer.
                           WholeWords(
                             child: Text(
@@ -1753,9 +1814,12 @@ class _PaymentSheetState extends State<_PaymentSheet>
 
     final Widget rows = MobileDetailRows(
       rows: [
-        DetailRowData(kAmountLabel, formatAmount(row.amountCents)),
+        DetailRowData(kAmountLabel, row.isToAgree ? '—' : formatAmount(row.amountCents)),
         if (day == null)
-          DetailRowData.drawn(kPaidOnLabel, Align(alignment: Alignment.centerLeft, child: _due()))
+          DetailRowData.drawn(
+            kPaidOnLabel,
+            Align(alignment: Alignment.centerLeft, child: row.isToAgree ? _toAgree() : _due()),
+          )
         else ...[
           DetailRowData(kPaidOnLabel, '${formatWeekdayColumnLabel(day)} ${day.year}'),
           DetailRowData(kPaymentMethodLabel, _method(row.paymentMethod, row.paymentMethodOther)),
@@ -1879,7 +1943,7 @@ class _PaymentSheetState extends State<_PaymentSheet>
 
   Widget _lessonsTable()
   {
-    final bool third = !row.isMonth;
+    final bool third = !row.isMonth && !row.isToAgree;
     final TextStyle head = mobileFactLabelStyle();
     // As on the computer: light rows, the day a little heavier, the total heaviest.
     final TextStyle cell = mobileFactValueStyle().copyWith(

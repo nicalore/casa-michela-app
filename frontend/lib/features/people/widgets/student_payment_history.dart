@@ -244,6 +244,43 @@ class PaymentDueFlag extends StatelessWidget
   }
 }
 
+// «Da concordare» where the day it was paid goes: hours with no price yet, nothing to pay.
+class ToAgreeFlag extends StatelessWidget
+{
+  final double height;
+  final double fontSize;
+
+  const ToAgreeFlag({super.key, required this.height, required this.fontSize});
+
+  @override
+  Widget build(BuildContext context)
+  {
+    return Container(
+      height: height,
+      padding: const EdgeInsets.only(left: 9, right: 12),
+      decoration: BoxDecoration(
+        color: AppTheme.trialOcean.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(height / 2),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.handshake_rounded, size: fontSize + 2, color: AppTheme.trialOceanText),
+          const SizedBox(width: 6),
+          Text(
+            kToAgreeFlag,
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: fontSize,
+              fontWeight: FontWeight.w800,
+              color: AppTheme.trialOceanText,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 // ---------------------------------------------------------------- the table
 
 // One row per payment, those to pay first; a row opens its window. What is owed is settled
@@ -284,7 +321,8 @@ class PaymentHistoryTable extends StatelessWidget
   // The chevron's room, or only the side padding when rows open nothing.
   double get _end => readOnly ? metrics.sidePadding : _chevron;
 
-  bool _waiting(PaymentHistoryRow row) => openingPending && !row.isPaid && !row.isFee && !row.isBalance;
+  bool _waiting(PaymentHistoryRow row) =>
+      row.isToAgree || (openingPending && !row.isPaid && !row.isFee && !row.isBalance);
 
   TextStyle _cell({Color? color, FontWeight weight = FontWeight.w500}) => GoogleFonts.plusJakartaSans(
         fontSize: metrics.cell,
@@ -443,7 +481,9 @@ class PaymentHistoryTable extends StatelessWidget
       color: AppTheme.trialMutedText,
     );
 
-    final Widget state = waiting
+    final Widget state = row.isToAgree
+        ? ToAgreeFlag(height: metrics.flagHeight, fontSize: metrics.cell - 2)
+        : waiting
         ? OpeningPendingPill(fontSize: metrics.cell - 2)
         : paidOn == null
         ? PaymentDueFlag(height: metrics.flagHeight, fontSize: metrics.cell - 2)
@@ -526,7 +566,12 @@ class PaymentHistoryTable extends StatelessWidget
           _centred(_amountShare, _amount(row, align: CrossAxisAlignment.center)),
           _left(
             _paidShare,
-            waiting
+            row.isToAgree
+                ? FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: ToAgreeFlag(height: metrics.flagHeight, fontSize: metrics.cell - 2),
+                  )
+                : waiting
                 ? FittedBox(fit: BoxFit.scaleDown, child: OpeningPendingPill(fontSize: metrics.cell - 2))
                 : paidOn == null
                 ? FittedBox(
@@ -824,7 +869,9 @@ class _PaymentDetailsState extends State<_PaymentDetails>
     final Widget paid = paidOn == null
         ? Transform.translate(
             offset: const Offset(-9, 0),
-            child: const PaymentDueFlag(height: _figureLine, fontSize: 14.5),
+            child: row.isToAgree
+                ? const ToAgreeFlag(height: _figureLine, fontSize: 14.5)
+                : const PaymentDueFlag(height: _figureLine, fontSize: 14.5),
           )
         : _figure(formatWeekdayColumnLabel(paidOn));
 
@@ -839,13 +886,15 @@ class _PaymentDetailsState extends State<_PaymentDetails>
         children: [
           _fact(
             kAmountColumn,
-            _figure(
-              formatAmount(row.amountCents),
-              color: row.isPaid ? AppTheme.trialTealDeepText : AppTheme.modifiedAccent,
-            ),
+            row.isToAgree
+                ? _figure('—', color: AppTheme.trialMutedText)
+                : _figure(
+                    formatAmount(row.amountCents),
+                    color: row.isPaid ? AppTheme.trialTealDeepText : AppTheme.modifiedAccent,
+                  ),
           ),
           _fact(kPaidOnColumn, paid),
-          _fact(kMethodColumn, _figure(_method(row))),
+          _fact(kMethodColumn, row.isToAgree ? _figure('—', color: AppTheme.trialMutedText) : _figure(_method(row))),
           // Paid in part: the balance it left.
           if (row.isPartial) _fact(kBalanceFact, _figure(formatAmount(row.leftCents), color: AppTheme.modifiedAccent)),
         ],
@@ -989,7 +1038,8 @@ class _PaymentDetailsState extends State<_PaymentDetails>
 
   Widget _lessons()
   {
-    final bool third = !row.isMonth;
+    // Hours with no price yet: days and hours only.
+    final bool third = !row.isMonth && !row.isToAgree;
     final String thirdLabel = row.countsDown ? kLeftColumn : kCostColumn;
 
     final TextStyle head = GoogleFonts.plusJakartaSans(

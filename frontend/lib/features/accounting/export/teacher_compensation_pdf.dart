@@ -83,9 +83,8 @@ Future<Uint8List> buildTeacherCompensationPdf({
         ),
         pw.SizedBox(height: 10),
         _figures(styles, shown),
+        // No mode legend: online is said beside the day.
         pw.SizedBox(height: 12),
-        pw.Row(mainAxisAlignment: pw.MainAxisAlignment.end, children: [accountingModeLegend(styles)]),
-        pw.SizedBox(height: 6),
         accountingTable(groups, [
           accountingHeadRow(styles, groups),
           ?_openingRow(styles, shown),
@@ -197,18 +196,46 @@ pw.Widget _figures(AccountingPdfStyles styles, CompensationMonth shown)
   );
 }
 
-List<({String text, bool online})> _ends(List<CompensationSpan> spans, {required bool end})
+List<String> _ends(List<CompensationSpan> spans, {required bool end})
 {
-  return [for (final span in spans) (text: end ? span.end : span.start, online: span.online)];
+  return [for (final span in spans) end ? span.end : span.start];
+}
+
+// «Online» under the day; with in-person hours too, the online ones beside it.
+String? _onlineTag(List<CompensationSpan> spans)
+{
+  final List<CompensationSpan> online = [for (final span in spans) if (span.online) span];
+
+  if (online.isEmpty)
+  {
+    return null;
+  }
+
+  if (online.length == spans.length)
+  {
+    return kOnlineBadge;
+  }
+
+  return '$kOnlineBadge ${online.map((span) => '${span.start}–${span.end}').join(', ')}';
 }
 
 pw.TableRow _row(AccountingPdfStyles styles, CompensationMonth shown, CompensationDay day, {CompensationDay? before})
 {
   final bool newWeek = before != null && startOfWeek(before.date) != startOfWeek(day.date);
   final String label = '${weekdayFullName(day.date.weekday)} ${day.date.day}';
+  final String? online = _onlineTag(day.worked);
 
   final List<List<pw.Widget>> cells = [
-    [pw.Text(label, style: styles.name)],
+    [
+      pw.Column(
+        mainAxisSize: pw.MainAxisSize.min,
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.Text(label, style: styles.name),
+          if (online != null) ...[pw.SizedBox(height: 1.5), accountingTag(styles, online, online: true)],
+        ],
+      ),
+    ],
     [
       accountingTimes(styles, _ends(day.worked, end: false)),
       accountingTimes(styles, _ends(day.worked, end: true)),

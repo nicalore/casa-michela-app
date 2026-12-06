@@ -271,7 +271,7 @@ class _Row extends StatelessWidget
 
     if (!editable)
     {
-      return HoursReadOnly(text: clockOf(value), changed: row.changedAt(index, end: end));
+      return HoursReadOnly(text: clockOf(value));
     }
 
     final List<HoursSpan>? planned = row.planned;
@@ -300,7 +300,7 @@ class _Row extends StatelessWidget
 
     if (!editable)
     {
-      return HoursReadOnly(text: value == null ? '—' : clockOf(value), changed: row.volunteerChanged(end: end));
+      return HoursReadOnly(text: value == null ? '—' : clockOf(value));
     }
 
     final HoursSpan work = row.work.first;

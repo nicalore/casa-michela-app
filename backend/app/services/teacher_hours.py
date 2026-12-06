@@ -10,7 +10,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.i18n import tr
-from app.core.time_band import DAY_END, DAY_START, TimeBandEnum, band_bounds
+from app.core.time_band import DAY_END, DAY_START, TimeBandEnum
 from app.models.confirmed_hours import ConfirmedBand, ConfirmedHours, HoursCorrection
 from app.models.person import GenderEnum, Person
 from app.models.staff import CollaborationTypeEnum
@@ -127,10 +127,6 @@ _OTHER_BAND_ERROR: Final[Bilingual] = Bilingual(
 _NO_VOLUNTEERING_ERROR: Final[Bilingual] = Bilingual(
     "Il volontariato si segna solo a chi è retribuito e lavora in presenza.",
     "Volunteering is marked only for paid staff working in person.",
-)
-_NOT_BEGUN_ERROR: Final[Bilingual] = Bilingual(
-    "Questa fascia non è ancora cominciata.",
-    "This time slot has not started yet.",
 )
 _VOLUNTEER_OUTSIDE_ERROR: Final[Bilingual] = Bilingual(
     "Il volontariato deve stare dentro l'orario di lavoro.",
@@ -423,14 +419,6 @@ async def _row(
         net=None if gross is None else net_of(gross),
         volunteer_rest=rest,
     )
-
-
-# Nobody is written by hand into a band still to come.
-def assert_band_begun(day: date, band: str, now: datetime) -> None:
-    low, _ = band_bounds(TimeBandEnum(band))
-
-    if not _arrived(day, minutes_of(low), now):
-        raise _conflict(_NOT_BEGUN_ERROR.for_request())
 
 
 def _status(
@@ -772,12 +760,11 @@ async def add_row(
     tax_code: str,
     mode: str,
     work: Sequence[Span],
-    now: datetime,
     *,
     volunteer: Span | None | _Unset = UNSET,
 ) -> None:
+    # Any band of any day, open or not, planned or not: somebody may come anyway.
     await _assert_editable(db, day, band)
-    assert_band_begun(day, band, now)
 
     if await db.get(Teacher, tax_code) is None:
         raise HTTPException(

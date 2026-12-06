@@ -41,7 +41,12 @@ FamilyRenewal? familyRenewalOf(StudentPaymentsItem payments)
 {
   final StudentTariffItem? tariff = payments.tariff;
 
-  if (tariff == null || tariff.isHourly || payments.readOnly || payments.openingPending || payments.queued != null)
+  if (tariff == null ||
+      tariff.isHourly ||
+      payments.readOnly ||
+      payments.tariffToAgree ||
+      payments.openingPending ||
+      payments.queued != null)
   {
     return null;
   }
@@ -118,7 +123,12 @@ bool familyPaysAhead(StudentPaymentsItem payments)
 {
   final StudentTariffItem? tariff = payments.tariff;
 
-  return tariff != null && tariff.isHourly && !payments.readOnly && !payments.openingPending && payments.queued == null;
+  return tariff != null &&
+      tariff.isHourly &&
+      !payments.readOnly &&
+      !payments.tariffToAgree &&
+      !payments.openingPending &&
+      payments.queued == null;
 }
 
 // Online at the weekend paid ahead: any tariff, at its own rate, whatever waits.
@@ -127,6 +137,7 @@ bool familyPaysWeekendAhead(StudentPaymentsItem payments)
   return payments.tariff != null &&
       payments.weekendOnlineCents != null &&
       !payments.readOnly &&
+      !payments.tariffToAgree &&
       !payments.openingPending;
 }
 

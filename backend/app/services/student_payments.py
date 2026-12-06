@@ -20,11 +20,13 @@ from app.models.student_payment import (
 )
 from app.models.student_tariff import StudentTariff, TariffKindEnum
 from app.models.study_program import EducationLevelEnum, StudyProgram
+from app.models.tariff_to_agree import TariffToAgree
 from app.repositories.person_repository import PersonRepository
 from app.schemas.student_payments import (
     AheadData,
     PaymentData,
     RenewalData,
+    ReturnTariffData,
     SettlementData,
     StudentTariffData,
     TariffChangeData,
@@ -33,10 +35,12 @@ from app.services.bilingual import Bilingual
 from app.services.enrollment_spans import EnrolledSpan, enrolled_days, enrolled_spans
 from app.services.opening_state import (
     PupilStart,
+    agree_from,
     day_before,
     money_from,
     pupil_start,
     pupil_starts,
+    refuse_pending_pupil,
 )
 from app.services.payment_balances import (
     PartPaid,
@@ -123,9 +127,9 @@ _DAY_TOO_EARLY_ERROR: Final[Bilingual] = Bilingual(
     "Il giorno è prima dell'inizio della tariffa attuale.",
     "The day is before the current rate starts.",
 )
-_PAYMENT_REQUIRED_ERROR: Final[Bilingual] = Bilingual(
-    "Manca il pagamento.",
-    "The payment is missing.",
+_NOTHING_RUNNING_ERROR: Final[Bilingual] = Bilingual(
+    "Non c'è più niente in corso da tenere: indica la tariffa.",
+    "Nothing is running to keep any more: give the rate.",
 )
 _PAID_IN_FUTURE_ERROR: Final[Bilingual] = Bilingual(
     "La data del pagamento è nel futuro.",
@@ -176,6 +180,7 @@ HistoryKind = Literal[
     "OVER_PACKAGE",
     "OVER_FEE",
     "WEEKEND_ONLINE",
+    "TO_AGREE",
 ]
 # WAITING: paid ahead, it starts when the one before it ends.
 PackageState = Literal["RUNNING", "ENDED", "WAITING", "UNUSED"]
@@ -470,20 +475,37 @@ class _Walk:
     def month_paid(self, index: int, month: date) -> bool:
         return self.month_payment(index, month) is not None
 
+    # A row replacing what runs: the packages and hours paid ahead before it go.
+    def drop_running(self, index: int) -> None:
+        for row in self.rows[: index + 1]:
+            for package in self.packages[row.id]:
+                self.left[package.id] = 0
+
+        for item in self.ahead:
+            if self.index_of.get(item.tariff_id or 0, len(self.rows)) <= index:
+                self.ahead_left[item.id] = 0
+
     def advance(self, day: date) -> None:
         while (
             self.current + 1 < len(self.rows)
             and self.rows[self.current + 1].starts_on <= day
         ):
-            if self.waits_for_end(self.current):
+            replaces = self.rows[self.current + 1].replaces_running
+
+            if replaces:
+                self.drop_running(self.current)
+            elif self.waits_for_end(self.current):
                 return
 
             row = self.rows[self.current]
             before = self.started_on[self.current]
             ran_out = self.ran_out_on.get(self.current, before)
-            waited = row.kind == TariffKindEnum.PACKAGE or (
-                row.kind == TariffKindEnum.HOURLY
-                and self.rows[self.current + 1].kind != TariffKindEnum.HOURLY
+            waited = not replaces and (
+                row.kind == TariffKindEnum.PACKAGE
+                or (
+                    row.kind == TariffKindEnum.HOURLY
+                    and self.rows[self.current + 1].kind != TariffKindEnum.HOURLY
+                )
             )
             self.current += 1
             self.started_on[self.current] = max(
@@ -1130,9 +1152,51 @@ def counted_lessons(
     start: PupilStart,
 ) -> list[PupilLesson]:
     first = start.money_from
-    kept = [lesson for lesson in lessons if first is None or lesson.day >= first]
+    kept = [
+        lesson
+        for lesson in lessons
+        if (first is None or lesson.day >= first) and not _to_agree(lesson, start)
+    ]
 
     return sorted([*opening_lessons(start), *kept], key=lambda row: (row.day, row.id))
+
+
+# Online at the weekend has its own price, whatever the tariff.
+def _to_agree(lesson: PupilLesson, start: PupilStart) -> bool:
+    agree = start.agree_from
+
+    return agree is not None and lesson.day >= agree and not lesson.weekend_online
+
+
+def to_agree_lessons(
+    lessons: Sequence[PupilLesson],
+    start: PupilStart,
+) -> list[PupilLesson]:
+    """The hours done since the return, which wait for the rate to be agreed."""
+    first = start.money_from
+
+    return [
+        lesson
+        for lesson in lessons
+        if (first is None or lesson.day >= first) and _to_agree(lesson, start)
+    ]
+
+
+def to_agree_row(lessons: Sequence[PupilLesson]) -> HistoryRow | None:
+    if not lessons:
+        return None
+
+    return HistoryRow(
+        "TO_AGREE",
+        None,
+        0,
+        _newest_first(
+            [
+                HistoryLesson(lesson.day, lesson.minutes, lesson.minutes)
+                for lesson in lessons
+            ]
+        ),
+    )
 
 
 def opening_state(start: PupilStart) -> OpeningState | None:
@@ -1168,6 +1232,18 @@ async def _pupil_lessons(
     now: datetime,
     account_start: PupilStart,
 ) -> list[PupilLesson]:
+    return counted_lessons(
+        await _confirmed_lessons(db, tax_code, since, now),
+        account_start,
+    )
+
+
+async def _confirmed_lessons(
+    db: AsyncSession,
+    tax_code: str,
+    since: date,
+    now: datetime,
+) -> list[PupilLesson]:
     rows = await db.execute(
         select(
             StudentConfirmedHours.date,
@@ -1187,13 +1263,10 @@ async def _pupil_lessons(
     for day, band, start, end, mode in rows.tuples():
         stretches[(day, band)].append((start, end, mode))
 
-    return counted_lessons(
-        [
-            unit_lesson(day, band, listed)
-            for (day, band), listed in sorted(stretches.items())
-        ],
-        account_start,
-    )
+    return [
+        unit_lesson(day, band, listed)
+        for (day, band), listed in sorted(stretches.items())
+    ]
 
 
 def unit_lesson(
@@ -1273,6 +1346,8 @@ class StudentPayments:
     opening: OpeningState | None = None
     # The day the initial set-up describes.
     opening_day: date | None = None
+    # Back by a booking: the rate is to be agreed, the hours from then wait.
+    agree_from: date | None = None
 
 
 async def student_payment_status(
@@ -1303,7 +1378,9 @@ async def student_payment_status(
         else day_before(start.money_from)
     )
 
-    if not tariffs:
+    agree = start.agree_from
+
+    if not tariffs and agree is None:
         return StudentPayments(
             None,
             level,
@@ -1313,8 +1390,9 @@ async def student_payment_status(
             opening_day=opening_day,
         )
 
-    since = min(row.starts_on for row in tariffs)
-    lessons = await _pupil_lessons(db, tax_code, since, now, start)
+    since = min([row.starts_on for row in tariffs] + ([agree] if agree else []))
+    confirmed = await _confirmed_lessons(db, tax_code, since, now)
+    lessons = counted_lessons(confirmed, start)
     spans = (await enrolled_spans(db, [tax_code])).get(tax_code, [])
     settled = await settled_lessons(db, tax_code, lessons)
     minutes: dict[int, int] = defaultdict(int)
@@ -1322,14 +1400,18 @@ async def student_payment_status(
     for item in settled:
         minutes[item.lesson.id] += item.minutes
 
+    history = payment_history(tariffs, payments, settled, lessons, today, rates)
+    waiting = to_agree_row(to_agree_lessons(confirmed, start))
+
     return StudentPayments(
         payment_status(tariffs, payments, minutes, lessons, spans, today, rates),
         level,
         last,
         rates,
-        payment_history(tariffs, payments, settled, lessons, today, rates),
+        [waiting, *history] if waiting is not None else history,
         opening,
         opening_day,
+        agree,
     )
 
 
@@ -1345,6 +1427,8 @@ class PupilBooks:
     # The initial set-up is still to do: its money is not known yet.
     pending: bool = False
     money_from: date | None = None
+    # Back by a booking, the rate still to agree.
+    agree_from: date | None = None
 
     @property
     def settled_minutes(self) -> dict[int, int]:
@@ -1465,6 +1549,7 @@ async def pupil_books(
                 [],
                 start.pending,
                 start.money_from,
+                start.agree_from,
             )
             continue
 
@@ -1495,6 +1580,7 @@ async def pupil_books(
             spans.get(tax_code, []),
             start.pending,
             start.money_from,
+            start.agree_from,
         )
 
     return books
@@ -1513,6 +1599,7 @@ SituationKind = Literal[
     "AHEAD_LEFT",
     "AHEAD_ENDED",
     "PENDING",
+    "TO_AGREE",
 ]
 
 
@@ -1595,6 +1682,45 @@ def _running_package(walk: _Walk, row: StudentTariff) -> StudentPayment | None:
     )
 
 
+# The hours wait for the rate to be agreed; the tariff on file is still named.
+def _agreeing(
+    account: PupilAccount,
+    day: date,
+    before: list[PupilLesson],
+) -> BandSituation:
+    if not account.tariffs:
+        return BandSituation("TO_AGREE")
+
+    walk = _walked(
+        account.tariffs,
+        account.payments,
+        account.settled,
+        before,
+        day,
+        account.rates,
+    )
+
+    if day < walk.rows[0].starts_on:
+        return BandSituation("TO_AGREE")
+
+    row = walk.rows[walk.current]
+    cents, hours = row.amount_cents, row.package_hours
+
+    if row.kind == TariffKindEnum.PACKAGE:
+        bought = walk.packages[row.id]
+        shown = _running_package(walk, row) or (bought[-1] if bought else None)
+
+        if shown is not None:
+            cents, hours = shown.price_cents, shown.package_hours
+
+    return BandSituation(
+        "TO_AGREE",
+        tariff_kind=row.kind,
+        tariff_cents=cents,
+        package_hours=hours,
+    )
+
+
 def band_situation(
     account: PupilAccount,
     day: date,
@@ -1610,9 +1736,6 @@ def band_situation(
     if account.start.pending:
         return BandSituation("PENDING")
 
-    if not account.tariffs:
-        return BandSituation("NONE")
-
     unit = band_unit(day, band)
     before = [lesson for lesson in account.lessons if lesson.id < unit]
     mode = _ONLINE if online else "presence"
@@ -1621,6 +1744,17 @@ def band_situation(
         if stretches
         else None
     )
+    agree = account.start.agree_from
+
+    if (
+        agree is not None
+        and day >= agree
+        and (here is None or not here.weekend_online)
+    ):
+        return _agreeing(account, day, before)
+
+    if not account.tariffs:
+        return BandSituation("NONE")
 
     def walked(lessons: list[PupilLesson]) -> _Walk:
         return _walked(
@@ -2015,11 +2149,8 @@ async def change_tariff(
         await money_from(db),
         fee_part_paid=fee_part_paid,
     )
-    paid = data.kind != TariffKindEnum.HOURLY
-
-    if paid and data.payment is None:
-        raise _bad_request(_PAYMENT_REQUIRED_ERROR.for_request())
-
+    # Not paid: the tariff changes, nothing is bought.
+    paid = data.kind != TariffKindEnum.HOURLY and data.payment is not None
     refuse_over_price(data.amount_cents if paid else None, data.paid_cents)
 
     tariff = StudentTariff(
@@ -2052,6 +2183,144 @@ async def change_tariff(
         await paid_in_part(db, payment, data.paid_cents)
 
     return tariff
+
+
+# A package running, this month's fee paid or hours paid ahead left: what a pupil
+# coming back may keep.
+def still_running(current: PaymentStatus | None) -> bool:
+    if current is None:
+        return False
+
+    kind = current.tariff.kind
+
+    if kind == TariffKindEnum.PACKAGE:
+        return current.package is not None and current.package.running
+
+    if kind == TariffKindEnum.MONTHLY:
+        return current.month_paid
+
+    return current.ahead is not None
+
+
+@dataclass(frozen=True)
+class ReturnResult:
+    # The row written, for the family's notice; null when nothing changed.
+    tariff: StudentTariff | None
+    # It is the pupil's first.
+    first: bool
+
+
+async def return_tariff(
+    db: AsyncSession,
+    tax_code: str,
+    data: ReturnTariffData,
+    now: datetime,
+) -> ReturnResult:
+    """A pupil back among the collaborators: what runs is kept, or the tariff from
+    the return day; a change over what runs replaces it, and what was left goes."""
+    today = now.date()
+    agreed = (await agree_from(db, [tax_code])).get(tax_code)
+    from_day = min(agreed, today) if agreed is not None else today
+    payments = await student_payment_status(db, tax_code, now)
+    current = payments.status
+    running = still_running(current)
+    await db.execute(
+        delete(TariffToAgree).where(TariffToAgree.student_tax_code == tax_code),
+    )
+
+    if data.keep:
+        if not running:
+            raise _conflict(_NOTHING_RUNNING_ERROR.for_request())
+
+        return ReturnResult(None, False)
+
+    choice = data.tariff
+    assert choice is not None
+    kind = choice.kind
+    package = kind == TariffKindEnum.PACKAGE
+    monthly = kind == TariffKindEnum.MONTHLY
+    paid = data.payment is not None and kind != TariffKindEnum.HOURLY
+    refuse_over_price(choice.amount_cents if paid else None, data.paid_cents)
+
+    if paid:
+        await refuse_pending_pupil(db, tax_code)
+
+    if current is not None:
+        _refuse_queued(current)
+
+    same = current is not None and not running and current.tariff.kind == kind
+
+    if (current is None or kind != current.tariff.kind) and kind not in (
+        enabled_kinds(await standard_tariff(db, payments.level))
+    ):
+        raise await _kind_disabled(db, tax_code)
+
+    this_month = today.replace(day=1)
+    month = month_after(this_month) if monthly and data.next_month else this_month
+
+    # The same kind, nothing running: paying buys on the row on file, like a
+    # renewal, so a package takes the hours done over the last one.
+    if same and current is not None:
+        row = current.tariff
+
+        if paid and data.payment is not None:
+            payment = _payment(
+                tax_code,
+                data.payment,
+                today,
+                kind=(
+                    StudentPaymentKindEnum.PACKAGE
+                    if package
+                    else StudentPaymentKindEnum.MONTH
+                ),
+                tariff_id=row.id,
+                month=this_month if monthly else None,
+                package_hours=choice.package_hours,
+                amount_cents=choice.amount_cents,
+            )
+            db.add(payment)
+            await db.flush()
+            await paid_in_part(db, payment, data.paid_cents)
+
+            return ReturnResult(None, False)
+
+        terms = (current.amount_cents, current.package_hours)
+
+        if terms == (choice.amount_cents, choice.package_hours):
+            return ReturnResult(None, False)
+
+    starts_on = month if monthly and data.next_month else from_day
+    tariff = StudentTariff(
+        student_tax_code=tax_code,
+        kind=kind,
+        starts_on=starts_on,
+        amount_cents=choice.amount_cents,
+        package_hours=choice.package_hours,
+        replaces_running=running,
+    )
+    db.add(tariff)
+    await db.flush()
+
+    if paid and data.payment is not None:
+        payment = _payment(
+            tax_code,
+            data.payment,
+            today,
+            kind=(
+                StudentPaymentKindEnum.PACKAGE
+                if package
+                else StudentPaymentKindEnum.MONTH
+            ),
+            tariff_id=tariff.id,
+            month=month if monthly else None,
+            package_hours=choice.package_hours,
+            amount_cents=choice.amount_cents,
+        )
+        db.add(payment)
+        await db.flush()
+        await paid_in_part(db, payment, data.paid_cents)
+
+    return ReturnResult(tariff, current is None)
 
 
 async def settle(

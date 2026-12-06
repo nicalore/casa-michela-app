@@ -45,6 +45,9 @@ String get kTakeOut => tr('Togli dal riepilogo', 'Remove from the summary');
 String get kNothingPlanned => tr('Nessuna lezione pianificata', 'No lessons planned');
 String get kNoTeacherFinished => tr('Nessun docente ha ancora finito', 'No teacher has finished yet');
 String get kNoStudentFinished => tr('Nessuno studente ha ancora finito', 'No student has finished yet');
+// The daily summary's PDF, when everybody of the day was absent.
+String get kNoTeacherPresent => tr('Nessun docente presente', 'No teachers present');
+String get kNoStudentPresent => tr('Nessuno studente presente', 'No students present');
 
 String get kAddTeacherTitle => tr('Aggiungi docente', 'Add teacher');
 String get kTeacherLabel => tr('Docente', 'Teacher');
@@ -258,6 +261,8 @@ String monthUnpaidSituation(DateTime month) => tr(
 );
 String get kToSettleSituation => tr('Da pagare', 'Due');
 String get kPaidSituation => tr('Pagata', 'Paid');
+// Back to collaborating by a booking, the rate not set yet.
+String get kToAgreeSituation => tr('Tariffa da concordare', 'Rate to be agreed');
 // The day a part payment's money stopped in.
 String get kPartPaidSituation => tr('Pagata parzialmente', 'Partly paid');
 String get kRenewalBadge => tr('Rinnovo', 'Renewal');

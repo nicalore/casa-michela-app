@@ -236,7 +236,10 @@ class CalendarNowLine extends StatelessWidget
 
   final int minutes;
 
-  const CalendarNowLine({super.key, required this.metrics, required this.minutes});
+  // Off where the hours above carry the head: rows cut at their top would halve it.
+  final bool withHead;
+
+  const CalendarNowLine({super.key, required this.metrics, required this.minutes, this.withHead = true});
 
   @override
   Widget build(BuildContext context)
@@ -247,7 +250,33 @@ class CalendarNowLine extends StatelessWidget
           child: NowGlide(
             minutes: minutes,
             target: nowLineX(metrics, minutes),
-            builder: (context, x) => CustomPaint(painter: _NowLinePainter(x: x)),
+            builder: (context, x) => CustomPaint(painter: _NowLinePainter(x: x, withHead: withHead)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// The line's head, whole at the foot of the hours, where it stays while the rows scroll under them.
+class CalendarNowHead extends StatelessWidget
+{
+  final TimelineMetrics metrics;
+
+  final int minutes;
+
+  const CalendarNowHead({super.key, required this.metrics, required this.minutes});
+
+  @override
+  Widget build(BuildContext context)
+  {
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: RepaintBoundary(
+          child: NowGlide(
+            minutes: minutes,
+            target: nowLineX(metrics, minutes),
+            builder: (context, x) => CustomPaint(painter: _NowHeadPainter(x: x)),
           ),
         ),
       ),
@@ -257,29 +286,62 @@ class CalendarNowLine extends StatelessWidget
 
 const double _nowHeadRadius = 4;
 
+const double _nowStroke = 1.5;
+
 class _NowLinePainter extends CustomPainter
 {
   final double x;
 
-  const _NowLinePainter({required this.x});
+  final bool withHead;
+
+  const _NowLinePainter({required this.x, this.withHead = true});
 
   @override
   void paint(Canvas canvas, Size size)
   {
     final stroke = Paint()
       ..color = AppTheme.trialDangerText
-      ..strokeWidth = 1.5;
+      ..strokeWidth = _nowStroke;
 
     canvas.drawLine(Offset(x, 0), Offset(x, size.height), stroke);
-    canvas.drawCircle(
-      Offset(x, 0),
-      _nowHeadRadius,
-      Paint()..color = AppTheme.trialDanger,
-    );
+
+    if (withHead)
+    {
+      canvas.drawCircle(
+        Offset(x, 0),
+        _nowHeadRadius,
+        Paint()..color = AppTheme.trialDanger,
+      );
+    }
   }
 
   @override
-  bool shouldRepaint(_NowLinePainter oldDelegate) => oldDelegate.x != x;
+  bool shouldRepaint(_NowLinePainter oldDelegate) => oldDelegate.x != x || oldDelegate.withHead != withHead;
+}
+
+class _NowHeadPainter extends CustomPainter
+{
+  final double x;
+
+  const _NowHeadPainter({required this.x});
+
+  @override
+  void paint(Canvas canvas, Size size)
+  {
+    final centre = Offset(x, size.height - _nowHeadRadius);
+
+    canvas.drawLine(
+      centre,
+      Offset(x, size.height),
+      Paint()
+        ..color = AppTheme.trialDangerText
+        ..strokeWidth = _nowStroke,
+    );
+    canvas.drawCircle(centre, _nowHeadRadius, Paint()..color = AppTheme.trialDanger);
+  }
+
+  @override
+  bool shouldRepaint(_NowHeadPainter oldDelegate) => oldDelegate.x != x;
 }
 
 class _TimelineGridPainter extends CustomPainter
@@ -2547,7 +2609,7 @@ class _CalendarTimelineState extends State<CalendarTimeline>
               child: _buildCaptions(index),
             ),
 
-        if (now != null) CalendarNowLine(metrics: metrics, minutes: now),
+        if (now != null) CalendarNowLine(metrics: metrics, minutes: now, withHead: false),
 
         if (!_isReadOnly) _buildGhostLayer(),
       ],
@@ -2609,6 +2671,8 @@ class _CalendarTimelineState extends State<CalendarTimeline>
 
   Widget _buildTrack({required bool scrolls})
   {
+    final now = widget.nowMinutes;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -2616,18 +2680,23 @@ class _CalendarTimelineState extends State<CalendarTimeline>
         _StickyHead(
           scroller: widget.scrollController,
           travel: metrics.trackHeight,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Stack(
             children: [
-              Stack(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _TimelineAxis(metrics: metrics, keepsInside: true),
-                  Positioned.fill(
-                    child: IgnorePointer(child: _PupilHoursBar(metrics: metrics, carried: widget.carried)),
+                  Stack(
+                    children: [
+                      _TimelineAxis(metrics: metrics, keepsInside: true),
+                      Positioned.fill(
+                        child: IgnorePointer(child: _PupilHoursBar(metrics: metrics, carried: widget.carried)),
+                      ),
+                    ],
                   ),
+                  Divider(height: 1, thickness: 1, color: AppTheme.trialLine),
                 ],
               ),
-              Divider(height: 1, thickness: 1, color: AppTheme.trialLine),
+              if (now != null) CalendarNowHead(metrics: metrics, minutes: now),
             ],
           ),
         ),

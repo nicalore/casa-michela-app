@@ -4,6 +4,7 @@ from datetime import date
 from enum import StrEnum
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Date,
     ForeignKey,
@@ -65,3 +66,12 @@ class StudentTariff(CreatedAtMixin, Base):
     amount_cents: Mapped[int] = mapped_column(Integer, nullable=False)
 
     package_hours: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    # Set when a pupil came back and changed tariff: it starts on its day, and the
+    # package or the hours paid ahead still running are lost.
+    replaces_running: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+    )

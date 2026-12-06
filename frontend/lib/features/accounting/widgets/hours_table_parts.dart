@@ -439,14 +439,13 @@ class _DashedBox extends CustomPainter
   bool shouldRepaint(_DashedBox oldDelegate) => false;
 }
 
-// A confirmed value: plain, or in the greeting's gradient when it differs from the calendar.
+// A confirmed value, always plain: once confirmed, what differs from the calendar is not marked.
 class HoursReadOnly extends StatelessWidget
 {
   final String text;
-  final bool changed;
   final bool struck;
 
-  const HoursReadOnly({super.key, required this.text, this.changed = false, this.struck = false});
+  const HoursReadOnly({super.key, required this.text, this.struck = false});
 
   @override
   Widget build(BuildContext context)
@@ -455,7 +454,7 @@ class HoursReadOnly extends StatelessWidget
       text,
       style: GoogleFonts.plusJakartaSans(
         fontSize: 14.5,
-        fontWeight: changed ? FontWeight.w800 : FontWeight.w600,
+        fontWeight: FontWeight.w600,
         color: text == '—' || struck ? kHoursDashInk : AppTheme.trialInk,
         decoration: struck ? TextDecoration.lineThrough : null,
         decorationColor: kHoursDashInk,
@@ -464,15 +463,7 @@ class HoursReadOnly extends StatelessWidget
 
     return SizedBox(
       height: kHoursFieldHeight,
-      child: Center(
-        child: changed
-            ? ShaderMask(
-                blendMode: BlendMode.srcIn,
-                shaderCallback: (bounds) => AppTheme.greetingGradient.createShader(bounds),
-                child: label,
-              )
-            : label,
-      ),
+      child: Center(child: label),
     );
   }
 }

@@ -507,6 +507,9 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
   // From this month rather than the next, where months decide.
   bool _thisMonth = true;
 
+  // Not paid: the tariff changes and its package or fee waits for a renewal.
+  bool _paid = true;
+
   bool _saving = false;
 
   List<String> get _options => [
@@ -758,7 +761,7 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
     }
 
     final (int, int?)? conditions = _conditions.read(package: kind == 'PACKAGE');
-    final bool paid = kind != 'HOURLY';
+    final bool paid = kind != 'HOURLY' && _paid;
     final Map<String, dynamic>? payment = paid ? _payment.read() : null;
     final bool askDay = _tariff.isHourly && kind == 'PACKAGE' && _ahead == null;
     final DateTime? day = askDay ? _pickedDay : null;
@@ -866,10 +869,17 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
               ],
               ?start,
               if (note != null) note.takes ? PaymentCoverNote(note.text) : _Note(note.text),
-              if (paymentTitle != null) ...[
-                PartialPaymentRows(input: _partial, total: _price, onChanged: () => setState(() {})),
-                _PaymentFields(input: _payment, title: paymentTitle, onChanged: () => setState(() {})),
-              ],
+              if (paymentTitle != null)
+                ...paidOrNotBlock(
+                  title: paymentTitle,
+                  fee: kind == 'MONTHLY',
+                  paid: _paid,
+                  onPaid: (value) => setState(() => _paid = value),
+                  partial: _partial,
+                  total: _price,
+                  payment: _payment,
+                  onChanged: () => setState(() {}),
+                ),
             ],
           ),
         ),
@@ -1971,6 +1981,712 @@ class _PayAheadDialogState extends State<_PayAheadDialog>
               if (unsettled > 0) PaymentCoverNote(doneTakenByAhead(unsettled)),
               PartialPaymentRows(input: _partial, total: _price, onChanged: () => setState(() {})),
               _PaymentFields(input: _payment, title: kPaymentBlock, onChanged: () => setState(() {})),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------- back to collaborating
+
+// What changing now throws away, so it is read before «RIATTIVA».
+class _LossWarning extends StatelessWidget
+{
+  final String text;
+
+  const _LossWarning(this.text);
+
+  @override
+  Widget build(BuildContext context)
+  {
+    final Color colour = AppTheme.trialDangerText;
+
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.fromLTRB(12, 10, 14, 10),
+      decoration: BoxDecoration(
+        color: AppTheme.closedOverrideSurface,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.warning_amber_rounded, size: 19, color: colour),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Text(
+              text,
+              style: GoogleFonts.plusJakartaSans(fontSize: 13.5, fontWeight: FontWeight.w700, height: 1.4, color: colour),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// Asked when a pupil becomes an active collaborator again, or set from Pagamenti when the pupil came back by a
+// booking (toAgree); saving turns the collaboration on or sets the rate. Null: closed.
+Future<StudentPaymentsItem?> showReturnTariffDialog({
+  required BuildContext context,
+  required PersonItem person,
+  required StudentPaymentsItem payments,
+  StandardTariffItem? standard,
+  bool toAgree = false,
+})
+{
+  return _show(
+    context,
+    toAgree ? 'Rate to agree' : 'Collaboration back',
+    _ReturnDialog(person: person, payments: payments, standard: standard, toAgree: toAgree),
+  );
+}
+
+// «Pagato / Non pagato» over the payment's fields: not paid, the package or fee waits for a renewal.
+List<Widget> paidOrNotBlock({
+  required String title,
+  required bool fee,
+  required bool paid,
+  required ValueChanged<bool> onPaid,
+  required PartialPayment partial,
+  required int? total,
+  required PaymentInput payment,
+  required VoidCallback onChanged,
+})
+{
+  return [
+    PaymentBlockTitle(title),
+    const SizedBox(height: 14),
+    AppSegmentedSwitch(
+      value: paid,
+      trueLabel: fee ? kPaidFeminineChoice : kPaidChoice,
+      falseLabel: fee ? kUnpaidFeminineChoice : kUnpaidChoice,
+      hugContent: true,
+      onChanged: onPaid,
+    ),
+    if (paid) ...[
+      PartialPaymentRows(input: partial, total: total, onChanged: onChanged),
+      const SizedBox(height: _fieldGap),
+      PaymentFields(input: payment, onChanged: onChanged),
+    ],
+  ];
+}
+
+// The tariff on file with what is left of it.
+class _ReturnTariffBox extends StatelessWidget
+{
+  final String text;
+  final bool empty;
+  final String? line;
+  final String? note;
+  final Color? accent;
+  final IconData icon;
+
+  const _ReturnTariffBox({
+    required this.text,
+    this.empty = false,
+    this.line,
+    this.note,
+    this.accent,
+    this.icon = Icons.history_rounded,
+  });
+
+  @override
+  Widget build(BuildContext context)
+  {
+    final String? line = this.line;
+    final String? note = this.note;
+    final Color colour = accent ?? AppTheme.trialMutedText;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+      decoration: BoxDecoration(color: AppTheme.quietSurface, borderRadius: BorderRadius.circular(kPaymentBoxRadius)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            kCurrentTariffLabel.toUpperCase(),
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.6,
+              color: AppTheme.trialMutedText,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            text,
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              color: empty ? AppTheme.trialMutedText : AppTheme.trialOceanText,
+            ),
+          ),
+          if (line != null) ...[
+            const SizedBox(height: 12),
+            Divider(height: 1, thickness: 1, color: ThemeColours.of(0xFFE3EAEE)),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Icon(icon, size: 20, color: colour),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        line,
+                        style: GoogleFonts.plusJakartaSans(fontSize: 15, fontWeight: FontWeight.w800, color: colour),
+                      ),
+                      if (note != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          note,
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w500,
+                            height: 1.4,
+                            color: ThemeColours.fixed(0xFF33495A),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+// Hours thrown away by changing now, agreeing with the last unit like the other hour sentences.
+String _hoursLost(int minutes, {required bool ahead})
+{
+  final String hours = formatMinutes(minutes);
+  final String english = ahead
+      ? 'The $hours paid in advance and not used yet will be lost.'
+      : 'The $hours left on the package will be lost.';
+
+  if (minutes > 60 && minutes % 60 != 0)
+  {
+    return tr(
+      ahead
+          ? 'Le ore pagate in anticipo e non ancora usate ($hours) andranno perse.'
+          : 'Le ore rimaste del pacchetto ($hours) andranno perse.',
+      english,
+    );
+  }
+
+  if (minutes % 60 != 0)
+  {
+    return tr(
+      ahead
+          ? 'I $hours pagati in anticipo e non ancora usati andranno persi.'
+          : 'I $hours rimasti del pacchetto andranno persi.',
+      english,
+    );
+  }
+
+  if (minutes == 60)
+  {
+    return tr(
+      ahead
+          ? 'La $hours pagata in anticipo e non ancora usata andrà persa.'
+          : 'La $hours rimasta del pacchetto andrà persa.',
+      english,
+    );
+  }
+
+  return tr(
+    ahead
+        ? 'Le $hours pagate in anticipo e non ancora usate andranno perse.'
+        : 'Le $hours rimaste del pacchetto andranno perse.',
+    english,
+  );
+}
+
+class _ReturnDialog extends StatefulWidget
+{
+  final PersonItem person;
+  final StudentPaymentsItem payments;
+  final StandardTariffItem? standard;
+
+  // Opened from Pagamenti for a pupil back by a booking: already collaborating.
+  final bool toAgree;
+
+  const _ReturnDialog({required this.person, required this.payments, this.standard, this.toAgree = false});
+
+  @override
+  State<_ReturnDialog> createState() => _ReturnDialogState();
+}
+
+class _ReturnDialogState extends State<_ReturnDialog>
+{
+  late final StudentTariffItem? _tariff = widget.payments.tariff;
+  final _Conditions _conditions = _Conditions();
+  late final _PaymentInput _payment = _PaymentInput(widget.payments);
+  final PartialPayment _partial = PartialPayment();
+  final DateTime _today0 = _today();
+
+  // Keeping what still runs, the window's invitation; changing replaces it today.
+  bool _keep = true;
+  bool _paid = true;
+  bool _thisMonth = true;
+
+  String? _choice;
+  String? _choiceError;
+
+  bool _saving = false;
+
+  StudentPaymentsItem get _payments => widget.payments;
+
+  // The day a tariff given here starts: the return, for a pupil back by a booking.
+  DateTime get _from => _payments.tariffToAgreeSince ?? _today0;
+
+  bool get _packageRunning => (_tariff?.isPackage ?? false) && (_payments.package?.running ?? false);
+
+  bool get _monthPaid => (_tariff?.isMonthly ?? false) && _payments.monthPaid(_today0);
+
+  AheadStatusItem? get _ahead => (_tariff?.isHourly ?? false) ? _payments.ahead : null;
+
+  bool get _running => _packageRunning || _monthPaid || _ahead != null;
+
+  bool get _asks => !_running || !_keep;
+
+  String? get _kind => kTariffKinds[_choice];
+
+  bool get _sameKind => _kind != null && _kind == _tariff?.kind;
+
+  @override
+  void initState()
+  {
+    super.initState();
+
+    final StudentTariffItem? tariff = _tariff;
+
+    if (!_running && tariff != null)
+    {
+      _choice = kTariffKinds.entries.firstWhere((entry) => entry.value == tariff.kind).key;
+      _fillWithTariff(tariff);
+    }
+  }
+
+  @override
+  void dispose()
+  {
+    _conditions.dispose();
+    _payment.dispose();
+    _partial.dispose();
+    super.dispose();
+  }
+
+  void _fillWithTariff(StudentTariffItem tariff)
+  {
+    _conditions.amount.text = formatAmount(tariff.amountCents);
+    _conditions.hours.text = tariff.packageHours?.toString() ?? '';
+  }
+
+  List<String> get _options => [
+        for (final String label in kTariffChoices)
+          if (!_running || kTariffKinds[label] != _tariff?.kind) label,
+      ];
+
+  // Kinds turned off for the level; the pupil's own kind stays theirs.
+  Map<String, String> get _struck
+  {
+    final StandardTariffItem? standard = widget.standard;
+
+    if (standard == null)
+    {
+      return const {};
+    }
+
+    return {
+      for (final String option in _options)
+        if (kTariffKinds[option] != _tariff?.kind && !standard.enabled(kTariffKinds[option]!))
+          option: tariffOffFor(_payments.schoolLevel),
+    };
+  }
+
+  void _choose(String? choice)
+  {
+    final StandardTariffItem? defaults = widget.standard;
+    final String? kind = kTariffKinds[choice];
+    final StudentTariffItem? tariff = _tariff;
+
+    setState(()
+    {
+      _choice = choice;
+      _choiceError = null;
+      _conditions.amountError = null;
+      _conditions.hoursError = null;
+
+      if (tariff != null && kind == tariff.kind)
+      {
+        _fillWithTariff(tariff);
+
+        return;
+      }
+
+      final int? cents = kind == null ? null : defaults?.centsOf(kind);
+
+      _conditions.amount.text = cents == null ? '' : formatAmount(cents);
+      _conditions.hours.text = kind == 'PACKAGE' ? '${defaults?.packageHours ?? ''}' : '';
+    });
+  }
+
+  Widget _tariffBox()
+  {
+    final StudentTariffItem? tariff = _tariff;
+
+    if (tariff == null)
+    {
+      return _ReturnTariffBox(text: tr('Nessuna tariffa assegnata', 'No rate assigned'), empty: true);
+    }
+
+    final String text = currentTariff(tariff.kind, tariff.amountCents, tariff.packageHours);
+    final Color teal = AppTheme.trialTealDeepText;
+
+    if (_packageRunning)
+    {
+      final PackageStatusItem package = _payments.package!;
+
+      return _ReturnTariffBox(
+        text: text,
+        line: tr('Pacchetto ancora in corso', 'Package still running'),
+        note: tr(
+          '${stillLeft(package.leftMinutes)} su ${tariff.packageHours} ore.',
+          '${stillLeft(package.leftMinutes)} out of ${tariff.packageHours} hours.',
+        ),
+        accent: teal,
+        icon: Icons.check_circle_rounded,
+      );
+    }
+
+    if (_monthPaid)
+    {
+      final bool part = _payments.monthState(_today0) == MonthState.partPaid;
+      final String month = formatMonthName(_today0);
+
+      return _ReturnTariffBox(
+        text: text,
+        line: part
+            ? tr('Quota di $month pagata parzialmente', '$month fee partly paid')
+            : tr('Quota di $month già pagata', '$month fee already paid'),
+        note: tr('Copre le lezioni fino alla fine del mese.', 'It covers the lessons until the end of the month.'),
+        accent: part ? AppTheme.modifiedAccent : teal,
+        icon: Icons.check_circle_rounded,
+      );
+    }
+
+    final AheadStatusItem? ahead = _ahead;
+
+    if (ahead != null)
+    {
+      return _ReturnTariffBox(
+        text: text,
+        line: tr('Ore pagate in anticipo ancora da usare', 'Hours paid in advance still to use'),
+        note: '${stillLeft(ahead.leftMinutes)}.',
+        accent: teal,
+        icon: Icons.check_circle_rounded,
+      );
+    }
+
+    if (tariff.isPackage)
+    {
+      final DateTime? ended = _payments.package?.endedOn;
+
+      return _ReturnTariffBox(text: text, line: ended == null ? kNoActivePackage : packageEnded(ended));
+    }
+
+    if (tariff.isMonthly)
+    {
+      return _ReturnTariffBox(text: text, line: feeNotRenewed(_today0));
+    }
+
+    return _ReturnTariffBox(text: text);
+  }
+
+  String get _keepLabel
+  {
+    if (_packageRunning)
+    {
+      return tr('Tieni il pacchetto', 'Keep the package');
+    }
+
+    if (_monthPaid)
+    {
+      return tr('Tieni la quota mensile', 'Keep the monthly fee');
+    }
+
+    return tr('Tieni le ore in anticipo', 'Keep the hours in advance');
+  }
+
+  String get _keepNote
+  {
+    if (_packageRunning)
+    {
+      return tr(
+        'Le prossime lezioni verranno scalate da questo pacchetto.',
+        'The next lessons will be deducted from this package.',
+      );
+    }
+
+    if (_monthPaid)
+    {
+      return tr(
+        'La tariffa resta la stessa. La quota di ${formatMonthName(_nextMonth(_monthOf(_today0)))} andrà rinnovata.',
+        'The rate stays the same. The ${formatMonthName(_nextMonth(_monthOf(_today0)))} fee will need renewing.',
+      );
+    }
+
+    return tr('Le prossime lezioni verranno scalate dalle ore in anticipo.', 'The next lessons will use the hours in advance.');
+  }
+
+  // What the change throws away: it replaces the running tariff today.
+  String get _lossText
+  {
+    if (_packageRunning)
+    {
+      return _hoursLost(_payments.package!.leftMinutes, ahead: false);
+    }
+
+    if (_monthPaid)
+    {
+      final String month = formatMonthName(_today0);
+
+      return tr(
+        'La quota di $month già pagata non coprirà più le lezioni da oggi in poi.',
+        'The $month fee already paid will no longer cover the lessons from today on.',
+      );
+    }
+
+    return _hoursLost(_ahead!.leftMinutes, ahead: true);
+  }
+
+  // The month a fee bought here pays.
+  DateTime get _month
+  {
+    final DateTime month = _monthOf(_today0);
+
+    return _thisMonth ? month : _nextMonth(month);
+  }
+
+  Widget? _when()
+  {
+    final String? kind = _kind;
+
+    if (kind == null)
+    {
+      return null;
+    }
+
+    if (kind == 'PACKAGE')
+    {
+      final List<LessonPartItem> over = [
+        for (final LessonPartItem part in _payments.line('OVER_PACKAGE')?.parts ?? const <LessonPartItem>[])
+          if (part.current) part,
+      ];
+
+      if (!_sameKind || over.isEmpty)
+      {
+        return _WhenBox(title: startsFromDay(_from), later: false);
+      }
+
+      return _WhenBox(
+        title: startsFromDay(over.first.day),
+        later: false,
+        cover: overPackageTakenNow(over.fold(0, (sum, part) => sum + part.minutes), over.first.day),
+      );
+    }
+
+    if (kind == 'MONTHLY')
+    {
+      if (_sameKind)
+      {
+        return _WhenBox(title: startsFromMonth(_month), later: false);
+      }
+
+      final DateTime month = _monthOf(_today0);
+
+      return Padding(
+        padding: const EdgeInsets.only(top: _fieldGap),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AppFieldLabel(kFromWhenLabel),
+            const SizedBox(height: 10),
+            AppSegmentedSwitch(
+              value: _thisMonth,
+              trueLabel: fromMonth(month),
+              falseLabel: fromMonth(_nextMonth(month)),
+              onChanged: (value) => setState(() => _thisMonth = value),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return _sameKind ? null : _WhenBox(title: startsFromDay(_from), later: false);
+  }
+
+  String? get _paymentTitle
+  {
+    return switch (_kind)
+    {
+      'PACKAGE' => kPackagePaymentBlock,
+      'MONTHLY' => feePaymentBlock(_month),
+      _ => null,
+    };
+  }
+
+  int? get _price
+  {
+    final int? cents = parseAmountCents(_conditions.amount.text);
+
+    return cents == null || cents <= 0 ? null : cents;
+  }
+
+  Future<void> _save() async
+  {
+    final String? kind = _kind;
+    final bool asks = _asks;
+
+    if (asks && kind == null)
+    {
+      setState(() => _choiceError = kRequiredField);
+
+      return;
+    }
+
+    (int, int?)? conditions;
+    Map<String, dynamic>? payment;
+    ({int? cents})? part = (cents: null);
+
+    if (asks)
+    {
+      final bool paid = _paymentTitle != null && _paid;
+
+      conditions = _conditions.read(package: kind == 'PACKAGE');
+      payment = paid ? _payment.read() : null;
+
+      setState(() {});
+
+      if (conditions == null || (paid && payment == null))
+      {
+        return;
+      }
+
+      // A package or a fee bought here may be paid in part.
+      part = paid ? _partial.read(context, conditions.$1) : (cents: null);
+
+      if (part == null)
+      {
+        return;
+      }
+    }
+
+    setState(() => _saving = true);
+
+    final StudentPaymentsItem? saved = await _send(
+      context,
+      () => ApiService().returnStudentTariff(
+        taxCode: widget.person.fiscalCode,
+        activate: !widget.toAgree,
+        keep: !asks,
+        kind: asks ? kind : null,
+        amountCents: conditions?.$1,
+        packageHours: conditions?.$2,
+        nextMonth: asks && kind == 'MONTHLY' && !_sameKind && !_thisMonth,
+        payment: payment,
+        paidCents: part?.cents,
+      ),
+    );
+
+    if (!mounted)
+    {
+      return;
+    }
+
+    if (saved == null)
+    {
+      setState(() => _saving = false);
+
+      return;
+    }
+
+    Navigator.of(context).pop(saved);
+  }
+
+  @override
+  Widget build(BuildContext context)
+  {
+    final String? kind = _kind;
+    final Widget? when = _asks ? _when() : null;
+    final String? paymentTitle = _asks ? _paymentTitle : null;
+
+    final bool agree = widget.toAgree;
+
+    return AppDialogStack(
+      eyebrow: agree ? kTariffEyebrow : tr('Collaborazione', 'Collaboration'),
+      title: agree ? tr('Imposta tariffa', 'Set rate') : tr('Riattiva collaborazione', 'Turn collaboration back on'),
+      maxWidth: _dialogWidth,
+      footer: agree
+          ? _footer(tr('IMPOSTA', 'SET'), Icons.check_rounded, _saving, _save)
+          : _footer(tr('RIATTIVA', 'TURN BACK ON'), Icons.handshake_rounded, _saving, _save),
+      children: [
+        AppDialogPill(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _tariffBox(),
+              if (_running) ...[
+                const SizedBox(height: _gap),
+                AppSegmentedSwitch(
+                  value: _keep,
+                  trueLabel: _keepLabel,
+                  falseLabel: tr('Cambia tariffa', 'Change rate'),
+                  onChanged: (value) => setState(() => _keep = value),
+                ),
+                if (_keep) _Note(_keepNote) else _LossWarning(_lossText),
+              ],
+              if (_asks) ...[
+                const SizedBox(height: _gap),
+                PersonChipGroupField(
+                  label: _running ? kNewTariffLabel : kTariffFigure,
+                  options: _options,
+                  struck: _struck,
+                  value: _choice,
+                  errorText: _choiceError,
+                  onChanged: _choose,
+                ),
+                if (kind != null) ...[
+                  const SizedBox(height: 4),
+                  _ConditionFields(conditions: _conditions, kind: kind, onChanged: () => setState(() {})),
+                ],
+                ?when,
+                if (paymentTitle != null)
+                  ...paidOrNotBlock(
+                    title: paymentTitle,
+                    fee: kind == 'MONTHLY',
+                    paid: _paid,
+                    onPaid: (value) => setState(() => _paid = value),
+                    partial: _partial,
+                    total: _price,
+                    payment: _payment,
+                    onChanged: () => setState(() {}),
+                  ),
+              ],
             ],
           ),
         ),

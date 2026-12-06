@@ -78,6 +78,7 @@ from app.models.student_tariff import StudentTariff
 from app.models.study_program import StudyProgram
 from app.models.study_program_subject import StudyProgramSubject
 from app.models.subject_requested import SubjectRequested
+from app.models.tariff_to_agree import TariffToAgree
 from app.models.teacher import Teacher
 from app.models.teacher_note import TeacherNote
 from app.models.teacher_room_assignment import TeacherRoomAssignment
@@ -174,6 +175,7 @@ __all__ = [
     "StudyProgram",
     "StudyProgramSubject",
     "SubjectRequested",
+    "TariffToAgree",
     "Teacher",
     "TeacherNote",
     "TeacherOpening",

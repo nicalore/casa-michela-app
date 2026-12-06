@@ -313,6 +313,18 @@ AUDIT_RULES: Final[dict[RouteKey, AuditRule]] = {
         path_params=("tax_code",),
         body_fields=("kind", "amount_cents", "package_hours", "paid_cents"),
     ),
+    ("POST", "/people/{tax_code}/payments/return"): AuditRule(
+        "Student tariff on return",
+        path_params=("tax_code",),
+        body_fields=(
+            "keep",
+            "tariff.kind",
+            "tariff.amount_cents",
+            "tariff.package_hours",
+            "paid_cents",
+            "activate",
+        ),
+    ),
     ("POST", "/people/{tax_code}/payments/ahead"): AuditRule(
         "Student hours paid ahead",
         path_params=("tax_code",),

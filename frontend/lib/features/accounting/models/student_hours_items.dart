@@ -15,6 +15,7 @@ enum StudentSituationKind
   aheadLeft,
   aheadEnded,
   pending,
+  toAgree,
 }
 
 StudentSituationKind _situationKind(String text)
@@ -32,6 +33,7 @@ StudentSituationKind _situationKind(String text)
     'AHEAD_LEFT' => StudentSituationKind.aheadLeft,
     'AHEAD_ENDED' => StudentSituationKind.aheadEnded,
     'PENDING' => StudentSituationKind.pending,
+    'TO_AGREE' => StudentSituationKind.toAgree,
     _ => StudentSituationKind.none,
   };
 }
@@ -94,7 +96,8 @@ class StudentSituation
     StudentSituationKind.monthUnpaid ||
     StudentSituationKind.settle ||
     StudentSituationKind.partPaid ||
-    StudentSituationKind.aheadEnded => true,
+    StudentSituationKind.aheadEnded ||
+    StudentSituationKind.toAgree => true,
     _ => false,
   };
 }

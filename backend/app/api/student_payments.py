@@ -1,5 +1,5 @@
 from collections import defaultdict
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Annotated, Final, Literal
 from zoneinfo import ZoneInfo
 
@@ -34,6 +34,7 @@ from app.schemas.student_payments import (
     PackageStatusResponse,
     PaymentData,
     RenewalData,
+    ReturnTariffData,
     SettlementData,
     SettlementsData,
     StudentPaymentsResponse,
@@ -55,7 +56,7 @@ from app.services.membership_fees import (
     refuse_revoking_this_year,
     settle_fee,
 )
-from app.services.opening_state import refuse_pending_pupil
+from app.services.opening_state import agree_from, refuse_pending_pupil
 from app.services.payment_balances import (
     Budget,
     balances_after,
@@ -117,6 +118,40 @@ _READ_ONLY_ERRORS: Final[dict[GenderEnum, tuple[str, str]]] = {
     ),
 }
 
+_NOT_COLLABORATING_ERRORS: Final[dict[GenderEnum, tuple[str, str]]] = {
+    GenderEnum.M: (
+        "Non è un collaboratore attivo: si può solo saldare quello che resta da "
+        "pagare.",
+        "He isn't an active collaborator: only what is still owed can be paid.",
+    ),
+    GenderEnum.F: (
+        "Non è una collaboratrice attiva: si può solo saldare quello che resta da "
+        "pagare.",
+        "She isn't an active collaborator: only what is still owed can be paid.",
+    ),
+}
+
+_ALREADY_BACK_ERRORS: Final[dict[GenderEnum, tuple[str, str]]] = {
+    GenderEnum.M: (
+        "È già un collaboratore attivo.",
+        "He is already an active collaborator.",
+    ),
+    GenderEnum.F: (
+        "È già una collaboratrice attiva.",
+        "She is already an active collaborator.",
+    ),
+}
+
+_TO_AGREE_ERROR: Final[tuple[str, str]] = (
+    "La tariffa è ancora da concordare.",
+    "The rate is still to be agreed.",
+)
+
+_ALREADY_SET_ERROR: Final[tuple[str, str]] = (
+    "La tariffa è già stata impostata.",
+    "The rate has already been set.",
+)
+
 FeeRowKind = Literal["MEMBERSHIP_FEE", "INSURANCE_FEE"]
 
 _FEE_KINDS: Final[dict[MembershipFeeKindEnum, FeeRowKind]] = {
@@ -153,14 +188,36 @@ async def _member_or_404(
     return member
 
 
-# Whoever is not enrolled buys nothing new: what is owed can still be settled.
+async def _refused(
+    db: AsyncSession,
+    member: Member,
+    errors: dict[GenderEnum, tuple[str, str]],
+) -> HTTPException:
+    gender = await PersonRepository(db).gender(member.tax_code)
+
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=tr(*errors[gender]),
+    )
+
+
+async def _to_agree(db: AsyncSession, tax_code: str) -> bool:
+    return bool(await agree_from(db, [tax_code]))
+
+
+# Whoever is not enrolled, or not collaborating, buys nothing new: what is owed
+# can still be settled. Nor while the rate is to be agreed.
 async def _writable(db: AsyncSession, member: Member) -> None:
     if not RoleService.is_enrolled(member):
-        gender = await PersonRepository(db).gender(member.tax_code)
+        raise await _refused(db, member, _READ_ONLY_ERRORS)
 
+    if not member.collaborating_active:
+        raise await _refused(db, member, _NOT_COLLABORATING_ERRORS)
+
+    if await _to_agree(db, member.tax_code):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=tr(*_READ_ONLY_ERRORS[gender]),
+            detail=tr(*_TO_AGREE_ERROR),
         )
 
 
@@ -437,7 +494,10 @@ async def _response(db: AsyncSession, member: Member) -> StudentPaymentsResponse
         ),
     )
     kind_days = _kind_days(history)
-    read_only = not RoleService.is_enrolled(member)
+    read_only = not RoleService.is_enrolled(member) or (
+        student and not member.collaborating_active
+    )
+    agree = found.agree_from if found is not None else None
     level = found.level if found is not None else None
     opening = found.opening if found is not None else None
     opening_day = found.opening_day if found is not None else None
@@ -465,6 +525,7 @@ async def _response(db: AsyncSession, member: Member) -> StudentPaymentsResponse
             queued_starts_on=None,
             history=history,
             bookings_blocked_at=blocked,
+            tariff_to_agree_since=agree,
         )
 
     current_id = payment.tariff.id
@@ -564,6 +625,7 @@ async def _response(db: AsyncSession, member: Member) -> StudentPaymentsResponse
         ),
         history=history,
         bookings_blocked_at=blocked,
+        tariff_to_agree_since=agree,
     )
 
 
@@ -870,6 +932,57 @@ async def change_tariff(
         first=first,
         by=identity.tax_code,
     )
+    return await _saved(db, member, identity, background, before)
+
+
+# A pupil back among the collaborators: from Iscrizioni, the collaboration goes
+# back on with the tariff; from Pagamenti, the rate to agree is set. Either way
+# the hours done since the return day count under it.
+@router.post(
+    "/{tax_code}/payments/return",
+    response_model=StudentPaymentsResponse,
+)
+async def return_tariff(
+    tax_code: str,
+    payload: ReturnTariffData,
+    db: DbSession,
+    identity: Admin,
+    background: BackgroundTasks,
+) -> StudentPaymentsResponse:
+    await lock_account(db, tax_code.upper())
+    member = await _member_or_404(db, tax_code.upper(), student=True)
+    now = now_in_rome()
+    await online_payments.close_open(db, member.tax_code, now)
+
+    if not RoleService.is_enrolled(member):
+        raise await _refused(db, member, _READ_ONLY_ERRORS)
+
+    if payload.activate and member.collaborating_active:
+        raise await _refused(db, member, _ALREADY_BACK_ERRORS)
+
+    if not payload.activate and not await _to_agree(db, member.tax_code):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=tr(*_ALREADY_SET_ERROR),
+        )
+
+    before = await payment_notices.paid_items(db, member.tax_code)
+    found = await payments_service.return_tariff(db, member.tax_code, payload, now)
+
+    if found.tariff is not None:
+        await payment_notices.tariff_changed(
+            db,
+            member.tax_code,
+            found.tariff,
+            now,
+            first=found.first,
+            by=identity.tax_code,
+        )
+
+    if payload.activate:
+        member.collaborating_active = True
+        member.updated_at = datetime.now(UTC)
+
     return await _saved(db, member, identity, background, before)
 
 

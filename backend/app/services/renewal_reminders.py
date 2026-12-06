@@ -23,6 +23,7 @@ from app.services.notifications import (
     sentence,
     worded,
 )
+from app.services.opening_state import collaborating as collaborating_pupils
 from app.services.push import PushBatch, joined
 from app.services.role_service import RoleService
 from app.services.student_payments import PaymentStatus, pupil_books
@@ -424,20 +425,29 @@ async def _wanted(
     )
     today = now.date()
     states: dict[str, _PupilState] = {}
+    collaborating = await collaborating_pupils(db, list(books))
 
     for pupil, found in books.items():
         status = None if found.pending else found.status(today)
 
-        if status is not None:
-            minutes, lessons = _hours_due(status)
-            states[pupil] = _PupilState(
-                ending=_package_ending(status, today),
-                to_renew=_month_to_renew(status, found.spans, today),
-                used_up=_package_used_up(status, today),
-                unpaid=_month_unpaid(status, today),
-                due_minutes=minutes,
-                due_lessons=lessons,
-            )
+        if status is None:
+            continue
+
+        minutes, lessons = _hours_due(status)
+
+        # Not collaborating, or the rate to agree: only what is owed is told.
+        if pupil not in collaborating or found.agree_from is not None:
+            states[pupil] = _PupilState(due_minutes=minutes, due_lessons=lessons)
+            continue
+
+        states[pupil] = _PupilState(
+            ending=_package_ending(status, today),
+            to_renew=_month_to_renew(status, found.spans, today),
+            used_up=_package_used_up(status, today),
+            unpaid=_month_unpaid(status, today),
+            due_minutes=minutes,
+            due_lessons=lessons,
+        )
 
     renew_from = datetime.combine(
         month_after(today.replace(day=1)) - timedelta(days=_MONTH_DAYS),
