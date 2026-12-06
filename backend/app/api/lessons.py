@@ -311,3 +311,15 @@ async def delete_lesson(
     await _service(db).delete(identity, lesson_id)
 
     return {"detail": tr("Lezione eliminata", "Lesson deleted")}
+
+
+@router.delete("/{lesson_date}/{band}", dependencies=_ADMIN_ONLY)
+async def clear_band(
+    lesson_date: date,
+    band: TimeBandEnum,
+    identity: CurrentIdentity,
+    db: DbSession,
+) -> dict[str, int]:
+    deleted = await _service(db).clear_band(identity, lesson_date, band)
+
+    return {"deleted": deleted}

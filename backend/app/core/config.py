@@ -83,6 +83,13 @@ class Settings(BaseSettings):
 
     audit_log_path: str = "logs/audit_{date}.log"
 
+    # Automatic calendar: seconds the solver may take, cores it may use (0: all),
+    # and weights and gap limits that replace the model's own, by name, as JSON.
+    calendar_generation_seconds: int = 600
+    calendar_generation_workers: int = 0
+    calendar_generation_weights: dict[str, float] = {}
+    calendar_generation_limits: dict[str, int] = {}
+
     # Off while the legal documents are drafts; on, whoever has not accepted is asked.
     terms_acceptance_enabled: bool = False
 

@@ -58,6 +58,7 @@ import '../widgets/activity_details_dialog.dart';
 import '../widgets/calendar_activity_block.dart';
 import '../widgets/calendar_booking_panel.dart';
 import '../widgets/calendar_day_agenda.dart';
+import '../widgets/calendar_generation_dialog.dart';
 import '../widgets/calendar_lesson_block.dart';
 import '../widgets/calendar_lesson_board.dart';
 import '../widgets/calendar_publish_dialogs.dart';
@@ -294,6 +295,19 @@ class CalendarTab extends StatefulWidget
     required Function(String) onError,
   })? onReopenBand;
 
+  // Takes every lesson of the band off the calendar.
+  final Future<bool> Function({
+    required DateTime day,
+    required TimeBucket band,
+    required Function(String) onError,
+  })? onClearBand;
+
+  // The server calls of one automatic generation of the band.
+  final CalendarGenerationCalls Function({
+    required DateTime day,
+    required TimeBucket band,
+  })? onGenerateBand;
+
   final Future<bool?> Function({
     required DateTime day,
     required TimeBucket band,
@@ -375,6 +389,8 @@ class CalendarTab extends StatefulWidget
     this.onViewChanged,
     this.onPublishBand,
     this.onReopenBand,
+    this.onGenerateBand,
+    this.onClearBand,
     this.onCloseDraft,
     this.onDiscardDraft,
     this.onCreateLesson,
@@ -491,8 +507,8 @@ class _CalendarTabState extends State<CalendarTab>
 
   void _syncClock()
   {
-    final wanted =
-        widget.today == null && ((_isSettled && _isToday) || _waitingForBookingsToClose);
+    // Today's band tells the time whatever its state: what has begun changes what can be done.
+    final wanted = widget.today == null && (_isToday || _waitingForBookingsToClose);
 
     if (wanted == (_clock != null))
     {
@@ -613,6 +629,9 @@ class _CalendarTabState extends State<CalendarTab>
   bool _isLoadingRoomPlan = false;
 
   bool _isPublishing = false;
+  bool _isGenerating = false;
+
+  bool _isClearing = false;
 
   bool _isExporting = false;
 
@@ -2556,6 +2575,101 @@ class _CalendarTabState extends State<CalendarTab>
     );
   }
 
+  Future<void> _clearCalendar() async
+  {
+    final clear = widget.onClearBand;
+
+    if (clear == null || _isClearing)
+    {
+      return;
+    }
+
+    final band = _band;
+    final day = _day;
+
+    final confirmed = await showClearCalendarConfirmation(context: context);
+
+    if (confirmed != true || !mounted)
+    {
+      return;
+    }
+
+    setState(() => _isClearing = true);
+
+    final cleared = await clear(day: day, band: band, onError: _reportRefusal);
+
+    if (!mounted)
+    {
+      return;
+    }
+
+    setState(()
+    {
+      _isClearing = false;
+      _syncClock();
+    });
+
+    if (cleared)
+    {
+      CustomSnackBar.show(
+        context: context,
+        message: tr('Lezioni tolte dal calendario.', 'Lessons removed from the calendar.'),
+        isError: false,
+      );
+    }
+  }
+
+  Future<void> _generate() async
+  {
+    final generate = widget.onGenerateBand;
+
+    if (generate == null || _isGenerating)
+    {
+      return;
+    }
+
+    setState(() => _isGenerating = true);
+
+    final end = await showCalendarGeneration(
+      context: context,
+      calls: generate(day: _day, band: _band),
+    );
+
+    if (!mounted)
+    {
+      return;
+    }
+
+    setState(()
+    {
+      _isGenerating = false;
+      _syncClock();
+    });
+
+    final failure = end?.failure;
+
+    if (failure != null)
+    {
+      await showCalendarGenerationFailure(
+        context: context,
+        reason: failure,
+        remedies: end?.remedies ?? const [],
+      );
+
+      return;
+    }
+
+    if (end != null && end.generated)
+    {
+      CustomSnackBar.show(
+        context: context,
+        message: tr('Calendario generato con successo!', 'Calendar generated successfully!'),
+        tone: SnackBarTone.info,
+        isError: false,
+      );
+    }
+  }
+
   Future<void> _returnToDraft() async
   {
     final reopen = widget.onReopenBand;
@@ -2861,6 +2975,8 @@ class _CalendarTabState extends State<CalendarTab>
             horizontalPadding: _actionPadding,
             onPressed: _discardDraft,
           ),
+          if (_canClear) _buildClearButton(),
+          if (!placed && _canGenerate) _buildGenerateButton(),
           if (rooms) _buildRoomsButton(),
           if (placed && _canWriteTeacherNotes) _buildNotesButton(),
           if (changed)
@@ -2911,9 +3027,17 @@ class _CalendarTabState extends State<CalendarTab>
 
     final groups = _bookingGroups;
 
-    if (groups.isEmpty || openBookingCount(groups) > 0)
+    if (groups.isEmpty)
     {
       return null;
+    }
+
+    if (openBookingCount(groups) > 0)
+    {
+      return _actionsRow([
+        if (_canClear) _buildClearButton(),
+        if (_canGenerate) _buildGenerateButton(),
+      ]);
     }
 
     final publish = AppGradientButton(
@@ -2939,11 +3063,21 @@ class _CalendarTabState extends State<CalendarTab>
               supervisions: plan.supervisions,
             ));
 
-    final buttons = [
+    return _actionsRow([
+      if (_canClear) _buildClearButton(),
       if (inBuilding) _buildRoomsButton(),
       if (_canWriteTeacherNotes) _buildNotesButton(),
       if (settled) publish,
-    ];
+    ]);
+  }
+
+  // One button stands alone, several wrap, none leaves the place empty.
+  Widget? _actionsRow(List<Widget> buttons)
+  {
+    if (buttons.isEmpty)
+    {
+      return null;
+    }
 
     if (buttons.length == 1)
     {
@@ -2955,6 +3089,66 @@ class _CalendarTabState extends State<CalendarTab>
       runSpacing: _isDense ? 8 : 12,
       alignment: WrapAlignment.center,
       children: buttons,
+    );
+  }
+
+  // The band's first pupil has come in: lessons may have begun.
+  bool get _pupilsHaveComeIn
+  {
+    return widget.presences.any((presence)
+    {
+      final int start = minutesOfTimeOfDay(presence.startTime);
+
+      return isSameDate(presence.date, _day) &&
+          start >= _bandStart &&
+          start < _bandEnd &&
+          hasBegun(_day, presence.startTime, _now);
+    });
+  }
+
+  // With lessons begun nothing is generated any more.
+  bool get _canGenerate => widget.onGenerateBand != null && !widget.isReadOnly && !_pupilsHaveComeIn;
+
+  // Only while the band can be written and holds lessons, none of them begun: those stay.
+  bool get _canClear
+  {
+    if (widget.onClearBand == null || widget.isReadOnly || _isSettled)
+    {
+      return false;
+    }
+
+    final lessons = widget.lessons.where((lesson) => isSameDate(lesson.date, _day) && lesson.band == _band);
+
+    return lessons.isNotEmpty && !lessons.any((lesson) => hasBegun(_day, lesson.startTime, _now));
+  }
+
+  Widget _buildClearButton()
+  {
+    return AppGradientButton(
+      label: tr('ELIMINA', 'DELETE'),
+      icon: Icons.delete_outline_rounded,
+      gradient: AppTheme.dangerGradient,
+      accent: AppTheme.trialDangerText,
+      busy: _isClearing,
+      iconOnlyTooltip: tr('Cancella tutto il calendario', 'Delete the whole calendar'),
+      width: _actionHeight,
+      height: _actionHeight,
+      fontSize: _actionFontSize,
+      horizontalPadding: _actionPadding,
+      onPressed: _clearCalendar,
+    );
+  }
+
+  Widget _buildGenerateButton()
+  {
+    return AppGradientButton(
+      label: tr('GENERA AUTOMATICAMENTE', 'GENERATE AUTOMATICALLY'),
+      icon: Icons.auto_fix_high_rounded,
+      busy: _isGenerating,
+      height: _actionHeight,
+      fontSize: _actionFontSize,
+      horizontalPadding: _actionPadding,
+      onPressed: _generate,
     );
   }
 

@@ -833,7 +833,8 @@ class LessonService:
 
         return lesson
 
-    async def create(
+    # Checked and flushed, not committed: several go in one transaction.
+    async def stage(
         self,
         identity: IdentityContext,
         payload: LessonCreate,
@@ -860,9 +861,20 @@ class LessonService:
                 validated.availability.date,
                 str(band_of(payload.start_time)),
             )
+
+        return lesson, validated.warnings
+
+    async def create(
+        self,
+        identity: IdentityContext,
+        payload: LessonCreate,
+    ) -> tuple[Lesson, list[str]]:
+        lesson, warnings = await self.stage(identity, payload)
+
+        async with integrity_guard(self.session, _CREATE_ERROR.for_request()):
             await self.repository.commit()
 
-        return await self._reload(lesson.id), validated.warnings
+        return await self._reload(lesson.id), warnings
 
     async def update(
         self,
@@ -935,6 +947,39 @@ class LessonService:
         await self.repository.delete(lesson)
         await settle_teacher_band(self.session, teacher_tax_code, day, band)
         await self.repository.commit()
+
+    # Every lesson of the band in one go; none leaves if one has begun.
+    async def clear_band(
+        self,
+        identity: IdentityContext,
+        day: date,
+        band: TimeBandEnum,
+    ) -> int:
+        await assert_band_editable(self.session, day, band)
+
+        lessons = await self.repository.list_for_band(day, str(band))
+
+        if not lessons:
+            return 0
+
+        await assert_band_claimed(self.session, identity, day, band)
+        assert_not_started(day, *(lesson.start_time for lesson in lessons))
+
+        teachers = dict.fromkeys(
+            lesson.availability.teacher_tax_code for lesson in lessons
+        )
+
+        for lesson in lessons:
+            await self.session.delete(lesson)
+
+        await self.session.flush()
+
+        for teacher_tax_code in teachers:
+            await settle_teacher_band(self.session, teacher_tax_code, day, str(band))
+
+        await self.repository.commit()
+
+        return len(lessons)
 
     async def _reload(self, lesson_id: int) -> Lesson:
         lesson = await self.repository.get_by_id(

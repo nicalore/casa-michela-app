@@ -73,6 +73,22 @@ AUDIT_RULES: Final[dict[RouteKey, AuditRule]] = {
         path_params=("notice_id",),
     ),
     **_crud("/lessons", "Lesson", "lesson_id"),
+    ("DELETE", "/lessons/{lesson_date}/{band}"): AuditRule(
+        "Band lessons elimination",
+        path_params=("lesson_date", "band"),
+    ),
+    ("POST", "/calendar-generations/"): AuditRule(
+        "Calendar generation",
+        body_fields=("date", "band"),
+    ),
+    ("POST", "/calendar-generations/{generation_id}/proceed"): AuditRule(
+        "Calendar generation continuation",
+        path_params=("generation_id",),
+    ),
+    ("DELETE", "/calendar-generations/{generation_id}"): AuditRule(
+        "Calendar generation cancellation",
+        path_params=("generation_id",),
+    ),
     **_crud("/bookings", "Booking", "booking_id"),
     **_crud(
         "/weekly-templates",

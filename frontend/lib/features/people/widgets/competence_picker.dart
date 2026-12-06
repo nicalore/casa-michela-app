@@ -252,28 +252,45 @@ class _CompetenceRowState extends State<CompetenceRow>
 // Area-filter sentinel; cannot collide with real area values.
 const String kServicesFilterValue = '__SERVICES__';
 
-String competencesFoundLabel(int count, {required bool onlyServices})
+// Disciplines and services are counted apart: a service is not a discipline.
+String competencesFoundLabel({required int subjects, required int services, required bool onlyServices})
 {
-  if (onlyServices)
+  if (onlyServices || (subjects == 0 && services > 0))
   {
-    return count == 1 ? tr('1 servizio trovato', '1 service found') : tr('$count servizi trovati', '$count services found');
+    return services == 1 ? tr('1 servizio trovato', '1 service found') : tr('$services servizi trovati', '$services services found');
   }
 
-  return subjectsFoundLabel(count);
+  if (services == 0)
+  {
+    return subjectsFoundLabel(subjects);
+  }
+
+  final String subjectsIt = subjects == 1 ? '1 disciplina' : '$subjects discipline';
+  final String subjectsEn = subjects == 1 ? '1 discipline' : '$subjects disciplines';
+  final String servicesIt = services == 1 ? '1 servizio' : '$services servizi';
+  final String servicesEn = services == 1 ? '1 service' : '$services services';
+
+  return tr('$subjectsIt e $servicesIt trovati', '$subjectsEn and $servicesEn found');
 }
 
 class CompetencesFoundCount extends StatelessWidget
 {
-  final int count;
+  final int subjects;
+  final int services;
   final bool onlyServices;
 
-  const CompetencesFoundCount({super.key, required this.count, required this.onlyServices});
+  const CompetencesFoundCount({
+    super.key,
+    required this.subjects,
+    required this.services,
+    required this.onlyServices,
+  });
 
   @override
   Widget build(BuildContext context)
   {
     return Text(
-      competencesFoundLabel(count, onlyServices: onlyServices),
+      competencesFoundLabel(subjects: subjects, services: services, onlyServices: onlyServices),
       style: GoogleFonts.plusJakartaSans(
         fontSize: 17,
         fontWeight: FontWeight.w600,
@@ -548,6 +565,8 @@ class _CompetenceCatalogueState extends State<CompetenceCatalogue>
 
   Widget _buildFilters()
   {
+    final List<CompetenceEntry> entries = _filteredEntries;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -599,7 +618,8 @@ class _CompetenceCatalogueState extends State<CompetenceCatalogue>
         Opacity(
           opacity: widget.isLoading ? 0 : 1,
           child: CompetencesFoundCount(
-            count: _filteredEntries.length,
+            subjects: entries.whereType<SubjectEntry>().length,
+            services: entries.whereType<ServiceEntry>().length,
             onlyServices: _showingOnlyServices,
           ),
         ),

@@ -18,6 +18,7 @@ from app.api import (
     booking_history,
     bookings,
     calendar_activities,
+    calendar_generations,
     calendar_locks,
     calendar_publications,
     calendar_teacher_exclusions,
@@ -75,6 +76,7 @@ from app.middleware import (
     audit_logging_middleware,
 )
 from app.services.calendar_bootstrap import bootstrap_calendar_on_startup
+from app.services.calendar_generation import runner as calendar_generation
 from app.services.close_sweep import sweep_after_every_close
 from app.services.minute_sweep import sweep_every_minute
 
@@ -91,6 +93,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
 
     finally:
+        await calendar_generation.stop_all()
+
         for task in tasks:
             task.cancel()
 
@@ -182,6 +186,7 @@ app.include_router(room_supervisions.router)
 app.include_router(calendar_publications.router)
 app.include_router(calendar_locks.router)
 app.include_router(calendar_activities.router)
+app.include_router(calendar_generations.router)
 app.include_router(calendar_teacher_exclusions.router)
 app.include_router(calendar_teacher_notes.router)
 app.include_router(notices.router)

@@ -31,6 +31,7 @@ import '../features/auth/models/me_response.dart';
 import '../features/home/models/month_summary_items.dart';
 import '../features/lessons/models/activity_item.dart';
 import '../features/lessons/models/availability_item.dart';
+import '../features/lessons/models/calendar_generation.dart';
 import '../features/lessons/models/calendar_lock_item.dart';
 import '../features/lessons/models/calendar_publication_item.dart';
 import '../features/lessons/models/calendar_teacher_note_item.dart';
@@ -5855,6 +5856,30 @@ class ApiService
     }
   }
 
+  // Every lesson of the band; answers how many went.
+  Future<int> clearBandLessons({
+    required DateTime day,
+    required TimeBucket band,
+  }) async
+  {
+    try
+    {
+      final response = await _dio.delete('/lessons/${formatDateOnly(day)}/${LessonItem.formatBand(band)}');
+
+      return (response.data as Map<String, dynamic>)['deleted'] as int;
+    }
+    on DioException catch (e)
+    {
+      _refused(
+        e,
+        tr(
+          'Errore durante l\'eliminazione del calendario. Riprova più tardi.',
+          "Couldn't delete the calendar. Please try again later.",
+        ),
+      );
+    }
+  }
+
   Future<List<ActivityItem>> getCalendarActivities({
     DateTime? dateFrom,
     DateTime? dateTo,
@@ -6217,6 +6242,73 @@ class ApiService
     );
 
     return parseList(response.data, CalendarLockItem.fromJson);
+  }
+
+  Future<CalendarGeneration> startCalendarGeneration({
+    required DateTime day,
+    required TimeBucket band,
+  }) async
+  {
+    try
+    {
+      final response = await _dio.post(
+        '/calendar-generations/',
+        data: {
+          'date': formatDateOnly(day),
+          'band': LessonItem.formatBand(band),
+        },
+      );
+
+      return CalendarGeneration.fromJson(response.data as Map<String, dynamic>);
+    }
+    on DioException catch (e)
+    {
+      _refused(e, tr('Errore durante la generazione del calendario.', "Couldn't generate the calendar."));
+    }
+  }
+
+  Future<CalendarGeneration> getCalendarGeneration(String id) async
+  {
+    try
+    {
+      final response = await _dio.get('/calendar-generations/$id');
+
+      return CalendarGeneration.fromJson(response.data as Map<String, dynamic>);
+    }
+    on DioException catch (e)
+    {
+      _refused(e, tr('Errore durante la generazione del calendario.', "Couldn't generate the calendar."));
+    }
+  }
+
+  // A paused generation goes on with the rules that allow more.
+  Future<CalendarGeneration> proceedCalendarGeneration(String id) async
+  {
+    try
+    {
+      final response = await _dio.post('/calendar-generations/$id/proceed');
+
+      return CalendarGeneration.fromJson(response.data as Map<String, dynamic>);
+    }
+    on DioException catch (e)
+    {
+      _refused(e, tr('Errore durante la generazione del calendario.', "Couldn't generate the calendar."));
+    }
+  }
+
+  // Answers with how it ended: done, when its lessons were already going in.
+  Future<CalendarGeneration> cancelCalendarGeneration(String id) async
+  {
+    try
+    {
+      final response = await _dio.delete('/calendar-generations/$id');
+
+      return CalendarGeneration.fromJson(response.data as Map<String, dynamic>);
+    }
+    on DioException catch (e)
+    {
+      _refused(e, tr("Errore durante l'annullamento della generazione.", "Couldn't cancel the generation."));
+    }
   }
 
   Future<CalendarLockState> heartbeatCalendarLock({

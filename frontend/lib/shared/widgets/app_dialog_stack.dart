@@ -82,6 +82,9 @@ class AppDialogStack extends StatelessWidget
   // Makes the title a link: a person's name leading to their record.
   final VoidCallback? onTitleTap;
 
+  // Draws the title in place of [title], in the style it is handed.
+  final Widget Function(TextStyle style)? titleBuilder;
+
   // The ×'s part in a tour.
   final String? closeTourId;
 
@@ -102,6 +105,7 @@ class AppDialogStack extends StatelessWidget
     this.fillLast = false,
     this.shrinkTitle = false,
     this.onTitleTap,
+    this.titleBuilder,
     this.closeTourId,
   });
 
@@ -113,6 +117,13 @@ class AppDialogStack extends StatelessWidget
       height: 1.2,
       color: AppTheme.trialOceanText,
     );
+
+    final Widget Function(TextStyle style)? own = titleBuilder;
+
+    if (own != null)
+    {
+      return own(style);
+    }
 
     Widget write(TextStyle style)
     {
@@ -260,19 +271,22 @@ class AppDialogStack extends StatelessWidget
       return [
         Flexible(
           child: _atMost(width, ScrollEdgeFade(
-            child: SingleChildScrollView(
-              // Default hit-testing is opaque: gap taps must reach the barrier, not stop here.
-              hitTestBehavior: HitTestBehavior.deferToChild,
-              padding: const EdgeInsets.all(_shadowRoom),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  for (var i = 0; i < children.length; i++) ...[
-                    if (i > 0) SizedBox(height: gap),
-                    AppDialogPiece(index: i + 1, child: children[i]),
+            child: _ShadowsWhole(
+              child: SingleChildScrollView(
+                // Default hit-testing is opaque: gap taps must reach the barrier, not stop here.
+                hitTestBehavior: HitTestBehavior.deferToChild,
+                clipBehavior: Clip.none,
+                padding: const EdgeInsets.all(_shadowRoom),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    for (var i = 0; i < children.length; i++) ...[
+                      if (i > 0) SizedBox(height: gap),
+                      AppDialogPiece(index: i + 1, child: children[i]),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           )),
@@ -335,8 +349,13 @@ class AppDialogStack extends StatelessWidget
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     AppDialogPiece(index: 0, child: _buildTitleRow(context, dense)),
-                    SizedBox(height: gap),
-                    ..._buildBody(pieceWidth, gap),
+                    // No piece: the title and the buttons keep the distance pieces would have from them.
+                    if (children.isEmpty)
+                      const SizedBox(height: _shadowRoom)
+                    else ...[
+                      SizedBox(height: gap),
+                      ..._buildBody(pieceWidth, gap),
+                    ],
                     ListenableBuilder(
                       listenable: arrows,
                       builder: (context, _) => _buildFooter(arrows.arrows, pieceWidth, gap),
@@ -406,6 +425,85 @@ class AppDialogStack extends StatelessWidget
       ],
     );
   }
+}
+
+// The pieces' shadows reach well past the room left around them. Where they scroll, the cut falls only
+// on an edge with content beyond it, never at the sides.
+class _ShadowsWhole extends StatefulWidget
+{
+  final Widget child;
+
+  const _ShadowsWhole({required this.child});
+
+  @override
+  State<_ShadowsWhole> createState() => _ShadowsWholeState();
+}
+
+class _ShadowsWholeState extends State<_ShadowsWhole>
+{
+  bool _above = false;
+  bool _below = false;
+
+  bool _measure(ScrollMetrics metrics, int depth)
+  {
+    if (depth != 0 || metrics.axis != Axis.vertical)
+    {
+      return false;
+    }
+
+    final bool above = metrics.extentBefore > 0;
+    final bool below = metrics.extentAfter > 0;
+
+    if (above != _above || below != _below)
+    {
+      setState(()
+      {
+        _above = above;
+        _below = below;
+      });
+    }
+
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context)
+  {
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (notification) => _measure(notification.metrics, notification.depth),
+      child: NotificationListener<ScrollUpdateNotification>(
+        onNotification: (notification) => _measure(notification.metrics, notification.depth),
+        child: ClipRect(
+          clipper: _OpenEdges(above: _above, below: _below, reach: MediaQuery.sizeOf(context)),
+          child: widget.child,
+        ),
+      ),
+    );
+  }
+}
+
+// Open by a whole window on each side, and at the top or the bottom while nothing lies beyond it.
+class _OpenEdges extends CustomClipper<Rect>
+{
+  final bool above;
+  final bool below;
+  final Size reach;
+
+  const _OpenEdges({required this.above, required this.below, required this.reach});
+
+  @override
+  Rect getClip(Size size)
+  {
+    return Rect.fromLTRB(
+      -reach.width,
+      above ? 0 : -reach.height,
+      size.width + reach.width,
+      below ? size.height : size.height + reach.height,
+    );
+  }
+
+  @override
+  bool shouldReclip(_OpenEdges old) => old.above != above || old.below != below || old.reach != reach;
 }
 
 class _ArrowsHost extends StatefulWidget

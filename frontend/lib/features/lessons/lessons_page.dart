@@ -53,6 +53,7 @@ import 'utils/booking_window.dart';
 import 'utils/calendar_route.dart';
 import 'utils/opening_window.dart';
 import 'widgets/calendar_booking_panel.dart' show openPanelCount;
+import 'widgets/calendar_generation_dialog.dart' show CalendarGenerationCalls;
 import 'widgets/lessons_day_bar.dart';
 import 'widgets/lessons_day_header.dart';
 import 'widgets/lessons_toolbar.dart';
@@ -1023,6 +1024,20 @@ class _LessonsPageState extends State<LessonsPage>
     return sent ? written?.warnings ?? const [] : null;
   }
 
+  CalendarGenerationCalls _generationCalls({
+    required DateTime day,
+    required TimeBucket band,
+  })
+  {
+    return CalendarGenerationCalls(
+      start: () => _apiService.startCalendarGeneration(day: day, band: band),
+      read: _apiService.getCalendarGeneration,
+      proceed: _apiService.proceedCalendarGeneration,
+      cancel: _apiService.cancelCalendarGeneration,
+      reload: () => _refreshDay(day),
+    );
+  }
+
   Future<bool> _executeReopenBand({
     required DateTime day,
     required TimeBucket band,
@@ -1032,6 +1047,20 @@ class _LessonsPageState extends State<LessonsPage>
     return write(
       call: () => _apiService.reopenBand(day: day, band: band),
       apply: (row) => _publications = [..._withoutBand(day, band), row],
+      onError: onError,
+      cascade: () => _refreshDay(day),
+    );
+  }
+
+  Future<bool> _executeClearBand({
+    required DateTime day,
+    required TimeBucket band,
+    required Function(String) onError,
+  }) async
+  {
+    return write(
+      call: () => _apiService.clearBandLessons(day: day, band: band),
+      apply: (_) => _lessons = _lessons.where((lesson) => !isSameDate(lesson.date, day) || lesson.band != band).toList(),
       onError: onError,
       cascade: () => _refreshDay(day),
     );
@@ -2480,6 +2509,8 @@ class _LessonsPageState extends State<LessonsPage>
       onLoadRoomPlan: _executeLoadRoomPlan,
       onPublishBand: _isCalendarShut ? null : _executePublishBand,
       onReopenBand: _isCalendarShut ? null : _executeReopenBand,
+      onGenerateBand: _isCalendarShut ? null : _generationCalls,
+      onClearBand: _isCalendarShut ? null : _executeClearBand,
       onCloseDraft: _isCalendarShut ? null : _executeCloseDraft,
       onDiscardDraft: _isCalendarShut ? null : _executeDiscardDraft,
       onSaveRoomPlan: _isCalendarShut ? null : _executeSaveRoomPlan,

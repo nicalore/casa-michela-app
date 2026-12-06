@@ -476,7 +476,13 @@ class _PersonSubjectsTabState extends State<PersonSubjectsTab>
     ];
   }
 
-  Widget _buildFilters(int count)
+  String get _countLabel => competencesFoundLabel(
+        subjects: _filteredSubjects.length,
+        services: _filteredServices.length,
+        onlyServices: _showingOnlyServices,
+      );
+
+  Widget _buildFilters()
   {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -489,7 +495,11 @@ class _PersonSubjectsTabState extends State<PersonSubjectsTab>
           children: _buildPills(),
         ),
         const SizedBox(height: 20),
-        CompetencesFoundCount(count: count, onlyServices: _showingOnlyServices),
+        CompetencesFoundCount(
+          subjects: _filteredSubjects.length,
+          services: _filteredServices.length,
+          onlyServices: _showingOnlyServices,
+        ),
       ],
     );
   }
@@ -510,7 +520,7 @@ class _PersonSubjectsTabState extends State<PersonSubjectsTab>
         const TabHeaderGap(wide: 16, dense: 10),
         TabFiltersRow(
           filters: _buildPills(),
-          countLabel: competencesFoundLabel(cards.length, onlyServices: _showingOnlyServices),
+          countLabel: _countLabel,
         ),
         const TabHeaderGap(wide: 16, dense: 12),
       ],
@@ -571,7 +581,7 @@ class _PersonSubjectsTabState extends State<PersonSubjectsTab>
                   children: [
                     PageTransitionItem(
                       slot: PageTransitionItem.header,
-                      child: _buildFilters(cards.length),
+                      child: _buildFilters(),
                     ),
                     const SizedBox(height: 16),
                     if (cards.isEmpty)

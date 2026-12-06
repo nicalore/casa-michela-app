@@ -280,6 +280,35 @@ Future<bool?> showDiscardDraftConfirmation({required BuildContext context})
   );
 }
 
+Future<bool?> showClearCalendarConfirmation({required BuildContext context})
+{
+  return showBlurredDialog<bool>(
+    context: context,
+    barrierLabel: 'ConfirmClearCalendar',
+    builder: (dialogContext) => AppDialogStack(
+      eyebrow: tr('Cancellazione del calendario', 'Deleting the calendar'),
+      title: tr('Confermi?', 'Confirm?'),
+      showClose: false,
+      maxWidth: _confirmWidth,
+      footer: AppDialogFooter(
+        secondary: _dismiss(dialogContext),
+        primary: AppGradientButton(
+          label: tr('ELIMINA', 'DELETE'),
+          icon: Icons.delete_outline_rounded,
+          gradient: AppTheme.dangerGradient,
+          accent: AppTheme.trialDangerText,
+          height: _dialogButtonHeight,
+          fontSize: _dialogButtonFontSize,
+          onPressed: () => Navigator.pop(dialogContext, true),
+        ),
+      ),
+      children: [
+        _question(tr('Tutte le lezioni verranno tolte dal calendario.', 'All the lessons will be removed from the calendar.')),
+      ],
+    ),
+  );
+}
+
 Future<bool?> showPublishChangesConfirmation({
   required BuildContext context,
   List<String> warnings = const [],
