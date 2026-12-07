@@ -800,8 +800,8 @@ String _limitSaid(int seconds)
   final int minutes = math.max(1, (seconds / 60).round());
 
   return minutes == 1
-      ? tr('La creazione può durare fino a 1 minuto.', 'Generation can take up to 1 minute.')
-      : tr('La creazione può durare fino a $minutes minuti.', 'Generation can take up to $minutes minutes.');
+      ? tr('Potrebbe volerci fino a 1 minuto.', 'Generation can take up to 1 minute.')
+      : tr('Potrebbero volerci fino a $minutes minuti.', 'Generation can take up to $minutes minutes.');
 }
 
 // How long it may take, how long it has taken, what it is at.

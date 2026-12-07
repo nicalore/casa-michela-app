@@ -24,6 +24,7 @@ import '../../lessons/widgets/person_avatar.dart';
 import '../../psychologist/widgets/certifications_dialog.dart' show kCertificationLabels;
 import '../calendar_tour.dart';
 import '../pupil_calendar_tour.dart';
+import '../utils/split_lesson.dart';
 import 'teacher_note_dialog.dart';
 import '../../people/models/person_item.dart';
 import '../../people/models/school_enrollment_item.dart';
@@ -232,7 +233,13 @@ SchoolEnrollmentItem? _currentYear(PersonItem person)
 }
 
 // [where]: the room, or "Online", for a pupil, who may change room lesson by lesson.
-List<LessonVoice> lessonVoicesOf(LessonItem lesson, List<MinistrySubjectItem> ministrySubjects, {bool where = false})
+// [split]: for the teacher, who has the pupil in the booking's other parts.
+List<LessonVoice> lessonVoicesOf(
+  LessonItem lesson,
+  List<MinistrySubjectItem> ministrySubjects, {
+  bool where = false,
+  bool split = false,
+})
 {
   String perBooking(String Function(BookingSummaryItem booking) said)
   {
@@ -243,12 +250,14 @@ List<LessonVoice> lessonVoicesOf(LessonItem lesson, List<MinistrySubjectItem> mi
   final notes = perBooking((booking) => booking.notes ?? '');
 
   final disciplines = lessonAbout(lesson, ministrySubjects).disciplines;
+  final String? parts = split ? lessonSplitSentence(lesson) : null;
 
   return [
     LessonVoice(
       label: tr('Orario', 'Time'),
       value: '${formatTimeRange(lesson.startTime, lesson.endTime)} (${formatMinutes(lesson.minutes)})',
     ),
+    if (parts != null) LessonVoice(label: kSplitLessonLabel, value: parts),
     if (where) LessonVoice(label: tr('Stanza', 'Room'), value: lessonWhere(lesson).label),
     if (disciplines != null) LessonVoice(label: tr('Disciplina', 'Discipline'), value: disciplines),
     LessonVoice(
@@ -385,7 +394,7 @@ class _OwnLessonDialog extends StatelessWidget
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            LessonVoicesTable(voices: lessonVoicesOf(lesson, ministrySubjects, where: _byStudent)),
+            LessonVoicesTable(voices: lessonVoicesOf(lesson, ministrySubjects, where: _byStudent, split: !_byStudent)),
             // Co-presence (lesson.isShared) is not shown to students and parents.
           ],
         ),

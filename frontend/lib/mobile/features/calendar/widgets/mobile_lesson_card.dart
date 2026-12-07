@@ -7,6 +7,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/theme_colours.dart';
 import '../../../../core/utils/week_range.dart';
 import '../../../../features/association/models/ministry_subject_item.dart';
+import '../../../../features/calendar/utils/split_lesson.dart';
 import '../../../../features/calendar/widgets/own_lesson_block.dart' show kSharedLessonIcon;
 import '../../../../features/lessons/models/activity_item.dart';
 import '../../../../features/lessons/models/calendar_day.dart';
@@ -38,6 +39,7 @@ const double _personGap = 9;
 const double _columnPersonGap = 8;
 const double _whereGap = 2;
 const double _whereIconGap = 4;
+const double _handoverGap = 6;
 
 Color get _pastAccent =>  ThemeColours.fixed(0xFF93A3AD);
 
@@ -90,6 +92,9 @@ class MobileCalendarEntry
 
   final MobileLessonWhere? where;
 
+  // A split lesson, to its teacher: who has the pupil after it, or before.
+  final String? handover;
+
   final bool shared;
 
   final VoidCallback onTap;
@@ -107,6 +112,7 @@ class MobileCalendarEntry
     this.person,
     this.modeWord,
     this.where,
+    this.handover,
     this.shared = false,
     required this.onTap,
     this.tourId,
@@ -136,6 +142,7 @@ class MobileCalendarEntry
       where: showsRoom
           ? (icon: lessonWhere(lesson).icon, label: lessonWhere(lesson).label, accent: lessonWhereAccent(lesson))
           : null,
+      handover: lessonHandover(lesson),
       onTap: onTap,
       tourId: tourId,
     );
@@ -394,6 +401,8 @@ class _CardBody extends StatelessWidget
 
   TextStyle _whereStyle(Color accent) => _cardWhereStyle(scale: scale, color: past ? _pastAccent : accent);
 
+  TextStyle get _handoverStyle => _cardHandoverStyle(scale: scale, past: past);
+
   // Longest first; the last always fits somewhere.
   List<List<String>> get _hourForms
   {
@@ -590,6 +599,19 @@ class _CardBody extends StatelessWidget
       used += _whereGap + math.max(whereHeight, whereIcon);
     }
 
+    // After the room, so it goes before it.
+    final bool whereCut = where != null ? whereLines == 0 : personLines == 0 && entry.person != null;
+    final double handoverIcon = narrow ? 0 : 15 * scale;
+    final double handoverWidth = width - handoverIcon - (handoverIcon == 0 ? 0 : _whereIconGap);
+    final (TextStyle handoverStyle, int handoverLines, double handoverHeight) = whereCut
+        ? (_handoverStyle, 0, 0.0)
+        : _optional(entry.handover, _handoverStyle, scaler, handoverWidth, room - used - _handoverGap);
+
+    if (handoverLines > 0)
+    {
+      used += _handoverGap + math.max(handoverHeight, handoverIcon);
+    }
+
     return (
       hours: hours,
       withIcon: withIcon,
@@ -602,6 +624,9 @@ class _CardBody extends StatelessWidget
       whereStyle: whereStyle,
       whereIcon: whereIcon,
       whereLines: whereLines,
+      handoverStyle: handoverStyle,
+      handoverIcon: handoverIcon,
+      handoverLines: handoverLines,
       height: used,
     );
   }
@@ -621,6 +646,7 @@ class _CardBody extends StatelessWidget
         final String? subject = entry.subject;
         final String? person = entry.person;
         final MobileLessonWhere? where = entry.where;
+        final String? handover = entry.handover;
 
         // No ambient style (theme letter spacing), so the lines match those measured above.
         return ClipRect(
@@ -683,6 +709,16 @@ class _CardBody extends StatelessWidget
                       maxLines: lines.whereLines,
                     ),
                   ],
+                  if (lines.handoverLines > 0 && handover != null) ...[
+                    const SizedBox(height: _handoverGap),
+                    _HandoverLine(
+                      text: handover,
+                      style: lines.handoverStyle,
+                      iconSize: lines.handoverIcon,
+                      past: past,
+                      maxLines: lines.handoverLines,
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -720,6 +756,9 @@ typedef _CardLines = ({
   TextStyle whereStyle,
   double whereIcon,
   int whereLines,
+  TextStyle handoverStyle,
+  double handoverIcon,
+  int handoverLines,
   double height,
 });
 
@@ -759,6 +798,9 @@ TextStyle _cardWhereStyle({required double scale, required Color color}) => Goog
       height: 1.25,
       color: color,
     );
+
+TextStyle _cardHandoverStyle({required double scale, required bool past}) =>
+    _cardWhereStyle(scale: scale, color: past ? _pastPerson : AppTheme.trialOceanText);
 
 // The "Per lezioni" card: never cut, as tall as its lines.
 class MobileLessonListCard extends StatelessWidget
@@ -899,6 +941,42 @@ class _WhereLine extends StatelessWidget
           const SizedBox(width: _whereIconGap),
         ],
         Expanded(child: WholeWords(child: DescenderRoom(child: Text(where.label, maxLines: maxLines, overflow: TextOverflow.ellipsis, style: style)))),
+      ],
+    );
+  }
+}
+
+class _HandoverLine extends StatelessWidget
+{
+  final String text;
+  final TextStyle style;
+
+  // Zero drops the icon.
+  final double iconSize;
+
+  final bool past;
+
+  final int? maxLines;
+
+  const _HandoverLine({
+    required this.text,
+    required this.style,
+    required this.iconSize,
+    required this.past,
+    this.maxLines,
+  });
+
+  @override
+  Widget build(BuildContext context)
+  {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (iconSize > 0) ...[
+          Icon(kHandoverIcon, size: iconSize, color: past ? _pastAccent : AppTheme.trialGold),
+          const SizedBox(width: _whereIconGap),
+        ],
+        Expanded(child: WholeWords(child: DescenderRoom(child: Text(text, maxLines: maxLines, overflow: TextOverflow.ellipsis, style: style)))),
       ],
     );
   }

@@ -88,6 +88,41 @@ class LessonBookingItem
   }
 }
 
+// Another lesson of the same booking, which was split between them.
+class LessonPartItem
+{
+  final TimeOfDay startTime;
+  final TimeOfDay endTime;
+  final PersonOptionItem teacher;
+  final String mode;
+  final RoomOptionItem? room;
+
+  const LessonPartItem({
+    required this.startTime,
+    required this.endTime,
+    required this.teacher,
+    required this.mode,
+    this.room,
+  });
+
+  int get startMinutes => minutesOfTimeOfDay(startTime);
+
+  int get endMinutes => minutesOfTimeOfDay(endTime);
+
+  factory LessonPartItem.fromJson(Map<String, dynamic> json)
+  {
+    final room = json['room'];
+
+    return LessonPartItem(
+      startTime: parseTimeOfDay(json['start_time']),
+      endTime: parseTimeOfDay(json['end_time']),
+      teacher: PersonOptionItem.fromJson(json['teacher'] as Map<String, dynamic>),
+      mode: json['mode'] as String,
+      room: room == null ? null : RoomOptionItem.fromJson(room as Map<String, dynamic>),
+    );
+  }
+}
+
 class LessonItem
 {
   final int id;
@@ -117,6 +152,9 @@ class LessonItem
   // Stretches where the teacher also has another pupil; merged, clock order, empty when alone.
   final List<(TimeOfDay, TimeOfDay)> overlaps;
 
+  // The booking's other lessons, earliest first: sent to the teacher and the administrators.
+  final List<LessonPartItem> parts;
+
   final List<String> warnings;
 
   final DateTime createdAt;
@@ -138,6 +176,7 @@ class LessonItem
     this.bookings = const [],
     this.isLocked = false,
     this.overlaps = const [],
+    this.parts = const [],
     this.warnings = const [],
     required this.createdAt,
     required this.updatedAt,
@@ -203,6 +242,7 @@ class LessonItem
       bookings: bookings,
       isLocked: isLocked,
       overlaps: overlaps,
+      parts: parts,
       warnings: warnings,
       createdAt: createdAt,
       updatedAt: updatedAt,
@@ -255,6 +295,8 @@ class LessonItem
         json['overlaps'],
         (e) => (parseTimeOfDay(e['start_time']), parseTimeOfDay(e['end_time'])),
       ),
+      // Absent from a server older than the parts: a phone app may meet one.
+      parts: parseOptionalList(json['parts'], LessonPartItem.fromJson) ?? const [],
       warnings: parseStringList(json['warnings']),
       createdAt: parseInstant(json['created_at'])!,
       updatedAt: parseInstant(json['updated_at'])!,

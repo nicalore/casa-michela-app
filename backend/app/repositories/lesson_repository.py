@@ -367,6 +367,32 @@ class LessonRepository(WritableRepository[Lesson]):
 
         return (await self.session.execute(stmt)).tuples().all()
 
+    # Every lesson of the bookings with its teacher, earliest first.
+    async def list_parts_for_bookings(
+        self,
+        booking_ids: Collection[int],
+    ) -> Sequence[tuple[int, int, date, time, time, str, str]]:
+        if not booking_ids:
+            return []
+
+        stmt = (
+            select(
+                LessonBooking.booking_id,
+                Lesson.id,
+                Lesson.date,
+                Lesson.start_time,
+                Lesson.end_time,
+                Lesson.mode,
+                Availability.teacher_tax_code,
+            )
+            .join(Lesson, Lesson.id == LessonBooking.lesson_id)
+            .join(Availability, Availability.id == Lesson.availability_id)
+            .where(LessonBooking.booking_id.in_(booking_ids))
+            .order_by(Lesson.start_time, Lesson.id)
+        )
+
+        return (await self.session.execute(stmt)).tuples().all()
+
     async def list_disciplines_for_lessons(
         self,
         lesson_ids: Collection[int],

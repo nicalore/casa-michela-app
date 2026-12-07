@@ -14,6 +14,7 @@ import '../../lessons/models/lesson_item.dart';
 import '../../lessons/utils/opening_window.dart';
 import '../../lessons/widgets/calendar_activity_block.dart';
 import '../../lessons/widgets/calendar_lesson_block.dart';
+import '../utils/split_lesson.dart';
 import 'own_day_timeline.dart';
 
 // Taller than the admin blocks, to fit two lines of subject.
@@ -56,6 +57,9 @@ const double _pastMark = 4 + 16;
 
 const double _whereIcon = 13;
 const double _whereIconGap = 4;
+
+const double _handoverIcon = 15;
+const double _handoverGap = 6;
 
 // A long activity name may take its second line rather than widen the hour.
 const double _widestActivityName = 180;
@@ -146,6 +150,11 @@ TextStyle _whereStyle(Color accent) => GoogleFonts.plusJakartaSans(
       height: 1.25,
       color: accent,
     );
+
+// Who has the pupil before or after a split lesson.
+TextStyle get _handoverStyle => _whereStyle(AppTheme.trialOceanText);
+
+TextStyle get _denseHandoverStyle => _densePersonStyle.copyWith(fontWeight: FontWeight.w700, color: AppTheme.trialOceanText);
 
 class _BlockFrame extends StatefulWidget
 {
@@ -389,6 +398,9 @@ class OwnLessonBlock extends StatelessWidget
 
   String get _title => lessonTitle(lesson, view: view);
 
+  // Only its teacher is told who has the pupil before or after.
+  String? get _handover => view == CalendarView.byTeacher ? lessonHandover(lesson) : null;
+
   ({IconData icon, String label}) get _where => lessonWhere(lesson);
 
   Color get _whereAccent => lessonWhereAccent(lesson);
@@ -415,6 +427,7 @@ class OwnLessonBlock extends StatelessWidget
         (icon: _where.icon, text: _where.label)
       else if (!_byStudent && lesson.mode == kOnlineMode)
         (icon: lessonModeIcon(kOnlineMode), text: modeLabel(kOnlineMode)),
+      if (_handover case final handover?) (icon: kHandoverIcon, text: handover),
     ];
   }
 
@@ -431,6 +444,8 @@ class OwnLessonBlock extends StatelessWidget
         _hoursIcon - 1 + _hoursIconGap + hours + (isPast ? _pastMark : 0),
         capped(blockLineWidth(context, topic.discipline, _denseTitleStyle)),
         capped(blockSpanWidth(context, linePartsSpan(_denseParts, _densePersonStyle))),
+        if (_handover case final handover?)
+          capped(blockSpanWidth(context, linePartsSpan([(icon: kHandoverIcon, text: handover)], _denseHandoverStyle))),
       ];
 
       return lines.reduce(math.max) + _chrome;
@@ -443,6 +458,8 @@ class OwnLessonBlock extends StatelessWidget
       capped(blockLineWidth(context, _title, _personStyle)),
       if (_saysWhere)
         _whereIcon + _whereIconGap + capped(blockLineWidth(context, _where.label, _whereStyle(_whereAccent))),
+      if (_handover case final handover?)
+        _handoverIcon + _whereIconGap + capped(blockLineWidth(context, handover, _handoverStyle)),
     ];
 
     return lines.reduce(math.max) + _chrome;
@@ -456,9 +473,13 @@ class OwnLessonBlock extends StatelessWidget
       final double line = blockTextHeight(context, '0', _densePersonStyle, double.infinity);
       final double title = blockTextHeight(context, '0', _denseTitleStyle, double.infinity);
 
+      final double handover = _handover == null
+          ? 0
+          : 2 + blockTextHeight(context, '0', _denseHandoverStyle, double.infinity);
+
       return math.max(
         kDenseOwnBlockHeight,
-        _hoursRowHeight(context, past: isPast, current: isCurrent, dense: true) + 3 + title + 2 + line + _denseFrameTop,
+        _hoursRowHeight(context, past: isPast, current: isCurrent, dense: true) + 3 + title + 2 + line + handover + _denseFrameTop,
       );
     }
 
@@ -480,6 +501,13 @@ class OwnLessonBlock extends StatelessWidget
     if (_saysWhere)
     {
       height += 3 + math.max(whereIcon == 0 ? 0.0 : _whereIcon, tall(_where.label, _whereStyle(_whereAccent), whereIcon));
+    }
+
+    if (_handover case final handover?)
+    {
+      final handoverIcon = whereIcon == 0 ? 0.0 : _handoverIcon + _whereIconGap;
+
+      height += _handoverGap + math.max(handoverIcon == 0 ? 0.0 : _handoverIcon, tall(handover, _handoverStyle, handoverIcon));
     }
 
     return math.max(kOwnBlockHeight, height + _frameTop);
@@ -512,6 +540,15 @@ class OwnLessonBlock extends StatelessWidget
           overflow: TextOverflow.ellipsis,
           style: _densePersonStyle,
         ),
+        if (_handover case final handover?) ...[
+          const SizedBox(height: 2),
+          Text.rich(
+            linePartsSpan([(icon: kHandoverIcon, text: handover)], _denseHandoverStyle),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: _denseHandoverStyle,
+          ),
+        ],
       ],
     );
   }
@@ -549,6 +586,19 @@ class OwnLessonBlock extends StatelessWidget
         if (_saysWhere) ...[
           const SizedBox(height: 3),
           _buildWhere(narrow: narrow),
+        ],
+        if (_handover case final handover?) ...[
+          const SizedBox(height: _handoverGap),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (!narrow) ...[
+                Icon(kHandoverIcon, size: _handoverIcon, color: AppTheme.trialGold),
+                const SizedBox(width: _whereIconGap),
+              ],
+              Expanded(child: Text(handover, style: _handoverStyle)),
+            ],
+          ),
         ],
       ],
     );

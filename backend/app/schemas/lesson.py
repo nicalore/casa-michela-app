@@ -69,6 +69,15 @@ class LessonOverlap(BaseModel):
     end_time: time
 
 
+# Another lesson of the same booking, which was split between them.
+class LessonPart(BaseModel):
+    start_time: time
+    end_time: time
+    teacher: PersonOption
+    mode: OpeningModeEnum
+    room: RoomOption | None = None
+
+
 class LessonResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -93,6 +102,9 @@ class LessonResponse(BaseModel):
     is_locked: bool = False
 
     overlaps: list[LessonOverlap] = Field(default_factory=list)
+
+    # For its teacher and the administrators only; empty for a whole booking.
+    parts: list[LessonPart] = Field(default_factory=list)
 
     warnings: list[str] = Field(default_factory=list)
 

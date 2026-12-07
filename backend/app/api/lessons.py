@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 from datetime import date, time
+from itertools import chain
 
 from fastapi import APIRouter, Depends
 
@@ -28,6 +29,7 @@ from app.schemas.booking import BookingResponse, PresenceSummary
 from app.schemas.lesson import (
     LessonCreate,
     LessonOverlap,
+    LessonPart,
     LessonResponse,
     LessonUpdate,
 )
@@ -105,6 +107,45 @@ def _booking_responses(
 
 TeacherHours = dict[tuple[date, str], list[tuple[int, time, time]]]
 
+Rooms = dict[tuple[date, str], list[TeacherRoomAssignment]]
+
+# Booking, lesson, day, start, end, mode, teacher.
+PartRow = tuple[int, int, date, time, time, str, str]
+
+
+# The teacher's room at those hours, for a lesson in person only: none online,
+# even from the association, nor across a room change.
+def _room_at(
+    rooms: Rooms,
+    day: date,
+    teacher_tax_code: str,
+    mode: str,
+    start_time: time,
+    end_time: time,
+) -> RoomOption | None:
+    if mode != "presence":
+        return None
+
+    assignment = stretch_at(
+        rooms.get((day, teacher_tax_code), []),
+        start_time,
+        end_time,
+    )
+
+    return RoomOption.model_validate(assignment.room) if assignment else None
+
+
+# The other lessons of the same booking, earliest first.
+def _parts_of(lesson: Lesson, by_booking: dict[int, list[PartRow]]) -> list[PartRow]:
+    rows = {
+        row[1]: row
+        for link in lesson.lesson_bookings
+        for row in by_booking.get(link.booking_id, [])
+        if row[1] != lesson.id
+    }
+
+    return sorted(rows.values(), key=lambda row: (row[3], row[1]))
+
 
 def _overlaps(lesson: Lesson, hours: TeacherHours) -> list[LessonOverlap]:
     others = [
@@ -131,25 +172,14 @@ def _to_response(
     links: Sequence[LessonBooking],
     people: dict[str, Person],
     avoided: AvoidedTeachers,
-    rooms: dict[tuple[date, str], list[TeacherRoomAssignment]],
+    rooms: Rooms,
     settled: set[tuple[date, str]],
     hours: TeacherHours,
+    parts: Sequence[PartRow],
     warnings: list[str],
     identity: IdentityContext,
 ) -> LessonResponse:
     teacher_tax_code = lesson.availability.teacher_tax_code
-
-    # The teacher's room at that hour, for a lesson in person only: none online,
-    # even from the association, nor across a room change.
-    assignment = (
-        stretch_at(
-            rooms.get((lesson.date, teacher_tax_code), []),
-            lesson.start_time,
-            lesson.end_time,
-        )
-        if lesson.mode == "presence"
-        else None
-    )
 
     return LessonResponse(
         id=lesson.id,
@@ -162,10 +192,13 @@ def _to_response(
         band=TimeBandEnum(lesson.band),
         start_time=lesson.start_time,
         end_time=lesson.end_time,
-        room=(
-            RoomOption.model_validate(assignment.room)
-            if assignment is not None
-            else None
+        room=_room_at(
+            rooms,
+            lesson.date,
+            teacher_tax_code,
+            lesson.mode,
+            lesson.start_time,
+            lesson.end_time,
         ),
         disciplines=[
             AssociationSubjectOption.model_validate(row.association_subject)
@@ -174,6 +207,16 @@ def _to_response(
         bookings=_booking_responses(links, people, avoided, identity),
         is_locked=(lesson.date, lesson.band) in settled,
         overlaps=_overlaps(lesson, hours),
+        parts=[
+            LessonPart(
+                start_time=start_time,
+                end_time=end_time,
+                teacher=PersonOption.model_validate(people[teacher]),
+                mode=OpeningModeEnum(mode),
+                room=_room_at(rooms, day, teacher, mode, start_time, end_time),
+            )
+            for _, _, day, start_time, end_time, mode, teacher in parts
+        ],
         warnings=warnings,
         created_at=lesson.created_at,
         updated_at=lesson.updated_at,
@@ -192,11 +235,31 @@ async def _to_responses(
 
     visible = {lesson.id: _visible_links(lesson, identity) for lesson in lessons}
     bookings = [link.booking for links in visible.values() for link in links]
+
+    # A split booking's other parts, for the lesson's teacher and the administrators.
+    told = [
+        lesson
+        for lesson in lessons
+        if identity.is_admin
+        or lesson.availability.teacher_tax_code == identity.tax_code
+    ]
+    by_booking: dict[int, list[PartRow]] = {}
+
+    for row in await LessonRepository(db).list_parts_for_bookings(
+        {link.booking_id for lesson in told for link in lesson.lesson_bookings},
+    ):
+        by_booking.setdefault(row[0], []).append(row)
+
+    parts = {lesson.id: _parts_of(lesson, by_booking) for lesson in told}
+
     people, avoided = await booking_people(
         db,
         bookings,
         students=(booking.presence.student_tax_code for booking in bookings),
-        also=(lesson.availability.teacher_tax_code for lesson in lessons),
+        also=chain(
+            (lesson.availability.teacher_tax_code for lesson in lessons),
+            (row[6] for rows in parts.values() for row in rows),
+        ),
     )
 
     # A pupil's avoided teachers are for the pupil and the parents, not the teacher.
@@ -208,7 +271,7 @@ async def _to_responses(
         }
 
     assignments = TeacherRoomAssignmentRepository(db)
-    rooms: dict[tuple[date, str], list[TeacherRoomAssignment]] = {}
+    rooms: Rooms = {}
 
     for assignment in await assignments.list_for_days(
         {lesson.date for lesson in lessons},
@@ -235,6 +298,7 @@ async def _to_responses(
             rooms,
             settled,
             hours,
+            parts.get(lesson.id, []),
             warnings or [],
             identity,
         )

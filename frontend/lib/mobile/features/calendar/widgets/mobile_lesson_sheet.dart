@@ -377,7 +377,9 @@ class _LessonSheetState extends State<_LessonSheet>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           MobileDetailRows(
-            rows: _rowsOf(lessonVoicesOf(widget.lesson, widget.ministrySubjects, where: widget.forPupil)),
+            rows: _rowsOf(
+              lessonVoicesOf(widget.lesson, widget.ministrySubjects, where: widget.forPupil, split: !widget.forPupil),
+            ),
           ),
           // Co-presence hidden from students and parents for now.
         ],
