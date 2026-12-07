@@ -226,6 +226,8 @@ class PupilLesson:
     length: int | None = None
     # Minutes the initial set-up says were taken or owed before money_from.
     opening: bool = False
+    # Online paid apart at its own rate, or in the tariff; None follows the day.
+    apart: bool | None = None
 
     @property
     def minutes(self) -> int:
@@ -237,8 +239,14 @@ class PupilLesson:
         )
 
     @property
-    def weekend_online(self) -> bool:
-        return self.online and (self.opening or self.day.weekday() >= _SATURDAY)
+    def online_apart(self) -> bool:
+        if not self.online:
+            return False
+
+        if self.apart is not None:
+            return self.apart
+
+        return self.opening or self.day.weekday() >= _SATURDAY
 
 
 @dataclass(frozen=True)
@@ -727,7 +735,7 @@ def _walked(
         if minutes <= 0 or lesson.day < first_day:
             continue
 
-        if lesson.weekend_online:
+        if lesson.online_apart:
             walk.take_weekend(lesson, minutes)
             continue
 
@@ -1161,11 +1169,11 @@ def counted_lessons(
     return sorted([*opening_lessons(start), *kept], key=lambda row: (row.day, row.id))
 
 
-# Online at the weekend has its own price, whatever the tariff.
+# Online hours paid apart have their own price, whatever the tariff.
 def _to_agree(lesson: PupilLesson, start: PupilStart) -> bool:
     agree = start.agree_from
 
-    return agree is not None and lesson.day >= agree and not lesson.weekend_online
+    return agree is not None and lesson.day >= agree and not lesson.online_apart
 
 
 def to_agree_lessons(
@@ -1251,6 +1259,7 @@ async def _confirmed_lessons(
             StudentConfirmedHours.start_time,
             StudentConfirmedHours.end_time,
             StudentConfirmedHours.mode,
+            StudentConfirmedHours.online_apart,
         ).where(
             StudentConfirmedHours.student_tax_code == tax_code,
             StudentConfirmedHours.date >= since,
@@ -1259,12 +1268,16 @@ async def _confirmed_lessons(
     )
 
     stretches: dict[tuple[date, str], list[tuple[time, time, str]]] = defaultdict(list)
+    apart: dict[tuple[date, str], bool] = {}
 
-    for day, band, start, end, mode in rows.tuples():
+    for day, band, start, end, mode, chosen in rows.tuples():
         stretches[(day, band)].append((start, end, mode))
 
+        if chosen is not None:
+            apart[(day, band)] = chosen
+
     return [
-        unit_lesson(day, band, listed)
+        unit_lesson(day, band, listed, apart=apart.get((day, band)))
         for (day, band), listed in sorted(stretches.items())
     ]
 
@@ -1273,6 +1286,8 @@ def unit_lesson(
     day: date,
     band: str,
     stretches: Sequence[tuple[time, time, str]],
+    *,
+    apart: bool | None = None,
 ) -> PupilLesson:
     return PupilLesson(
         id=band_unit(day, band),
@@ -1283,6 +1298,7 @@ def unit_lesson(
         length=sum(
             minutes_of(end) - minutes_of(start) for start, end, _ in stretches
         ),
+        apart=apart,
     )
 
 
@@ -1502,6 +1518,7 @@ async def pupil_books(
             StudentConfirmedHours.start_time,
             StudentConfirmedHours.end_time,
             StudentConfirmedHours.mode,
+            StudentConfirmedHours.online_apart,
         ).where(
             StudentConfirmedHours.student_tax_code.in_(codes),
             StudentConfirmedHours.date <= now.date(),
@@ -1510,9 +1527,13 @@ async def pupil_books(
     stretches: dict[str, dict[tuple[date, str], list[tuple[time, time, str]]]] = (
         defaultdict(lambda: defaultdict(list))
     )
+    apart: dict[tuple[str, date, str], bool] = {}
 
-    for tax_code, day, band, start, end, mode in hours.tuples():
+    for tax_code, day, band, start, end, mode, chosen in hours.tuples():
         stretches[tax_code][(day, band)].append((start, end, mode))
+
+        if chosen is not None:
+            apart[(tax_code, day, band)] = chosen
 
     bands = await db.execute(
         select(
@@ -1556,7 +1577,12 @@ async def pupil_books(
         since = min(row.starts_on for row in own)
         lessons = counted_lessons(
             [
-                unit_lesson(day, band, listed)
+                unit_lesson(
+                    day,
+                    band,
+                    listed,
+                    apart=apart.get((tax_code, day, band)),
+                )
                 for (day, band), listed in sorted(stretches[tax_code].items())
                 if day >= since
             ],
@@ -1727,6 +1753,8 @@ def band_situation(
     band: str,
     stretches: Sequence[tuple[time, time]],
     online: bool,
+    *,
+    apart: bool | None = None,
 ) -> BandSituation:
     first = account.start.money_from
 
@@ -1740,7 +1768,12 @@ def band_situation(
     before = [lesson for lesson in account.lessons if lesson.id < unit]
     mode = _ONLINE if online else "presence"
     here = (
-        unit_lesson(day, band, [(start, end, mode) for start, end in stretches])
+        unit_lesson(
+            day,
+            band,
+            [(start, end, mode) for start, end in stretches],
+            apart=apart,
+        )
         if stretches
         else None
     )
@@ -1749,7 +1782,7 @@ def band_situation(
     if (
         agree is not None
         and day >= agree
-        and (here is None or not here.weekend_online)
+        and (here is None or not here.online_apart)
     ):
         return _agreeing(account, day, before)
 
@@ -1805,7 +1838,7 @@ def band_situation(
         cost_cents=cost,
     )
 
-    if here is not None and here.weekend_online:
+    if here is not None and here.online_apart:
         weekend_before = sum(prior.weekend_left.values())
         weekend_after = sum(after.weekend_left.values())
 

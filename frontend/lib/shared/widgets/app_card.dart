@@ -30,7 +30,6 @@ const EdgeInsets _pageCardPadding = EdgeInsets.fromLTRB(20, 16, 20, 18);
 const double _pageDividerSpace = 13;
 const double _pageHeadingGap = 12;
 const double _pageRowSize = 14.5;
-const double _pageLabelShare = 0.8;
 
 enum AppCardTrailing
 {
@@ -241,6 +240,9 @@ class AppInfoRow extends StatelessWidget
     this.valueWidget,
   });
 
+  // For a value the caller draws, to match the others.
+  static double valueSizeOf(BuildContext context) => AppPageDensity.of(context) ? _pageRowSize : 18;
+
   @override
   Widget build(BuildContext context)
   {
@@ -250,11 +252,13 @@ class AppInfoRow extends StatelessWidget
     final AppWindowSize size = AppBreakpoints.of(context);
     final bool narrow = dense ? size.isMinimal : size.isNarrow;
 
+    final double labelSize = dense ? (narrow ? 12.5 : _pageRowSize) : 18;
+
     final Widget labelText = WholeWords(
       child: Text(
         label,
         style: GoogleFonts.plusJakartaSans(
-          fontSize: dense ? (narrow ? 12.5 : _pageRowSize) : 18,
+          fontSize: labelSize,
           fontWeight: FontWeight.w500,
           color: AppTheme.trialMutedText,
         ),
@@ -266,7 +270,7 @@ class AppInfoRow extends StatelessWidget
           child: Text(
             value,
             style: GoogleFonts.plusJakartaSans(
-              fontSize: dense ? _pageRowSize : 18,
+              fontSize: valueSizeOf(context),
               fontWeight: FontWeight.w600,
               color: AppTheme.trialInk,
               letterSpacing: valueLetterSpacing,
@@ -292,12 +296,15 @@ class AppInfoRow extends StatelessWidget
       );
     }
 
+    // [labelWidth] holds labels of 18: the column keeps step with the label as drawn, text scale included.
+    final double labelColumn = labelWidth * MediaQuery.textScalerOf(context).scale(labelSize) / 18;
+
     return Row(
       crossAxisAlignment: trailing == null
           ? CrossAxisAlignment.start
           : CrossAxisAlignment.center,
       children: [
-        SizedBox(width: dense ? labelWidth * _pageLabelShare : labelWidth, child: labelText),
+        SizedBox(width: labelColumn, child: labelText),
         Expanded(child: valueBody),
         ?trailing,
       ],

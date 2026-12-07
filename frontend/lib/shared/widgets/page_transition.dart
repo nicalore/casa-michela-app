@@ -121,10 +121,13 @@ class _AppTransitionRoute extends PageRoute<void>
   @override
   Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation)
   {
-    return Semantics(
-      scopesRoute: true,
-      explicitChildNodes: true,
-      child: (settings as _AppTransitionPage).child,
+    return _ScreenScope(
+      animation: animation,
+      child: Semantics(
+        scopesRoute: true,
+        explicitChildNodes: true,
+        child: (settings as _AppTransitionPage).child,
+      ),
     );
   }
 
@@ -150,6 +153,22 @@ class _AppTransitionRoute extends PageRoute<void>
       ),
     );
   }
+}
+
+// The screen's own transition, the cover with the logo: read when a handover would start.
+class _ScreenScope extends InheritedWidget
+{
+  final Animation<double> animation;
+
+  const _ScreenScope({required this.animation, required super.child});
+
+  static Animation<double>? maybeOf(BuildContext context)
+  {
+    return context.dependOnInheritedWidgetOfExactType<_ScreenScope>()?.animation;
+  }
+
+  @override
+  bool updateShouldNotify(_ScreenScope oldWidget) => !identical(oldWidget.animation, animation);
 }
 
 class _ProbedTransition extends StatefulWidget
@@ -993,6 +1012,8 @@ class _HandoverState extends State<_Handover> with TickerProviderStateMixin
   // A screen pushed over this route, coming or going.
   Animation<double>? _covering;
 
+  Animation<double>? _screen;
+
   final TransitionProbe _probe = TransitionProbe();
 
   @override
@@ -1015,9 +1036,14 @@ class _HandoverState extends State<_Handover> with TickerProviderStateMixin
       _covering?.removeListener(_onCoverProgress);
       _covering = covering?..addListener(_onCoverProgress);
     }
+
+    _screen = _ScreenScope.maybeOf(context);
   }
 
   bool get _covered => _covering != null && !_covering!.isDismissed;
+
+  // The screen holding this is still in its own transition, under the cover with the logo.
+  bool get _screenMoving => _screen?.isAnimating ?? false;
 
   // Still see-through: the cover has just started to rise.
   bool get _coverRising =>
@@ -1085,8 +1111,8 @@ class _HandoverState extends State<_Handover> with TickerProviderStateMixin
 
       _pending = null;
 
-      // Inside a moving page or under a screen the local handover would show through: jump instead.
-      if ((_PageTransitionScope.maybeOf(context)?.moving ?? false) || _covered)
+      // Inside a moving page or screen, or under a screen, a handover would show through: jump instead.
+      if ((_PageTransitionScope.maybeOf(context)?.moving ?? false) || _covered || _screenMoving)
       {
         _moveNow(widget.index);
 
@@ -1119,6 +1145,13 @@ class _HandoverState extends State<_Handover> with TickerProviderStateMixin
 
     if (widget.step == oldWidget.step || _leaving != null || _arriving >= oldWidget.children.length)
     {
+      return;
+    }
+
+    if (_screenMoving)
+    {
+      _moveNow(_arriving);
+
       return;
     }
 

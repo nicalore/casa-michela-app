@@ -48,6 +48,8 @@ class StudentHoursRowResponse(BaseModel):
     planned: list[HoursSpan] | None
     work: list[HoursSpan]
     minutes: int
+    # False for online hours paid apart at their own rate: by default at the weekend.
+    in_tariff: bool = True
     situation: StudentSituationResponse
 
 
@@ -68,6 +70,7 @@ class StudentHoursBandResponse(BaseModel):
 class StudentHoursRowUpdate(BaseModel):
     work: list[HoursSpan] | None = Field(None, min_length=1)
     absent: bool | None = None
+    in_tariff: bool | None = None
 
 
 class StudentHoursRowCreate(BaseModel):

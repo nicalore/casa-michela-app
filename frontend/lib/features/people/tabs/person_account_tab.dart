@@ -22,6 +22,9 @@ const double _cardsWidth = 1200;
 
 const double _labelWidth = 185;
 
+// A value's detail line: 14 under a value of 18.
+const double _detailShare = 14 / 18;
+
 // Two cards whose value column still fits "Richiesto al prossimo accesso" (~261 px) on one line.
 const double _pairBreakpoint = 1056;
 
@@ -303,13 +306,15 @@ class _PersonAccountTabState extends State<PersonAccountTab> with PersonAccountA
 
   Widget _buildValue(String text, {String? detail})
   {
+    final double size = AppInfoRow.valueSizeOf(context);
+
     final Widget value = Text(
       text,
       maxLines: 1,
       softWrap: false,
       overflow: TextOverflow.ellipsis,
       style: GoogleFonts.plusJakartaSans(
-        fontSize: 18,
+        fontSize: size,
         fontWeight: FontWeight.w600,
         color: AppTheme.trialInk,
       ),
@@ -328,7 +333,7 @@ class _PersonAccountTabState extends State<PersonAccountTab> with PersonAccountA
         Text(
           detail,
           style: GoogleFonts.plusJakartaSans(
-            fontSize: 14,
+            fontSize: size * _detailShare,
             fontWeight: FontWeight.w500,
             color: AppTheme.trialMutedText,
           ),

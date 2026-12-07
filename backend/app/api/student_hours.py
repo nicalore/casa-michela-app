@@ -51,6 +51,7 @@ def _row(row: PupilRow) -> StudentHoursRowResponse:
         planned=None if row.planned is None else [_span(span) for span in row.planned],
         work=[_span(span) for span in row.work],
         minutes=row.minutes,
+        in_tariff=row.in_tariff,
         situation=StudentSituationResponse(
             kind=situation.kind,
             tariff_kind=(
@@ -117,6 +118,7 @@ async def update_row(
             else UNSET
         ),
         absent=payload.absent if payload.absent is not None else UNSET,
+        in_tariff=payload.in_tariff if payload.in_tariff is not None else UNSET,
     )
     await db.commit()
 

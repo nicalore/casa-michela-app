@@ -3179,6 +3179,7 @@ class ApiService
     String taxCode, {
     List<HoursSpan>? work,
     bool? absent,
+    bool? inTariff,
   })
   {
     return _studentHoursWrite(
@@ -3187,6 +3188,7 @@ class ApiService
         data: {
           'work': ?work?.map((span) => span.toJson()).toList(),
           'absent': ?absent,
+          'in_tariff': ?inTariff,
         },
       ),
     );

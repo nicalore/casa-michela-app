@@ -57,7 +57,7 @@ class PupilPaymentFigures(BaseModel):
     month_part_paid: bool = False
     month_due: bool
 
-    # This month's confirmed hours, weekend online ones aside: paid by the hour, and
+    # This month's confirmed hours, online ones paid apart aside: paid by the hour, and
     # to settle (by the hour, past the package, or in a month without its fee).
     paid_minutes: int
     due_minutes: int

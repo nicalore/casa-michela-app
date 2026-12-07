@@ -150,7 +150,7 @@ def _payment_figures(
         shown = [
             lesson
             for lesson in lessons
-            if counted(lesson.day, lesson.opening) and not lesson.weekend_online
+            if counted(lesson.day, lesson.opening) and not lesson.online_apart
         ]
         done = sum(lesson.minutes for lesson in shown)
         hours_part_paid = any(unit_band(lesson.id) in part.bands for lesson in shown)

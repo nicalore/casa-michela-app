@@ -94,7 +94,7 @@ class FeePupil:
     fee_cents: int
     months: int
     paid_cents: int
-    # Weekend online hours left out: they are paid apart.
+    # Online hours paid apart left out: by default those at the weekend.
     minutes: int
     cost_cents: int
     # Hours a month the fee pays for; None without a cost per hour.
@@ -500,7 +500,7 @@ async def _fee_pupils(
 
     minutes: dict[str, int] = defaultdict(int)
 
-    for pupil, day, begin, finish, mode in (
+    for pupil, day, begin, finish, mode, chosen in (
         await db.execute(
             select(
                 StudentConfirmedHours.student_tax_code,
@@ -508,6 +508,7 @@ async def _fee_pupils(
                 StudentConfirmedHours.start_time,
                 StudentConfirmedHours.end_time,
                 StudentConfirmedHours.mode,
+                StudentConfirmedHours.online_apart,
             ).where(
                 StudentConfirmedHours.student_tax_code.in_(fees),
                 StudentConfirmedHours.date >= min(months),
@@ -518,7 +519,9 @@ async def _fee_pupils(
         if day.replace(day=1) not in fees[pupil]:
             continue
 
-        if mode == "online" and day.weekday() >= _SATURDAY:
+        apart = day.weekday() >= _SATURDAY if chosen is None else chosen
+
+        if mode == "online" and apart:
             continue
 
         minutes[pupil] += minutes_of(finish) - minutes_of(begin)

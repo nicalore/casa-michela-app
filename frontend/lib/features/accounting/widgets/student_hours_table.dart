@@ -43,7 +43,17 @@ const double _leastWidth = 1090;
 const double _situationIcon = 17;
 const double _situationGap = 6;
 
-enum StudentHoursAction { addStretch, dropLastStretch, markAbsent, markPresent, align, takeOut }
+enum StudentHoursAction
+{
+  addStretch,
+  dropLastStretch,
+  markAbsent,
+  markPresent,
+  countInTariff,
+  countApart,
+  align,
+  takeOut,
+}
 
 typedef StudentWorkEdit = void Function(StudentHoursRow row, int index, HoursSpan span);
 
@@ -643,12 +653,18 @@ class _RowMenu extends StatelessWidget
   {
     final bool present = !row.absent;
     final bool split = present && row.work.length > 1;
+    final (IconData, String, StudentHoursAction)? tariff = !present || !row.isOnline
+        ? null
+        : row.inTariff
+            ? (Icons.call_split_rounded, kCountApart, StudentHoursAction.countApart)
+            : (Icons.sell_outlined, kCountInTariff, StudentHoursAction.countInTariff);
 
     if (row.added)
     {
       return [
         if (present) (Icons.add_rounded, kAddStretch, StudentHoursAction.addStretch),
         if (split) (Icons.remove_rounded, kDropLastStretch, StudentHoursAction.dropLastStretch),
+        ?tariff,
         (Icons.delete_outline_rounded, kTakeOut, StudentHoursAction.takeOut),
       ];
     }
@@ -659,6 +675,7 @@ class _RowMenu extends StatelessWidget
       row.absent
           ? (Icons.how_to_reg_outlined, kMarkPresent, StudentHoursAction.markPresent)
           : (Icons.person_off_outlined, kMarkAbsent, StudentHoursAction.markAbsent),
+      ?tariff,
       if (row.corrected) (Icons.restart_alt_rounded, kAlignToCalendar, StudentHoursAction.align),
     ];
   }

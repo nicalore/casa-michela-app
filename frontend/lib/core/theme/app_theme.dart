@@ -248,6 +248,9 @@ abstract final class AppTheme
         ],
       );
 
+  // A quieter line on a tooltip; the slate's dark twin would sink into the lighter fill of the dark.
+  static Color get tooltipMutedText => ThemeColours.isDark ? Colors.white.withValues(alpha: 0.75) : slate400;
+
   static TextStyle get tooltipTextStyle => GoogleFonts.plusJakartaSans(
         fontSize: 13,
         fontWeight: FontWeight.w600,

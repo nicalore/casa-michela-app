@@ -123,6 +123,9 @@ class StudentHoursRow implements PersonFace
   final int minutes;
   final StudentSituation situation;
 
+  // False for online hours paid apart at their own rate: by default at the weekend.
+  final bool inTariff;
+
   const StudentHoursRow({
     required this.taxCode,
     required this.firstName,
@@ -134,6 +137,7 @@ class StudentHoursRow implements PersonFace
     required this.work,
     required this.minutes,
     required this.situation,
+    this.inTariff = true,
   });
 
   factory StudentHoursRow.fromJson(Map<String, dynamic> json)
@@ -151,6 +155,7 @@ class StudentHoursRow implements PersonFace
       work: _spans(json['work']),
       minutes: json['minutes'] as int,
       situation: StudentSituation.fromJson(json['situation'] as Map<String, dynamic>),
+      inTariff: json['in_tariff'] as bool? ?? true,
     );
   }
 

@@ -41,6 +41,9 @@ String get kMarkAbsent => tr('Segna assente', 'Mark absent');
 String get kMarkPresent => tr('Segna presente', 'Mark present');
 String get kAlignToCalendar => tr('Allinea al calendario', 'Align with the calendar');
 String get kTakeOut => tr('Togli dal riepilogo', 'Remove from the summary');
+// Online hours: in the pupil's tariff, or apart at their own rate.
+String get kCountInTariff => tr('Conta nella tariffa', 'Count in the rate');
+String get kCountApart => tr('Conta a parte', 'Count separately');
 
 String get kNothingPlanned => tr('Nessuna lezione pianificata', 'No lessons planned');
 String get kNoTeacherFinished => tr('Nessun docente ha ancora finito', 'No teacher has finished yet');

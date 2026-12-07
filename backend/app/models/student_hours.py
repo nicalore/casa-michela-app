@@ -99,6 +99,10 @@ class StudentConfirmedHours(Base):
     end_time: Mapped[time] = mapped_column(Time, nullable=False)
     mode: Mapped[str] = mapped_column(String(20), nullable=False)
 
+    # Online paid apart at its own rate, or in the tariff; null follows the day:
+    # apart at the weekend, in the tariff on weekdays.
+    online_apart: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+
 
 # What an admin wrote over the calendar for one pupil in one band.
 # A row left alone follows the calendar; this one keeps its values.
@@ -142,3 +146,7 @@ class StudentHoursCorrection(UpdatedAtMixin, Base):
 
     # [["15:00", "18:30"], ...]; null follows the calendar.
     work: Mapped[list[list[str]] | None] = mapped_column(JSONB, nullable=True)
+
+    # Online paid apart at its own rate, or in the tariff; null follows the day:
+    # apart at the weekend, in the tariff on weekdays.
+    online_apart: Mapped[bool | None] = mapped_column(Boolean, nullable=True)

@@ -198,22 +198,22 @@ class _OwnPageState extends State<OwnPage> with SectionVisits
   {
     if (mounted && OwnPageJumps.takeStats() && _person != null)
     {
-      _showStats();
+      _showStats(turn: true);
     }
   }
 
-  void _showStats()
+  void _showStats({required bool turn})
   {
     final int index = _sections.indexOf(OwnPageSection.stats);
 
     if (index >= 0 && index != _selectedSection)
     {
-      _selectSection(index);
+      _selectSection(index, turn: turn);
     }
   }
 
   // Straight on it when the record first shows; a record already shown turns to it.
-  void _showObservations()
+  void _showObservations({required bool turn})
   {
     final int index = _sections.indexOf(OwnPageSection.observations);
 
@@ -224,7 +224,7 @@ class _OwnPageState extends State<OwnPage> with SectionVisits
 
     if (index != _selectedSection)
     {
-      _selectSection(index);
+      _selectSection(index, turn: turn);
     }
     else
     {
@@ -247,6 +247,8 @@ class _OwnPageState extends State<OwnPage> with SectionVisits
         return;
       }
 
+      final bool shown = _person != null;
+
       setState(()
       {
         _person = person;
@@ -260,12 +262,12 @@ class _OwnPageState extends State<OwnPage> with SectionVisits
       if (_observationsAsked)
       {
         _observationsAsked = false;
-        _showObservations();
+        _showObservations(turn: shown);
       }
       else if (_statsAsked)
       {
         _statsAsked = false;
-        _showStats();
+        _showStats(turn: shown);
       }
       else
       {
@@ -301,9 +303,22 @@ class _OwnPageState extends State<OwnPage> with SectionVisits
         : homeForRole(_apiService.lastKnownIdentity?.activeRole);
   }
 
-  void _selectSection(int index)
+  // Not turned: the sections are built on it, in the frame that first shows the record.
+  void _selectSection(int index, {bool turn = true})
   {
-    openSection(index, () => _selectedSection = index);
+    if (turn)
+    {
+      openSection(index, () => _selectedSection = index);
+    }
+    else
+    {
+      setState(()
+      {
+        _selectedSection = index;
+        visitedSections.add(index);
+      });
+    }
+
     _tellSection();
 
     // The administrators' notes on screen: the news of new ones goes.

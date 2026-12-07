@@ -119,9 +119,20 @@ _OVERLAP_ERROR: Final[Bilingual] = Bilingual(
     "Gli orari non possono sovrapporsi.",
     "Times cannot overlap.",
 )
+_NOT_ONLINE_ERROR: Final[Bilingual] = Bilingual(
+    "Solo le ore online si possono contare a parte.",
+    "Only online hours can be counted separately.",
+)
+
+_SATURDAY: Final[int] = 5
 
 # A pupil's lesson in the calendar: its mode and times.
 PupilStretch = tuple[str, time, time]
+
+# What a band was confirmed with for a pupil: mode, hours, online paid apart.
+ConfirmedWork = tuple[str, list[Span], bool | None]
+
+_NO_WORK: Final[ConfirmedWork] = (PRESENCE, [], None)
 
 
 # Left out of a partial update: not the same as None, which clears.
@@ -143,6 +154,10 @@ class PupilRow:
     planned: list[Span] | None
     work: list[Span]
     situation: BandSituation
+    # Online paid apart at its own rate, or in the tariff; None follows the day.
+    online_apart: bool | None = None
+    # As it comes out: in person always in the tariff.
+    in_tariff: bool = True
 
     @property
     def minutes(self) -> int:
@@ -197,6 +212,11 @@ def _conflict(detail: str) -> HTTPException:
 
 def _minute_of(moment: datetime) -> int:
     return moment.hour * 60 + moment.minute
+
+
+# Unless chosen otherwise: online hours apart at the weekend, in the tariff on weekdays.
+def _apart_by_default(day: date) -> bool:
+    return day.weekday() >= _SATURDAY
 
 
 def _arrived(day: date, end: int, now: datetime) -> bool:
@@ -326,7 +346,7 @@ def _row(
     account: PupilAccount,
     day: date,
     band: str,
-    confirmed: tuple[str, list[Span]] | None = None,
+    confirmed: ConfirmedWork | None = None,
 ) -> PupilRow:
     planned: list[Span] | None = None
 
@@ -344,10 +364,18 @@ def _row(
     else:
         work = planned or []
 
+    apart = correction.online_apart if correction is not None else None
+
     # A confirmed band shows the hours it was confirmed with: payments read those.
     if confirmed is not None:
         work = confirmed[1]
         mode = confirmed[0] if work else mode
+        apart = confirmed[2]
+
+    apart = apart if mode == ONLINE else None
+    in_tariff = mode != ONLINE or not (
+        _apart_by_default(day) if apart is None else apart
+    )
 
     return PupilRow(
         tax_code=tax_code,
@@ -364,7 +392,10 @@ def _row(
             band,
             [(time_of(start), time_of(end)) for start, end in work],
             mode == ONLINE,
+            apart=apart,
         ),
+        online_apart=apart,
+        in_tariff=in_tariff,
     )
 
 
@@ -444,7 +475,7 @@ async def band_summary(
             await pupil_account(db, tax_code, now),
             day,
             band,
-            stored.get(tax_code, (PRESENCE, [])) if is_confirmed else None,
+            stored.get(tax_code, _NO_WORK) if is_confirmed else None,
         )
         for tax_code in [*shown, *added, *kept]
     ]
@@ -483,26 +514,30 @@ async def _confirmed_spans(
     db: AsyncSession,
     day: date,
     band: str,
-) -> dict[str, tuple[str, list[Span]]]:
+) -> dict[str, ConfirmedWork]:
     rows = await db.execute(
         select(
             StudentConfirmedHours.student_tax_code,
             StudentConfirmedHours.mode,
             StudentConfirmedHours.start_time,
             StudentConfirmedHours.end_time,
+            StudentConfirmedHours.online_apart,
         ).where(
             StudentConfirmedHours.date == day,
             StudentConfirmedHours.band == band,
         ),
     )
-    spans: dict[str, tuple[str, list[Span]]] = {}
+    spans: dict[str, ConfirmedWork] = {}
 
-    for tax_code, mode, start, end in rows.tuples():
-        spans.setdefault(tax_code, (mode, []))[1].append(
+    for tax_code, mode, start, end, apart in rows.tuples():
+        spans.setdefault(tax_code, (mode, [], apart))[1].append(
             (minutes_of(start), minutes_of(end)),
         )
 
-    return {code: (mode, sorted(listed)) for code, (mode, listed) in spans.items()}
+    return {
+        code: (mode, sorted(listed), apart)
+        for code, (mode, listed, apart) in spans.items()
+    }
 
 
 async def _assert_editable(db: AsyncSession, day: date, band: str) -> None:
@@ -552,7 +587,7 @@ async def _band_work(
     confirmation = await db.get(StudentConfirmedBand, (day, band))
 
     if confirmation is not None and not confirmation.reopened:
-        return (await _confirmed_spans(db, day, band)).get(tax_code, (PRESENCE, []))[1]
+        return (await _confirmed_spans(db, day, band)).get(tax_code, _NO_WORK)[1]
 
     correction = await db.get(StudentHoursCorrection, (day, band, tax_code))
 
@@ -593,6 +628,7 @@ async def update_row(
     *,
     work: Sequence[Span] | _Unset = UNSET,
     absent: bool | _Unset = UNSET,
+    in_tariff: bool | _Unset = UNSET,
 ) -> None:
     await _assert_editable(db, day, band)
 
@@ -627,6 +663,9 @@ async def update_row(
             detail=_NOT_IN_BAND_ERRORS[gender].for_request(),
         )
 
+    if not isinstance(in_tariff, _Unset) and correction.mode != ONLINE:
+        raise _bad_request(_NOT_ONLINE_ERROR.for_request())
+
     ordered = None if isinstance(work, _Unset) else _check_work(work)
     away = correction.absent if isinstance(absent, _Unset) else absent
 
@@ -643,6 +682,11 @@ async def update_row(
 
     if not isinstance(absent, _Unset):
         correction.absent = absent
+
+    # The day's own way is kept as no choice at all.
+    if not isinstance(in_tariff, _Unset):
+        apart = not in_tariff
+        correction.online_apart = None if apart == _apart_by_default(day) else apart
 
     if ordered is not None:
         correction.work = _dump(ordered)
@@ -709,7 +753,15 @@ async def drop_row(db: AsyncSession, day: date, band: str, tax_code: str) -> Non
             planned = _planned_of(planned_rows)[1]
             await _assert_apart_from_other_bands(db, day, band, tax_code, planned)
 
-        await db.delete(correction)
+        # The hours only: online hours counted otherwise than the day says stay so.
+        keep = correction.online_apart is not None and not correction.added
+
+        if planned_rows and keep:
+            correction.work = None
+            correction.absent = False
+        else:
+            await db.delete(correction)
+
         await db.flush()
 
 
@@ -747,6 +799,7 @@ async def confirm_pupils(
             mode=row.mode,
             start_time=time_of(start),
             end_time=time_of(end),
+            online_apart=row.online_apart,
         )
         for row in rows
         if not row.absent

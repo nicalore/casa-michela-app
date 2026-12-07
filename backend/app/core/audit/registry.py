@@ -441,6 +441,7 @@ AUDIT_RULES: Final[dict[RouteKey, AuditRule]] = {
     ("PUT", "/accounting/student-hours/{day}/{band}/{tax_code}"): AuditRule(
         "Student hours correction",
         path_params=("day", "band", "tax_code"),
+        body_fields=("in_tariff",),
     ),
     ("POST", "/accounting/student-hours/{day}/{band}"): AuditRule(
         "Student added to the hours",

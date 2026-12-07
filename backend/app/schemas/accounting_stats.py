@@ -33,7 +33,7 @@ class FeePupilItem(BaseModel):
     fee_cents: int
     months: int
     paid_cents: int
-    # Weekend online hours left out: they are paid apart.
+    # Online hours paid apart left out: by default those at the weekend.
     minutes: int
     cost_cents: int
     # Hours a month the fee pays for, in whole quarters.

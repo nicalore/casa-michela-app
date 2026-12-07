@@ -351,6 +351,10 @@ class _StudentHoursTabState extends State<StudentHoursTab> with DestinationRefre
         unawaited(_write(() => _api.updateStudentHours(_day, _band, row.taxCode, absent: true)));
       case StudentHoursAction.markPresent:
         unawaited(_write(() => _api.updateStudentHours(_day, _band, row.taxCode, absent: false)));
+      case StudentHoursAction.countInTariff:
+        unawaited(_write(() => _api.updateStudentHours(_day, _band, row.taxCode, inTariff: true)));
+      case StudentHoursAction.countApart:
+        unawaited(_write(() => _api.updateStudentHours(_day, _band, row.taxCode, inTariff: false)));
       case StudentHoursAction.align:
       case StudentHoursAction.takeOut:
         unawaited(_write(() => _api.dropStudentHours(_day, _band, row.taxCode)));
