@@ -267,9 +267,17 @@ class CheckoutData(BaseModel):
         le=_MAX_PACKAGE_HOURS * 60,
         multiple_of=_QUARTER_HOUR,
     )
+    # January: both fees of the new year, at the amounts of Associazione › Tariffe.
+    annual_renewal: bool = False
     # Where Stripe sends the payer back: the web app, or the page the phone app
     # closes.
     return_to: Literal["WEB", "APP"] = "WEB"
+    # The web app's page to come back to, when not the family's «Pagamenti».
+    return_path: str | None = Field(
+        None,
+        max_length=40,
+        pattern=r"^(/[a-z]+){1,2}$",
+    )
 
     @model_validator(mode="after")
     def _something_once(self) -> Self:
@@ -278,6 +286,7 @@ class CheckoutData(BaseModel):
             or self.fee_ids
             or self.balance_ids
             or self.renewal
+            or self.annual_renewal
             or self.ahead_minutes
             or self.weekend_ahead_minutes
         )
@@ -294,6 +303,14 @@ class CheckoutData(BaseModel):
         return self
 
 
+# January's renewal by an administrator: the amounts proposed are Associazione ›
+# Tariffe's, and may be changed; both paid whole, the same day and the same way.
+class AnnualRenewalData(BaseModel):
+    membership_cents: int = Field(..., gt=0, le=_MAX_AMOUNT_CENTS)
+    insurance_cents: int = Field(..., gt=0, le=_MAX_AMOUNT_CENTS)
+    payment: PaymentData
+
+
 class CheckoutResponse(BaseModel):
     id: int
     # Stripe's page, where the payer goes.
@@ -307,6 +324,8 @@ class OnlinePaymentResponse(BaseModel):
     tax_code: str
     # Recording it put the pupil back in order and unblocked their bookings.
     unblocked_bookings: bool = False
+    # Paid with January's fees: the year it renewed the enrolment for.
+    renewed_year: int | None = None
 
 
 class StudentTariffResponse(BaseModel):
@@ -439,6 +458,15 @@ class HistoryRowResponse(BaseModel):
     order: int = Field(0, exclude=True)
 
 
+# January, the year before enrolled and this one not yet: the new year's fees.
+class AnnualRenewalResponse(BaseModel):
+    year: int
+    membership_cents: int
+    insurance_cents: int
+    # The last day to renew: from the next one, a new enrolment.
+    until: date
+
+
 class StudentPaymentsResponse(BaseModel):
     # Members who are not pupils have only their annual fees.
     student: bool
@@ -486,6 +514,8 @@ class StudentPaymentsResponse(BaseModel):
     # Back by a booking: the rate is to be agreed, and the hours from this day on
     # have no price until an administrator sets it.
     tariff_to_agree_since: date | None = None
+    # January's renewal still to pay.
+    annual_renewal: AnnualRenewalResponse | None = None
 
 
 # What blocking a pupil's bookings would do, for its confirmation.

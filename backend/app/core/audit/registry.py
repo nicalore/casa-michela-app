@@ -303,6 +303,11 @@ AUDIT_RULES: Final[dict[RouteKey, AuditRule]] = {
         path_params=("tax_code",),
         body_fields=("year", "month", "collaboration_type"),
     ),
+    ("POST", "/people/{tax_code}/payments/annual-renewal"): AuditRule(
+        "January enrolment renewal",
+        path_params=("tax_code",),
+        body_fields=("membership_cents", "insurance_cents", "payment.paid_on"),
+    ),
     ("POST", "/people/{tax_code}/payments/renewal"): AuditRule(
         "Student renewal",
         path_params=("tax_code",),
@@ -645,6 +650,7 @@ IGNORED_ROUTES: Final[frozenset[RouteKey]] = frozenset(
         ("PUT", "/notifications/teacher-notes/{pupil_tax_code}/seen"),
         ("PUT", "/notifications/administrator-notes/seen"),
         ("PUT", "/notifications/compensation/seen"),
+        ("PUT", "/notifications/in-app-payments/{member_tax_code}/seen"),
         ("PUT", "/push/devices"),
         ("DELETE", "/push/devices"),
         # Stripe's, with nobody signed in: the online payment's row records it.

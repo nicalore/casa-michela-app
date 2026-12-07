@@ -5,8 +5,8 @@ from pydantic import BaseModel, Field
 MAX_AMOUNT_CENTS: Final[int] = 10_000_000
 
 
-# One annual fee as enrolling asks it: paid there and then, whole; only January's
-# renewal may leave it owed.
+# One annual fee as enrolling asks it: paid there and then, whole. False is
+# refused: older apps may still send it.
 class WizardFeeData(BaseModel):
     amount_cents: int = Field(..., gt=0, le=MAX_AMOUNT_CENTS)
     paid: bool = True

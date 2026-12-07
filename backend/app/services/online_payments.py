@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.fake_today import real
 from app.core.i18n import ENGLISH, request_language
 from app.core.labels import ENGLISH_MONTH_NAMES, MONTH_NAMES
 from app.models.member import PaymentMethodEnum
@@ -31,7 +32,15 @@ from app.schemas.student_payments import (
     RenewalData,
     SettlementData,
 )
-from app.services import bookings_block, payment_notices, push, renewal_reminders
+from app.services import (
+    annual_renewal,
+    annual_renewal_notices,
+    bookings_block,
+    in_app_payment_notices,
+    payment_notices,
+    push,
+    renewal_reminders,
+)
 from app.services import student_payments as payments_service
 from app.services.accounting_lock import lock_account
 from app.services.bilingual import Bilingual
@@ -229,6 +238,13 @@ async def _record(
     items: list[Item] = []
     recorded: list[StudentPayment | MembershipFee | PaymentBalance] = []
 
+    # January's renewal: the new year's two fees, as two lines.
+    if choice.annual_renewal:
+        for fee in await annual_renewal.renew_in_app(db, tax_code, paid, now):
+            name = f"{_FEE_NAMES[fee.kind].for_request()} {fee.year}"
+            items.append(Item(name, fee.amount_cents))
+            recorded.append(fee)
+
     # Hours first: a renewal or hours ahead bought after them take only what is left.
     for hours in choice.hours:
         payment = await payments_service.settle(
@@ -347,7 +363,7 @@ def _return_urls(row: OnlinePayment, choice: CheckoutData, home: str) -> dict[st
             "cancel_url": page,
         }
 
-    page = f"{base}{home}/payments?online={row.id}"
+    page = f"{base}{home}?online={row.id}"
 
     return {"success_url": page, "cancel_url": page}
 
@@ -404,7 +420,7 @@ async def start_checkout(
         "client_reference_id": reference,
         "metadata": {"online_payment_id": reference},
         "payment_intent_data": {"metadata": {"online_payment_id": reference}},
-        "expires_at": int(expires_at.timestamp()),
+        "expires_at": int(real(expires_at).timestamp()),
         **_return_urls(row, choice, home),
     }
 
@@ -512,12 +528,14 @@ async def _fulfil(
 
         await _reopen_bookings(db, row, now)
         await renewal_reminders.after_payment(db, row.member_tax_code, now)
+        await annual_renewal_notices.after_renewal(db, row.member_tax_code, now)
         await payment_notices.paid_in_app(
             db,
             row.member_tax_code,
             row_id,
             payer=row.payer_tax_code,
         )
+        await in_app_payment_notices.paid_in_app(db, row)
 
     # A rolled-back savepoint expires what it changed: nothing is read after it.
     except (HTTPException, _NotAsPaid):

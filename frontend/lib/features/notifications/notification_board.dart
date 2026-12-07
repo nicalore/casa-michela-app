@@ -16,6 +16,7 @@ const Set<NotificationKind> _goneOnceRead = {
   NotificationKind.administratorNoteAdded,
   NotificationKind.volunteeringChanged,
   NotificationKind.paymentReceiptAvailable,
+  NotificationKind.inAppPayment,
 };
 
 class NotificationBoard extends ChangeNotifier

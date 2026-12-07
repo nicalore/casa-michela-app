@@ -18,9 +18,11 @@ import '../../../shared/widgets/snackbar.dart';
 import '../../settings/utils/settings_strings.dart' show kComingSoon;
 import '../family_payments_tour.dart';
 import '../in_app_payments.dart';
+import '../models/annual_renewal_item.dart';
 import '../models/person_item.dart';
 import '../models/student_payments_item.dart';
 import '../utils/payments_strings.dart';
+import '../utils/renewal_strings.dart';
 import 'family_pay_choice.dart';
 import 'payment_dialog_parts.dart';
 import 'settle_items.dart';
@@ -37,17 +39,21 @@ const double _wordsInset = _tickInset + AppCheckMark.size + _tickGap;
 
 Color get _rule => ThemeColours.of(0xFFEDF2F1);
 
-// A parent or a pupil nobody answers for: what is owed, the renewal, hours ahead; then Stripe.
+// A parent or a pupil nobody answers for: what is owed, the renewals, hours ahead; then Stripe. Any other member:
+// January's renewal of their own enrolment, back to [returnPath].
 Future<void> showFamilyPayDialog({
   required BuildContext context,
   required PersonItem person,
   required StudentPaymentsItem payments,
+  String? returnPath,
+  // Opened by the year's card: its fees ticked, nothing else.
+  bool renewing = false,
 })
 {
   return showBlurredDialog<void>(
     context: context,
     barrierLabel: 'Payment',
-    builder: (_) => _FamilyPayDialog(person: person, payments: payments),
+    builder: (_) => _FamilyPayDialog(person: person, payments: payments, returnPath: returnPath, renewing: renewing),
   );
 }
 
@@ -55,8 +61,10 @@ class _FamilyPayDialog extends StatefulWidget
 {
   final PersonItem person;
   final StudentPaymentsItem payments;
+  final String? returnPath;
+  final bool renewing;
 
-  const _FamilyPayDialog({required this.person, required this.payments});
+  const _FamilyPayDialog({required this.person, required this.payments, this.returnPath, this.renewing = false});
 
   @override
   State<_FamilyPayDialog> createState() => _FamilyPayDialogState();
@@ -64,7 +72,11 @@ class _FamilyPayDialog extends StatefulWidget
 
 class _FamilyPayDialogState extends State<_FamilyPayDialog>
 {
-  late final FamilyPayChoice _choice = FamilyPayChoice(widget.payments);
+  late final FamilyPayChoice _choice = FamilyPayChoice(
+    widget.payments,
+    returnPath: widget.returnPath,
+    renewing: widget.renewing,
+  );
 
   final TextEditingController _hours = TextEditingController();
   int _minutes = 0;
@@ -83,7 +95,8 @@ class _FamilyPayDialogState extends State<_FamilyPayDialog>
 
     WidgetsBinding.instance.addPostFrameCallback((_) async
     {
-      if (!mounted || isDesktopTourShown)
+      // The pupils' tour: a member renewing their own year has only the one line.
+      if (!mounted || isDesktopTourShown || !widget.payments.student)
       {
         return;
       }
@@ -301,6 +314,41 @@ class _FamilyPayDialogState extends State<_FamilyPayDialog>
     );
   }
 
+  // Both fees of the new year: one tick, never one without the other.
+  Widget _enrolmentRow(AnnualRenewalItem enrolment)
+  {
+    final bool ticked = _choice.enrolmentTicked;
+
+    return _tickRow(
+      onTap: () => setState(() => _choice.enrolmentTicked = !ticked),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: _tickInset),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(padding: const EdgeInsets.only(top: 2), child: AppCheckMark(selected: ticked)),
+            const SizedBox(width: _tickGap),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(renewalItemTitle(enrolment.year), style: _text(15.5, FontWeight.w700, AppTheme.trialOceanText)),
+                  _under(renewalAmounts(enrolment.membershipCents, enrolment.insuranceCents)),
+                  _under(renewalValidLine(enrolment.year), color: AppTheme.trialTealDeepText),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Text(
+              formatAmount(enrolment.cents),
+              style: _text(15.5, FontWeight.w800, ticked ? AppTheme.modifiedAccent : AppTheme.trialMutedText),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _renewalRow(FamilyRenewal renewal)
   {
     final bool ticked = _choice.renewalTicked;
@@ -480,6 +528,16 @@ class _FamilyPayDialogState extends State<_FamilyPayDialog>
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (_choice.enrolment case final AnnualRenewalItem enrolment) ...[
+                Text(kRenewalBlock.toUpperCase(), style: eyebrow),
+                const SizedBox(height: 6),
+                _enrolmentRow(enrolment),
+                if (items.isNotEmpty || others) ...[
+                  const SizedBox(height: 6),
+                  Divider(height: 1, thickness: 1.5, color: _rule),
+                  const SizedBox(height: 18),
+                ],
+              ],
               if (items.isNotEmpty)
                 DesktopTourTarget(
                   id: kTourPayOwed,

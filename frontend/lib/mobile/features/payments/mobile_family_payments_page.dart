@@ -26,6 +26,7 @@ import '../../../features/people/widgets/student_payment_history.dart' show Paym
 import '../../../services/api_service.dart';
 import '../../../shared/widgets/whole_words.dart';
 import '../../layout/mobile_breakpoints.dart';
+import 'mobile_renewal_card.dart';
 import '../../shared/mobile_line_breaks.dart';
 import '../../shared/mobile_palette.dart';
 import '../../shared/widgets/mobile_empty_card.dart';
@@ -853,12 +854,17 @@ class _PaymentsView extends StatelessWidget
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (payments.student) _tourCard(own ? null : kFamilyTourTariff, _SummaryCard(payments: payments, tablet: tablet)),
-        if (payments.tariffToAgree) ...[
+        // January: the new year's fees under the tariff; «PAGA» pays them.
+        if (payments.renewal case final renewal?) ...[
           if (payments.student) const SizedBox(height: _gap),
+          MobileRenewalCard(renewal: renewal, tablet: tablet),
+        ],
+        if (payments.tariffToAgree) ...[
+          if (payments.student || payments.renewal != null) const SizedBox(height: _gap),
           _ToAgreeCard(tablet: tablet),
         ]
         else if (payments.state != null) ...[
-          if (payments.student) const SizedBox(height: _gap),
+          if (payments.student || payments.renewal != null) const SizedBox(height: _gap),
           _tourCard(own ? null : kFamilyTourStatus, _StatusCard(payments: payments, tablet: tablet)),
         ],
         // Anything to pay: «PAGA» under the state, on the sea like the page's other buttons.

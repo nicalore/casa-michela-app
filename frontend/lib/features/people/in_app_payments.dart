@@ -9,9 +9,11 @@ import '../../services/api_service.dart';
 import '../bookings/utils/bookings_block_strings.dart';
 import 'models/person_item.dart';
 import 'utils/payments_strings.dart';
+import 'utils/renewal_strings.dart' show inAppRenewed;
 
-// Where an in-app payment ended, whose payments it was for and whether it unblocked their bookings.
-typedef InAppOutcome = ({int id, String state, String taxCode, bool unblocked});
+// Where an in-app payment ended, whose payments it was for, whether it unblocked their bookings and the year it
+// renewed the enrolment for.
+typedef InAppOutcome = ({int id, String state, String taxCode, bool unblocked, int? renewed});
 
 // What the family is told once back from Stripe; null while the page is still open.
 String? inAppOutcomeMessage(InAppOutcome outcome, {required List<PersonItem> people})
@@ -21,8 +23,13 @@ String? inAppOutcomeMessage(InAppOutcome outcome, {required List<PersonItem> peo
       ? null
       : people.where((person) => person.fiscalCode == outcome.taxCode).firstOrNull?.firstName;
 
+  final int? renewed = outcome.renewed;
+
   return switch (outcome.state)
   {
+    'PAID' when renewed != null && outcome.unblocked =>
+      '${inAppRenewed(renewed, childName)} ${bookAgain(childName)}',
+    'PAID' when renewed != null => inAppRenewed(renewed, childName),
     'PAID' when outcome.unblocked => '$kInAppPaid ${bookAgain(childName)}',
     'PAID' => kInAppPaid,
     'PROCESSING' => kInAppProcessing,
@@ -42,6 +49,9 @@ abstract final class InAppPayments
   static int? _returned = kIsWeb ? int.tryParse(Uri.base.queryParameters['online'] ?? '') : null;
 
   static _Follow? _following;
+
+  // Loaded again by Stripe, not yet taken: the page it came back to shows the payments.
+  static bool get returning => _returned != null;
 
   static Future<void> pay({
     required String taxCode,

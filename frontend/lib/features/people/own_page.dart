@@ -23,13 +23,16 @@ import '../../shared/widgets/page_watermark.dart';
 import '../notifications/administrator_notes_seen.dart';
 import '../onboarding/onboarding_steps.dart';
 import 'edit/person_edit_report_dialog.dart';
+import 'in_app_payments.dart';
 import 'models/person_item.dart';
 import 'own_tour.dart';
+import 'utils/payments_strings.dart' show kPaymentsSection;
 import 'person_jump.dart';
 import 'tabs/own_info_tab.dart';
 import 'tabs/own_observations_tab.dart';
 import 'tabs/own_other_info_tab.dart';
 import 'tabs/person_memberships_tab.dart';
+import 'tabs/person_payments_tab.dart';
 import 'tabs/person_personal_stats_tab.dart';
 import 'tabs/person_schools_tab.dart';
 import 'tabs/statistics/widgets/stats_data.dart';
@@ -39,6 +42,7 @@ enum OwnPageSection
 {
   info,
   memberships,
+  payments,
   school,
   other,
   stats,
@@ -48,6 +52,7 @@ enum OwnPageSection
   {
     info => tr('Informazioni personali', 'Personal information'),
     memberships => tr('Iscrizioni', 'Enrolments'),
+    payments => kPaymentsSection,
     school => tr('Scuola', 'School'),
     other => tr('Altre informazioni', 'Other information'),
     stats => tr('Statistiche personali', 'Personal statistics'),
@@ -82,6 +87,8 @@ List<OwnPageSection> ownPageSectionsOf(PersonItem person)
   return [
     OwnPageSection.info,
     if (roles.contains('ASSOCIATO')) OwnPageSection.memberships,
+    // Every member's fees; a pupil's are on their own «Pagamenti», or the family's.
+    if (roles.contains('ASSOCIATO') && !roles.contains('STUDENTE')) OwnPageSection.payments,
     if (isPupil) OwnPageSection.school,
     if (ownOtherCards(person).isNotEmpty) OwnPageSection.other,
     if (isPupil || isTeacher) OwnPageSection.stats,
@@ -143,6 +150,9 @@ class _OwnPageState extends State<OwnPage> with SectionVisits
   // Asked by a figure of the home: the statistics, once the record is read.
   bool _statsAsked = false;
 
+  // Asked by the renewal's notification, or back from Stripe: the payments, once the record is read.
+  bool _paymentsAsked = false;
+
   // On the month the figure speaks of.
   String _statsPeriod = defaultStatsPeriod;
 
@@ -162,6 +172,7 @@ class _OwnPageState extends State<OwnPage> with SectionVisits
     ownPageSection.value = null;
     _observationsAsked = OwnPageJumps.takeObservations();
     _statsAsked = OwnPageJumps.takeStats();
+    _paymentsAsked = OwnPageJumps.takePayments() || InAppPayments.returning;
 
     if (_statsAsked)
     {
@@ -170,6 +181,7 @@ class _OwnPageState extends State<OwnPage> with SectionVisits
 
     OwnPageJumps.asked.addListener(_onObservationsAsked);
     OwnPageJumps.asked.addListener(_onStatsAsked);
+    OwnPageJumps.asked.addListener(_onPaymentsAsked);
     _load();
   }
 
@@ -178,6 +190,7 @@ class _OwnPageState extends State<OwnPage> with SectionVisits
   {
     OwnPageJumps.asked.removeListener(_onObservationsAsked);
     OwnPageJumps.asked.removeListener(_onStatsAsked);
+    OwnPageJumps.asked.removeListener(_onPaymentsAsked);
     super.dispose();
   }
 
@@ -199,6 +212,24 @@ class _OwnPageState extends State<OwnPage> with SectionVisits
     if (mounted && OwnPageJumps.takeStats() && _person != null)
     {
       _showStats(turn: true);
+    }
+  }
+
+  void _onPaymentsAsked()
+  {
+    if (mounted && OwnPageJumps.takePayments() && _person != null)
+    {
+      _showPayments(turn: true);
+    }
+  }
+
+  void _showPayments({required bool turn})
+  {
+    final int index = _sections.indexOf(OwnPageSection.payments);
+
+    if (index >= 0 && index != _selectedSection)
+    {
+      _selectSection(index, turn: turn);
     }
   }
 
@@ -268,6 +299,11 @@ class _OwnPageState extends State<OwnPage> with SectionVisits
       {
         _statsAsked = false;
         _showStats(turn: shown);
+      }
+      else if (_paymentsAsked)
+      {
+        _paymentsAsked = false;
+        _showPayments(turn: shown);
       }
       else
       {
@@ -432,7 +468,8 @@ class _OwnPageState extends State<OwnPage> with SectionVisits
     return switch (section)
     {
       OwnPageSection.info => OwnInfoTab(person: person, onUpdate: _load, footer: report),
-      OwnPageSection.memberships => PersonMembershipsTab(person: person, footer: centred),
+      OwnPageSection.memberships => PersonMembershipsTab(person: person, footer: centred, readsOwn: true),
+      OwnPageSection.payments => PersonPaymentsTab(person: person, ownPage: true),
       OwnPageSection.school => PersonSchoolsTab(person: person, footer: centred),
       OwnPageSection.other => OwnOtherInfoTab(person: person, onUpdate: _load, footer: report),
       OwnPageSection.stats => PersonPersonalStatsTab(

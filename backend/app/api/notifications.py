@@ -24,6 +24,7 @@ from app.services import push
 from app.services.administrator_note_notifications import administrator_notes_seen
 from app.services.availability_notifications import availabilities_seen
 from app.services.booking_notifications import bookings_seen
+from app.services.in_app_payment_notices import in_app_payments_seen
 from app.services.new_devices import about_session
 from app.services.notice_recipients import notices_excluding, reached_roles
 from app.services.notification_kinds import choices_of, choose
@@ -47,6 +48,7 @@ _GONE_ONCE_READ: Final[frozenset[NotificationKindEnum]] = frozenset(
         NotificationKindEnum.ADMINISTRATOR_NOTE_ADDED,
         NotificationKindEnum.VOLUNTEERING_CHANGED,
         NotificationKindEnum.PAYMENT_RECEIPT_AVAILABLE,
+        NotificationKindEnum.IN_APP_PAYMENT,
     },
 )
 
@@ -326,6 +328,28 @@ async def pupil_teacher_notes_seen(
         db,
         current_account.tax_code,
         pupil_tax_code.upper(),
+    )
+    await db.commit()
+    background.add_task(push.deliver, batch)
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# A member's payments on screen: what announced theirs made in the app is seen.
+@router.put(
+    "/in-app-payments/{member_tax_code}/seen",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def member_in_app_payments_seen(
+    member_tax_code: str,
+    current_account: CurrentAccount,
+    db: DbSession,
+    background: BackgroundTasks,
+) -> Response:
+    batch = await in_app_payments_seen(
+        db,
+        current_account.tax_code,
+        member_tax_code.upper(),
     )
     await db.commit()
     background.add_task(push.deliver, batch)

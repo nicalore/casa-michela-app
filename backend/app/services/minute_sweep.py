@@ -5,6 +5,7 @@ from typing import Final
 
 from app.core.booking_close import now_in_rome
 from app.db.session import AsyncSessionLocal
+from app.services.annual_renewal_notices import sync as sync_annual_renewals
 from app.services.arrival_reminders import remind_arrivals
 from app.services.daily_reminders import remind_tomorrow
 from app.services.notifications import expire
@@ -100,6 +101,18 @@ async def _remind_renewals() -> None:
         logger.exception("Promemoria dei rinnovi non riuscito.")
 
 
+async def _remind_annual_renewals() -> None:
+    try:
+        async with AsyncSessionLocal() as session:
+            batch = await sync_annual_renewals(session, now_in_rome())
+            await session.commit()
+
+        await deliver(batch)
+
+    except Exception:
+        logger.exception("Avvisi del rinnovo di gennaio non riusciti.")
+
+
 # Startup hook: runs at once, for what fell due while down, then every minute.
 async def sweep_every_minute() -> None:
     while True:
@@ -110,6 +123,7 @@ async def sweep_every_minute() -> None:
         await _remind_tomorrow()
         await _remind_ratings()
         await _remind_renewals()
+        await _remind_annual_renewals()
 
         now = now_in_rome()
         await asyncio.sleep(

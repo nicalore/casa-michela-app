@@ -10,6 +10,7 @@ import '../../../core/utils/week_range.dart';
 import '../../../features/people/in_app_payments.dart';
 import '../../../features/people/models/student_payments_item.dart';
 import '../../../features/people/utils/payments_strings.dart';
+import '../../../features/people/utils/renewal_strings.dart';
 import '../../../features/people/widgets/family_pay_choice.dart';
 import '../../../features/people/widgets/payment_dialog_parts.dart' show PaymentCoverNote;
 import '../../../features/people/widgets/settle_items.dart';
@@ -48,11 +49,13 @@ Future<void> showMobileFamilyPaySheet({
   required String taxCode,
   required StudentPaymentsItem payments,
   required String name,
+  // Opened by the year's card: its fees ticked, nothing else.
+  bool renewing = false,
 })
 {
   return showMobileSheet<void>(
     context: context,
-    builder: (context) => _PaySheet(taxCode: taxCode, payments: payments, name: name),
+    builder: (context) => _PaySheet(taxCode: taxCode, payments: payments, name: name, renewing: renewing),
   );
 }
 
@@ -199,8 +202,9 @@ class _PaySheet extends StatefulWidget
   final String taxCode;
   final StudentPaymentsItem payments;
   final String name;
+  final bool renewing;
 
-  const _PaySheet({required this.taxCode, required this.payments, required this.name});
+  const _PaySheet({required this.taxCode, required this.payments, required this.name, this.renewing = false});
 
   @override
   State<_PaySheet> createState() => _PaySheetState();
@@ -208,7 +212,7 @@ class _PaySheet extends StatefulWidget
 
 class _PaySheetState extends State<_PaySheet>
 {
-  late final FamilyPayChoice _choice = FamilyPayChoice(widget.payments);
+  late final FamilyPayChoice _choice = FamilyPayChoice(widget.payments, renewing: widget.renewing);
 
   // Lines whose days are unfolded.
   final Set<int> _open = {};
@@ -306,7 +310,8 @@ class _PaySheetState extends State<_PaySheet>
   {
     final String? taxCode = ApiService().lastKnownIdentity?.taxCode;
 
-    if (taxCode == null)
+    // The pupils' tour: a member renewing their own year has only the one line.
+    if (taxCode == null || !widget.payments.student)
     {
       return;
     }
@@ -515,6 +520,22 @@ class _PaySheetState extends State<_PaySheet>
       aboveKeyboard: true,
       body: [
         MobileTourOnRise(onRisen: _tour, child: const SizedBox(height: 18)),
+        // Both fees of the new year: one tick, never one without the other.
+        if (_choice.enrolment case final enrolment?) ...[
+          _Head(kRenewalBlock),
+          _Panel(
+            children: [
+              _line(
+                title: renewalItemTitle(enrolment.year),
+                subtitle: renewalAmounts(enrolment.membershipCents, enrolment.insuranceCents),
+                amount: formatAmount(enrolment.cents),
+                selected: _choice.enrolmentTicked,
+                onTap: () => setState(() => _choice.enrolmentTicked = !_choice.enrolmentTicked),
+              ),
+            ],
+          ),
+          if (_choice.items.isNotEmpty || others.isNotEmpty) const SizedBox(height: 24),
+        ],
         if (_choice.items.isNotEmpty)
           MobileTourTarget(
             id: kFamilyPayTourOwed,

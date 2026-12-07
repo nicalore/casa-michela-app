@@ -1458,8 +1458,6 @@ class _PaymentCardState extends State<PaymentCard>
     required String label,
     required TextEditingController controller,
     required String errorKey,
-    required bool paid,
-    required ValueChanged<bool> onPaid,
   })
   {
     return Column(
@@ -1480,10 +1478,6 @@ class _PaymentCardState extends State<PaymentCard>
             onChanged: (_) => _typed(errorKey),
           ),
         ),
-        if (ctx.form.januaryRenewal) ...[
-          const SizedBox(height: 12),
-          _paidSwitch(value: paid, feminine: true, onChanged: onPaid),
-        ],
       ],
     );
   }
@@ -1504,15 +1498,11 @@ class _PaymentCardState extends State<PaymentCard>
         label: membershipFeeLabel(year),
         controller: form.membershipFeeCtrl,
         errorKey: 'quotaIscrizione',
-        paid: form.membershipFeePaid,
-        onPaid: (paid) => form.membershipFeePaid = paid,
       ),
       _fee(
         label: insuranceFeeLabel(year),
         controller: form.insuranceFeeCtrl,
         errorKey: 'quotaAssicurazione',
-        paid: form.insuranceFeePaid,
-        onPaid: (paid) => form.insuranceFeePaid = paid,
       ),
     );
   }

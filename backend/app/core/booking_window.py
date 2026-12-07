@@ -2,6 +2,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Final
 from zoneinfo import ZoneInfo
 
+from app.core.fake_today import moved
 from app.core.i18n import tr
 
 _ROME_TIMEZONE: Final[ZoneInfo] = ZoneInfo("Europe/Rome")
@@ -47,7 +48,7 @@ def week_unlocks_at(monday: date) -> datetime:
 
 
 def now_in_rome() -> datetime:
-    return datetime.now(_ROME_TIMEZONE)
+    return moved(datetime.now(_ROME_TIMEZONE))
 
 
 def today_in_rome() -> date:
@@ -56,7 +57,7 @@ def today_in_rome() -> date:
 
 # The ValueError is mapped to HTTP 400 by the app-wide handler.
 def assert_within_booking_window(target_date: date) -> None:
-    today, max_unlocked = compute_available_window(datetime.now(_ROME_TIMEZONE))
+    today, max_unlocked = compute_available_window(now_in_rome())
 
     if target_date < today or target_date > max_unlocked:
         raise ValueError(tr(*_OUT_OF_WINDOW_ERROR))

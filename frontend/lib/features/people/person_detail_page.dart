@@ -23,6 +23,7 @@ import '../../shared/widgets/dialog_components.dart';
 import '../../shared/widgets/page_watermark.dart';
 import '../../shared/widgets/snackbar.dart';
 import '../auth/models/me_response.dart';
+import '../notifications/in_app_payments_seen.dart';
 import '../notifications/teacher_notes_seen.dart';
 import '../settings/utils/settings_strings.dart';
 import 'models/person_item.dart';
@@ -84,8 +85,11 @@ class _PersonDetailPageState extends State<PersonDetailPage>
 
   late String _currentFiscalCode;
 
-  // Asked by a notification: the Osservazioni, once the record is read.
-  bool _observationsAsked = false;
+  // Asked by a notification: the Osservazioni or the Pagamenti, by label, once the record is read.
+  String? _jumpAsked;
+
+  // Bumped by a notification of a payment in the app: the Pagamenti read again, loader first.
+  int _paymentsRead = 0;
 
   // Asked by the page that opened the record; turned to once, when it first shows.
   late String? _sectionAsked = widget.section;
@@ -95,9 +99,9 @@ class _PersonDetailPageState extends State<PersonDetailPage>
   {
     super.initState();
     _currentFiscalCode = widget.fiscalCode;
-    _observationsAsked = PersonJumps.takeObservations(_currentFiscalCode);
+    _jumpAsked = _jumpTaken();
     visitedSections.add(_selectedSection);
-    PersonJumps.asked.addListener(_onObservationsAsked);
+    PersonJumps.asked.addListener(_onJumpAsked);
     _fetchPersonData();
     _fetchCurrentUser();
   }
@@ -105,27 +109,46 @@ class _PersonDetailPageState extends State<PersonDetailPage>
   @override
   void dispose()
   {
-    PersonJumps.asked.removeListener(_onObservationsAsked);
+    PersonJumps.asked.removeListener(_onJumpAsked);
     _accountController?.dispose();
     super.dispose();
   }
 
-  // Read again first: the note announced may be newer than the record shown.
-  void _onObservationsAsked()
+  // The section a notification asked for, spent only by the record it is for.
+  String? _jumpTaken()
   {
-    if (!mounted || !PersonJumps.takeObservations(_currentFiscalCode))
+    if (PersonJumps.takePayments(_currentFiscalCode))
+    {
+      return kPaymentsSection;
+    }
+
+    return PersonJumps.takeObservations(_currentFiscalCode) ? _observationsSection : null;
+  }
+
+  // Read again first: what was announced may be newer than the record shown.
+  void _onJumpAsked()
+  {
+    final String? section = mounted ? _jumpTaken() : null;
+
+    if (section == null)
     {
       return;
     }
 
-    _observationsAsked = true;
+    _jumpAsked = section;
+
+    if (section == kPaymentsSection)
+    {
+      setState(() => _paymentsRead++);
+    }
+
     _fetchPersonData(quiet: true);
   }
 
   // Straight on it when the record first shows; a record already shown turns to it.
-  void _showObservations({required bool turn})
+  void _showSection(String label, {required bool turn})
   {
-    final int index = _sections.indexWhere((section) => section.label == _observationsSection);
+    final int index = _sections.indexWhere((section) => section.label == label);
 
     if (index < 0)
     {
@@ -144,7 +167,7 @@ class _PersonDetailPageState extends State<PersonDetailPage>
       _selectedSection = index;
       visitedSections.add(index);
     });
-    _observationsSeen(index);
+    _sectionSeen(index);
   }
 
   // Failure is silent: _isOwnProfile just stays false.
@@ -191,6 +214,8 @@ class _PersonDetailPageState extends State<PersonDetailPage>
 
       if (mounted)
       {
+        int askedIndex = -1;
+
         setState(()
         {
           _person = person;
@@ -209,19 +234,25 @@ class _PersonDetailPageState extends State<PersonDetailPage>
           final String? asked = _sectionAsked;
           _sectionAsked = null;
 
-          final int index = asked == null ? -1 : _sections.indexWhere((section) => section.label == asked);
+          askedIndex = asked == null ? -1 : _sections.indexWhere((section) => section.label == asked);
 
-          if (index >= 0)
+          if (askedIndex >= 0)
           {
-            _selectedSection = index;
-            visitedSections.add(index);
+            _selectedSection = askedIndex;
+            visitedSections.add(askedIndex);
           }
         });
 
-        if (_observationsAsked)
+        final String? jump = _jumpAsked;
+
+        if (jump != null)
         {
-          _observationsAsked = false;
-          _showObservations(turn: quiet);
+          _jumpAsked = null;
+          _showSection(jump, turn: quiet);
+        }
+        else if (askedIndex >= 0)
+        {
+          _sectionSeen(askedIndex);
         }
       }
     }
@@ -397,7 +428,7 @@ class _PersonDetailPageState extends State<PersonDetailPage>
     {
       sections.add(PersonSection(
         label: kPaymentsSection,
-        view: PersonPaymentsTab(person: person),
+        view: PersonPaymentsTab(key: ValueKey<int>(_paymentsRead), person: person),
       ));
     }
 
@@ -410,7 +441,7 @@ class _PersonDetailPageState extends State<PersonDetailPage>
       ));
       sections.add(PersonSection(
         label: kPaymentsSection,
-        view: PersonPaymentsTab(person: person),
+        view: PersonPaymentsTab(key: ValueKey<int>(_paymentsRead), person: person),
       ));
     }
 
@@ -710,19 +741,30 @@ class _PersonDetailPageState extends State<PersonDetailPage>
   void _selectSection(int index)
   {
     openSection(index, () => _selectedSection = index);
-    _observationsSeen(index);
+    _sectionSeen(index);
   }
 
-  // A pupil's teachers' notes on screen: the news of new ones goes.
-  void _observationsSeen(int index)
+  // A section on screen: the news it answers goes, a pupil's teachers' new notes on the Osservazioni, a member's
+  // payments in the app on the Pagamenti.
+  void _sectionSeen(int index)
   {
     final PersonItem? person = _person;
 
-    if (person != null &&
-        _sections[index].label == _observationsSection &&
-        person.shownRoles.any((role) => role.toUpperCase() == 'STUDENTE'))
+    if (person == null)
+    {
+      return;
+    }
+
+    final String label = _sections[index].label;
+
+    if (label == _observationsSection && person.shownRoles.any((role) => role.toUpperCase() == 'STUDENTE'))
     {
       unawaited(markTeacherNotesSeen(person.fiscalCode));
+    }
+
+    if (label == kPaymentsSection)
+    {
+      unawaited(markInAppPaymentsSeen(person.fiscalCode));
     }
   }
 

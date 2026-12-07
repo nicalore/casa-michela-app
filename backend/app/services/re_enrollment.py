@@ -18,8 +18,9 @@ from app.models.student_tariff import TariffKindEnum
 from app.schemas.person import SchoolEnrollmentUpdateItem
 from app.schemas.re_enrollment import ReEnrollmentPayload
 from app.schemas.student_payments import PaymentData, RenewalData
+from app.services.annual_renewal import refuse_enrolment_in_january
 from app.services.bilingual import Bilingual
-from app.services.membership_fees import FEES_NOW_ERROR, enrolled_year, first_fees
+from app.services.membership_fees import FEES_NOW_ERROR, first_fees
 from app.services.payment_balances import pay_enrolment
 from app.services.student_payments import (
     MONTH_PART_PAID_ERROR,
@@ -266,6 +267,8 @@ async def re_enroll(
     year = today.year
 
     _check_year(memberships, payload.start_date, year)
+    # In January the year runs from its 1st, renewed by its fees alone.
+    refuse_enrolment_in_january(memberships, today)
 
     recorded = await db.scalar(
         select(MembershipFee.id)
@@ -279,11 +282,8 @@ async def re_enroll(
             _FEES_RECORDED_ERROR.for_request().format(year=year),
         )
 
-    # Paid there and then, whole; only January's renewal (the previous year still
-    # in its window, the register's rule) may leave them owed.
-    owed = not (payload.fees.membership.paid and payload.fees.insurance.paid)
-
-    if owed and enrolled_year(memberships, today) != year - 1:
+    # Paid there and then, whole.
+    if not (payload.fees.membership.paid and payload.fees.insurance.paid):
         raise _refused(status.HTTP_409_CONFLICT, FEES_NOW_ERROR.for_request())
 
     db.add(

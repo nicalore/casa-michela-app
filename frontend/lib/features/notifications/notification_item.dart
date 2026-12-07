@@ -37,6 +37,8 @@ enum NotificationKind
   paymentRevoked,
   tariffChanged,
   payChanged,
+  annualRenewal,
+  inAppPayment,
   unknown,
 }
 
@@ -74,6 +76,8 @@ const Map<NotificationKind, String> _kindCodes = {
   NotificationKind.paymentRevoked: 'PAYMENT_REVOKED',
   NotificationKind.tariffChanged: 'TARIFF_CHANGED',
   NotificationKind.payChanged: 'PAY_CHANGED',
+  NotificationKind.annualRenewal: 'ANNUAL_RENEWAL',
+  NotificationKind.inAppPayment: 'IN_APP_PAYMENT',
 };
 
 NotificationKind _kindOf(Object? value)
@@ -133,7 +137,7 @@ class NotificationItem
   final int? noticeId;
   final List<String> noticeRoles;
 
-  // The pupil whose bookings or teacher's note it is about.
+  // The pupil whose bookings or teacher's note it is about, or the member who paid in the app.
   final String? pupilTaxCode;
 
   final int? reportId;

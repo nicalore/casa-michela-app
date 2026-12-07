@@ -15,6 +15,7 @@ from sqlalchemy import (
 from sqlalchemy import Enum as SqlEnum
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
+from app.core.fake_today import server_today
 from app.core.i18n import tr
 from app.db.base import Base
 from app.models.mixins import CreatedAtMixin, UpdatedAtMixin
@@ -93,7 +94,7 @@ def _validate_memberships(
     _flush_context: object,
     _instances: object,
 ) -> None:
-    current_year = date.today().year
+    current_year = server_today().year
 
     for instance in session.new.union(session.dirty):
         if not isinstance(instance, Membership):

@@ -12,6 +12,7 @@ import '../../../core/utils/word_lists.dart';
 import '../../../features/association/notices/notice_message_view.dart' show noticeTextStyle;
 import '../../../features/auth/models/me_response.dart';
 import '../../../features/notifications/administrator_notes_seen.dart';
+import '../../../features/people/models/annual_renewal_item.dart';
 import '../../../features/people/models/person_item.dart';
 import '../../../features/people/models/student_note_item.dart';
 import '../../../features/people/own_page.dart'
@@ -35,6 +36,7 @@ import '../../shared/widgets/mobile_nav_sheet.dart';
 import '../../shared/widgets/mobile_page_strip.dart';
 import '../../shared/widgets/mobile_swipe_page.dart';
 import '../../shared/widgets/mobile_tour.dart';
+import '../compensation/mobile_fees_tab.dart';
 import 'mobile_face_editor.dart';
 import 'mobile_own_tour.dart';
 import 'widgets/mobile_card_grid.dart';
@@ -121,6 +123,12 @@ class _MobileOwnPageState extends State<MobileOwnPage>
   // Asked by a figure of the home: the statistics, once the record is read.
   bool _statsAsked = false;
 
+  // Asked by the renewal's notification: the payments, once the record is read.
+  bool _paymentsAsked = false;
+
+  // A member's own fees, read with the record; they outlive the page that shows them.
+  MobileFeesSource? _fees;
+
   // On the month the figure speaks of.
   String _statsPeriod = defaultStatsPeriod;
 
@@ -130,6 +138,7 @@ class _MobileOwnPageState extends State<MobileOwnPage>
     super.initState();
     _observationsAsked = OwnPageJumps.takeObservations();
     _statsAsked = OwnPageJumps.takeStats();
+    _paymentsAsked = OwnPageJumps.takePayments();
 
     if (_statsAsked)
     {
@@ -141,6 +150,29 @@ class _MobileOwnPageState extends State<MobileOwnPage>
     MobileNavSheet.hidden.addListener(_tourLater);
     OwnPageJumps.asked.addListener(_onObservationsAsked);
     OwnPageJumps.asked.addListener(_onStatsAsked);
+    OwnPageJumps.asked.addListener(_onPaymentsAsked);
+  }
+
+  void _onPaymentsAsked()
+  {
+    if (mounted && OwnPageJumps.takePayments())
+    {
+      if (_person case final PersonItem person)
+      {
+        _fees?.load(quiet: true);
+        _showPayments(person);
+      }
+    }
+  }
+
+  void _showPayments(PersonItem person)
+  {
+    final int index = ownPageSectionsOf(person).indexOf(OwnPageSection.payments);
+
+    if (index >= 0 && _pages.hasClients)
+    {
+      _pages.jumpToPage(index);
+    }
   }
 
   // A second touch on the home's figure while this page rises: spent, or it would wait for the next visit.
@@ -227,7 +259,9 @@ class _MobileOwnPageState extends State<MobileOwnPage>
     MobileNavSheet.hidden.removeListener(_tourLater);
     OwnPageJumps.asked.removeListener(_onObservationsAsked);
     OwnPageJumps.asked.removeListener(_onStatsAsked);
+    OwnPageJumps.asked.removeListener(_onPaymentsAsked);
     _pages.dispose();
+    _fees?.dispose();
     _teacherStats?.dispose();
     _pupilStats?.dispose();
     super.dispose();
@@ -253,6 +287,12 @@ class _MobileOwnPageState extends State<MobileOwnPage>
         _failed = false;
       });
 
+      if (ownPageSectionsOf(person).contains(OwnPageSection.payments))
+      {
+        final MobileFeesSource fees = _fees ??= MobileFeesSource(person.fiscalCode);
+        unawaited(fees.load(quiet: quiet));
+      }
+
       if (_observationsAsked)
       {
         _observationsAsked = false;
@@ -272,6 +312,17 @@ class _MobileOwnPageState extends State<MobileOwnPage>
           if (mounted)
           {
             _showStats(person);
+          }
+        });
+      }
+      else if (_paymentsAsked)
+      {
+        _paymentsAsked = false;
+        SchedulerBinding.instance.addPostFrameCallback((_)
+        {
+          if (mounted)
+          {
+            _showPayments(person);
           }
         });
       }
@@ -679,9 +730,19 @@ class _MobileOwnPageState extends State<MobileOwnPage>
             tablet: false,
             cards: [
               MobileMembershipStatusCard(person: person),
+              if (renewalYearOf(person) != null) MobileMembershipRenewal(person: person, own: true),
               MobileMembershipYearsCard(person: person),
             ],
           )),
+          if (renewalYearOf(person) != null) inset(MobileMembershipRenewButton(person: person, own: true, tablet: tablet)),
+        ];
+
+      case OwnPageSection.payments:
+        final MobileFeesSource? fees = _fees;
+
+        return [
+          if (fees != null)
+            inset(MobileFeesBody(source: fees, tablet: tablet, name: '${person.firstName} ${person.lastName}')),
         ];
 
       case OwnPageSection.other:

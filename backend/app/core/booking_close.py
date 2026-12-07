@@ -3,6 +3,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Final
 from zoneinfo import ZoneInfo
 
+from app.core.fake_today import moved
 from app.core.i18n import tr
 from app.core.labels import time_band_label
 from app.core.time_band import TimeBandEnum, band_bounds
@@ -51,7 +52,7 @@ def band_ends_at(day: date, band: TimeBandEnum) -> datetime:
 
 
 def now_in_rome() -> datetime:
-    return datetime.now(_ROME_TIMEZONE)
+    return moved(datetime.now(_ROME_TIMEZONE))
 
 
 def has_closed(day: date, band: TimeBandEnum, now: datetime) -> bool:

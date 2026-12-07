@@ -9,11 +9,13 @@ from fastapi import (
     Request,
     status,
 )
+from sqlalchemy import func, select
 
 from app.api.dependencies import DbSession
 from app.api.rbac import IdentityContext, require_role
 from app.core.booking_window import now_in_rome
-from app.models.online_payment import OnlinePayment
+from app.models.membership_fee import MembershipFee
+from app.models.online_payment import OnlinePayment, OnlinePaymentStateEnum
 from app.schemas.student_payments import OnlinePaymentResponse
 from app.services import online_payments, push
 from app.services.bilingual import Bilingual
@@ -23,9 +25,10 @@ router = APIRouter(prefix="/online-payments", tags=["online-payments"])
 # Must match PersonRefsMiddleware's untouched path: Stripe signs the raw body.
 WEBHOOK_PATH: Final[str] = "/online-payments/stripe-webhook"
 
+# Any member paying their own renewal; _followed lets in only the payer or an admin.
 Follower = Annotated[
     IdentityContext,
-    Depends(require_role("ADMIN", "PARENT", "STUDENT")),
+    Depends(require_role("ADMIN", "PARENT", "STUDENT", "TEACHER", "PSYCHOLOGIST")),
 ]
 
 RowId = Annotated[int, Path(ge=1, le=2**31 - 1)]
@@ -56,12 +59,23 @@ async def _followed(
     return row
 
 
-def _out(row: OnlinePayment) -> OnlinePaymentResponse:
+async def _out(db: DbSession, row: OnlinePayment) -> OnlinePaymentResponse:
+    renewed = None
+
+    # The year's two fees it recorded, if it carried them.
+    if row.state == OnlinePaymentStateEnum.PAID and row.choice.get("annual_renewal"):
+        renewed = await db.scalar(
+            select(func.max(MembershipFee.year)).where(
+                MembershipFee.online_payment_id == row.id,
+            ),
+        )
+
     return OnlinePaymentResponse(
         id=row.id,
         state=row.state.value,
         tax_code=row.member_tax_code,
         unblocked_bookings=row.unblocked_bookings,
+        renewed_year=renewed,
     )
 
 
@@ -78,7 +92,7 @@ async def online_payment(
     await db.commit()
     background.add_task(push.deliver, push.queued(db))
 
-    return _out(row)
+    return await _out(db, row)
 
 
 # Back from Stripe: paid, or the page is closed for good.
@@ -94,7 +108,7 @@ async def close_online_payment(
     await db.commit()
     background.add_task(push.deliver, push.queued(db))
 
-    return _out(row)
+    return await _out(db, row)
 
 
 @router.post("/stripe-webhook", include_in_schema=False)

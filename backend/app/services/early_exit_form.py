@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 
 from starlette.concurrency import run_in_threadpool
 
+from app.core.fake_today import moved
 from app.core.pdf_forms import asset_bytes, fill_acroform, form_field_map
 from app.core.storage import (
     EARLY_EXIT_FORM_FIELD_MAP,
@@ -128,7 +129,7 @@ def early_exit_form_values(
 
 def _today() -> date:
     # Local Rome date: a UTC server would date the form a day early.
-    return datetime.now(_TIMEZONE).date()
+    return moved(datetime.now(_TIMEZONE)).date()
 
 
 def _full_name(first_name: str | None, last_name: str | None) -> str:

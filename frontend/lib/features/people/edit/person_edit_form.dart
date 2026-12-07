@@ -365,8 +365,8 @@ class PersonEditForm
     }
 
     return {
-      'membership': {'amount_cents': membership, if (!membershipFeePaid) 'paid': false},
-      'insurance': {'amount_cents': insurance, if (!insuranceFeePaid) 'paid': false},
+      'membership': {'amount_cents': membership},
+      'insurance': {'amount_cents': insurance},
     };
   }
 
@@ -386,15 +386,8 @@ class PersonEditForm
         return null;
       }
 
-      if (membershipFeePaid)
-      {
-        items.add((words: feeItemWords('MEMBERSHIP_FEE', feesYear), cents: membership));
-      }
-
-      if (insuranceFeePaid)
-      {
-        items.add((words: feeItemWords('INSURANCE_FEE', feesYear), cents: insurance));
-      }
+      items.add((words: feeItemWords('MEMBERSHIP_FEE', feesYear), cents: membership));
+      items.add((words: feeItemWords('INSURANCE_FEE', feesYear), cents: insurance));
     }
 
     if (asksFirstPayment && firstPaymentPaid)
@@ -422,8 +415,7 @@ class PersonEditForm
 
   // What the money of a part payment must at least cover: the fees paid now.
   int get enrolmentFeesCents => asksFees
-      ? (membershipFeePaid ? parseAmountCents(membershipFeeCtrl.text) ?? 0 : 0) +
-          (insuranceFeePaid ? parseAmountCents(insuranceFeeCtrl.text) ?? 0 : 0)
+      ? (parseAmountCents(membershipFeeCtrl.text) ?? 0) + (parseAmountCents(insuranceFeeCtrl.text) ?? 0)
       : 0;
 
   // The money received in a part payment; null when whole, or not one.
@@ -808,14 +800,6 @@ class PersonEditForm
       !reEnrolling &&
       !firstEnrolment &&
       !(person?.roles.any((role) => role.toUpperCase() == 'ASSOCIATO') ?? false);
-
-  // RINNOVA ISCRIZIONE in January, the year before still in its window: the fees may stay owed.
-  bool get januaryRenewal =>
-      reEnrolling && !firstEnrolment && romeNow().month == DateTime.january && (person?.isEnrolled ?? false);
-
-  // Paid now unless left owed in January's renewal.
-  bool membershipFeePaid = true;
-  bool insuranceFeePaid = true;
 
   final TextEditingController reEnrollYearCtrl = TextEditingController();
   final TextEditingController reEnrollStartCtrl = TextEditingController();

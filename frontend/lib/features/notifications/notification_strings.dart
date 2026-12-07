@@ -176,6 +176,20 @@ Map<NotificationKind, (String, String)> get kNotificationKindLabels => {
     tr('Compenso', 'Pay'),
     tr('Avvisa quando cambia il tuo compenso orario.', 'Alerts you when your hourly pay changes.'),
   ),
+  NotificationKind.annualRenewal: (
+    tr('Rinnovo', 'Renewal'),
+    tr(
+      'Avvisa quando è il momento di rinnovare iscrizione e assicurazione annuali.',
+      'Alerts you when it is time to renew the annual enrolment and insurance.',
+    ),
+  ),
+  NotificationKind.inAppPayment: (
+    tr('Pagamenti in app', 'In-app payments'),
+    tr(
+      "Avvisa quando qualcuno effettua un pagamento tramite l'applicazione.",
+      'Alerts you when someone makes a payment through the app.',
+    ),
+  ),
   // The families' blocked and unblocked bookings have no switch: never muted.
   NotificationKind.bookingsReopened: (
     tr('Sblocco prenotazioni', 'Bookings unblocked'),

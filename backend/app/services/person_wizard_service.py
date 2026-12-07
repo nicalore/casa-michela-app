@@ -335,7 +335,7 @@ async def create_person_from_wizard(
                 if payment_method is None:
                     raise _bad_request(_NO_PAYMENT_METHOD_ERROR.for_request())
 
-                # Paid there and then: owing them is only for January's renewal.
+                # Paid there and then, whole.
                 fees_data = member_data.fees
 
                 if not (fees_data.membership.paid and fees_data.insurance.paid):

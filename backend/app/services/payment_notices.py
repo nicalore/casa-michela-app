@@ -85,7 +85,7 @@ _FEE: Final[str] = "fee"
 _BALANCE: Final[str] = "balance"
 
 
-def _euro(cents: int, english: bool) -> str:
+def euro(cents: int, english: bool) -> str:
     units, fraction = divmod(cents, 100)
 
     if english:
@@ -98,7 +98,7 @@ def _euro(cents: int, english: bool) -> str:
 def _with(text: Bilingual, **values: object) -> Bilingual:
     def filled(english: bool) -> str:
         found = {
-            key: _euro(value, english) if key == "amount" else value
+            key: euro(value, english) if key == "amount" else value
             for key, value in values.items()
         }
 
@@ -384,7 +384,7 @@ def _hours_phrase(hours: int, english: bool) -> str:
 
 
 def _tariff_phrase(tariff: StudentTariff, english: bool) -> str:
-    amount = _euro(tariff.amount_cents, english)
+    amount = euro(tariff.amount_cents, english)
 
     if tariff.kind == TariffKindEnum.MONTHLY:
         return f"monthly fee of {amount}" if english else f"quota mensile di {amount}"

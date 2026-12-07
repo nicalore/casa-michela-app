@@ -40,6 +40,7 @@ const Map<NotificationKind, List<String>> _homeRoles = {
   NotificationKind.bookingsBlocked: ['PARENT', 'STUDENT'],
   NotificationKind.bookingsUnblocked: ['PARENT', 'STUDENT'],
   NotificationKind.bookingsReopened: ['ADMIN'],
+  NotificationKind.inAppPayment: ['ADMIN'],
   NotificationKind.openingHoursChanged: kHoursRoles,
 };
 
@@ -57,6 +58,8 @@ bool concernsRole(NotificationItem item, String role, {required String? taxCode}
     NotificationKind.paymentRecorded ||
     NotificationKind.paymentRevoked ||
     NotificationKind.tariffChanged => role == (item.pupilTaxCode == taxCode ? 'STUDENT' : 'PARENT'),
+    // A child's renewal is the parent's; one's own, on every home.
+    NotificationKind.annualRenewal => item.pupilTaxCode == null || role == 'PARENT',
     _ => _homeRoles[item.kind]?.contains(role) ?? true,
   };
 }

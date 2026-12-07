@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/layout/app_breakpoints.dart';
@@ -29,9 +30,13 @@ import '../../accounting/widgets/opening_dialogs.dart';
 import '../../bookings/utils/bookings_block_strings.dart';
 import '../../association/models/standard_tariffs_item.dart';
 import '../compensation_tour.dart';
+import '../in_app_payments.dart';
+import '../models/annual_renewal_item.dart';
 import '../models/person_item.dart';
 import '../models/student_payments_item.dart';
 import '../utils/payments_strings.dart';
+import '../utils/renewal_strings.dart';
+import '../widgets/annual_renewal_dialog.dart';
 import '../widgets/bookings_block_actions.dart';
 import '../widgets/person_detail_widgets.dart';
 import '../widgets/student_payment_dialogs.dart';
@@ -113,7 +118,44 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
   void initState()
   {
     super.initState();
+
+    // A member's own renewal paid in the phone app: told where it was paid.
+    if (widget.ownPage)
+    {
+      InAppPayments.ended.addListener(_onEnded);
+    }
+
     _load();
+  }
+
+  @override
+  void dispose()
+  {
+    InAppPayments.ended.removeListener(_onEnded);
+    super.dispose();
+  }
+
+  void _tell(InAppOutcome outcome)
+  {
+    final String? message = inAppOutcomeMessage(outcome, people: [widget.person]);
+
+    if (message != null && mounted)
+    {
+      CustomSnackBar.show(context: context, message: message, isError: outcome.state == 'REFUNDED');
+    }
+  }
+
+  void _onEnded()
+  {
+    final InAppOutcome? outcome = InAppPayments.ended.value;
+
+    if (outcome == null || outcome.taxCode != widget.person.fiscalCode || !mounted)
+    {
+      return;
+    }
+
+    unawaited(_refresh());
+    _tell(outcome);
   }
 
   // The own page reads its person again each time it is shown: the fees follow.
@@ -162,6 +204,8 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
     try
     {
       // Both under way at once; the payments' own failure is what the tab reports. The own page changes nothing.
+      // Back from Stripe on the web to the own page: settled on the server before anything is read.
+      final InAppOutcome? back = widget.ownPage ? await InAppPayments.takeReturn() : null;
       final Future<StandardTariffsItem?> tariffs = widget.ownPage || widget.family
           ? Future<StandardTariffsItem?>.value()
           : ApiService().getStandardTariffs().then<StandardTariffsItem?>((tariffs) => tariffs, onError: (_) => null);
@@ -177,6 +221,11 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
           _error = null;
         });
         unawaited(_startOwnTours());
+
+        if (back != null)
+        {
+          _tell(back);
+        }
 
         // After the frame: the tour looks for the parts this build lays out.
         final ValueChanged<StudentPaymentsItem>? loaded = widget.onLoaded;
@@ -385,6 +434,56 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
       (fresh) => showPayAheadDialog(context: context, person: widget.person, payments: fresh),
       kHoursPaidAhead,
     );
+  }
+
+  // January's renewal: a family or the member themself on Stripe, the administrator in its window.
+  void _renewEnrolment(StudentPaymentsItem payments)
+  {
+    if (widget.family || widget.ownPage)
+    {
+      unawaited(
+        showFamilyPayDialog(
+          context: context,
+          person: widget.person,
+          payments: payments,
+          returnPath: widget.ownPage ? _returnPath : null,
+          renewing: true,
+        ),
+      );
+
+      return;
+    }
+
+    _openFresh(
+      payments,
+      (fresh)
+      {
+        final AnnualRenewalItem? renewal = fresh.renewal;
+
+        // Renewed meanwhile: the tab is read again.
+        if (renewal == null)
+        {
+          return Future.value();
+        }
+
+        return showAnnualRenewalDialog(
+          context: context,
+          taxCode: widget.person.fiscalCode,
+          name: '${widget.person.firstName} ${widget.person.lastName}',
+          renewal: renewal,
+          method: fresh.paymentMethod,
+        );
+      },
+      kRenewalSaved,
+    );
+  }
+
+  // The page this tab is on, for Stripe to come back to; only plain paths are taken.
+  String? get _returnPath
+  {
+    final String path = GoRouterState.of(context).uri.path;
+
+    return RegExp(r'^(/[a-z]+){1,2}$').hasMatch(path) ? path : null;
   }
 
   // Everything owed in one window, all ticked.
@@ -774,6 +873,7 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
     // settled in the history).
     final bool tariffActions = !own && payments.tariff != null && !payments.readOnly && !payments.tariffToAgree;
     final bool exportAlone = !own && dense && !tariffActions && payments.history.isNotEmpty;
+    final AnnualRenewalItem? renewal = payments.renewal;
 
     final List<Widget> blocks = [
       // The pupil's tariff; each payment says its own method.
@@ -799,6 +899,11 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
       if (exportAlone) ...[
         SizedBox(height: gap),
         Align(alignment: Alignment.centerLeft, child: _exportButton(payments)),
+      ],
+      // January: the new year's fees, under the tariff and its buttons, right above the state.
+      if (renewal != null) ...[
+        SizedBox(height: gap),
+        _RenewalCard(renewal: renewal, metrics: metrics, onPressed: () => _renewEnrolment(payments)),
       ],
       if (payments.tariffToAgree) ...[
         SizedBox(height: gap),
@@ -1240,6 +1345,63 @@ class _StatusCard extends StatelessWidget
                 ),
           ..._details(),
         ],
+      ),
+    );
+  }
+}
+
+// January's renewal of the enrolment, on top of the tab until both fees are paid.
+class _RenewalCard extends StatelessWidget
+{
+  final AnnualRenewalItem renewal;
+  final _Metrics metrics;
+  final VoidCallback onPressed;
+
+  const _RenewalCard({required this.renewal, required this.metrics, required this.onPressed});
+
+  @override
+  Widget build(BuildContext context)
+  {
+    return _Card(
+      metrics: metrics,
+      child: _WithActions(
+        actions: [tabActionButton(label: kPayLabel, icon: Icons.payments_outlined, onPressed: onPressed)],
+        child: Row(
+          children: [
+            Container(
+              width: metrics.badge,
+              height: metrics.badge,
+              decoration: BoxDecoration(shape: BoxShape.circle, gradient: AppTheme.goldGradient),
+              child: Icon(Icons.autorenew_rounded, size: metrics.badgeIcon, color: Colors.white),
+            ),
+            const SizedBox(width: 18),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    renewalCardTitle(renewal.year),
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: metrics.titleText,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.modifiedAccent,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    renewalCardLine(renewal.membershipCents, renewal.insuranceCents),
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: metrics.subtitleText,
+                      fontWeight: FontWeight.w500,
+                      color: AppTheme.trialMutedText,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

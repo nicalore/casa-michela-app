@@ -1,5 +1,4 @@
 from collections.abc import Iterable
-from datetime import timedelta
 from typing import ClassVar, Final
 
 from fastapi import HTTPException, status
@@ -13,6 +12,7 @@ from app.models.membership import MembershipRevocationEnum
 from app.models.person import Person
 from app.models.staff import CollaborationTypeEnum
 from app.services.bilingual import Bilingual
+from app.services.membership_window import lapse_day
 
 _UNPAID_ADMIN_ROLE_ERROR: Final[Bilingual] = Bilingual(
     "Presidente, Vicepresidente e Tesoriere devono avere tipo di collaborazione 'Non "
@@ -56,7 +56,7 @@ class RoleService:
             return False
 
         latest = max(member.memberships, key=lambda membership: membership.year)
-        lapses_on = latest.end_date + timedelta(days=latest.renewal_period_days)
+        lapses_on = lapse_day(latest.end_date, latest.renewal_period_days)
 
         return (
             latest.revocation == MembershipRevocationEnum.NO

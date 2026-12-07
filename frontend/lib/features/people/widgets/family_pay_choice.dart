@@ -1,4 +1,5 @@
 import '../../../core/utils/json_parsing.dart' show formatDateOnly;
+import '../models/annual_renewal_item.dart';
 import '../models/student_payments_item.dart';
 import '../utils/payments_strings.dart';
 import 'payment_dialog_parts.dart' show paymentToday;
@@ -141,10 +142,11 @@ bool familyPaysWeekendAhead(StudentPaymentsItem payments)
       !payments.openingPending;
 }
 
-// «PAGA» on the status card: anything owed, or the tariff to renew or pay ahead.
+// «PAGA» on the status card: anything owed, the year or the tariff to renew, or hours to pay ahead.
 bool familyCanPay(StudentPaymentsItem payments)
 {
-  return hasSomethingToSettle(payments) ||
+  return payments.renewal != null ||
+      hasSomethingToSettle(payments) ||
       familyRenewalOf(payments) != null ||
       familyPaysAhead(payments) ||
       familyPaysWeekendAhead(payments);
@@ -163,6 +165,13 @@ class FamilyPayChoice
 
   final FamilyRenewal? renewal;
   bool renewalTicked;
+
+  // January: both fees of the new year, one choice, ticked from the start.
+  final AnnualRenewalItem? enrolment;
+  bool enrolmentTicked;
+
+  // Back to this page from Stripe, when it is not the payments page.
+  final String? returnPath;
 
   final bool ahead;
   bool aheadTicked = false;
@@ -195,18 +204,23 @@ class FamilyPayChoice
 
   bool _owes(String kind) => items.any((item) => item.line?.kind == kind);
 
-  // What is owed starts ticked; the renewal too when it is due.
-  FamilyPayChoice(this.payments)
-      : items = settleItemsOf(payments),
+  // What is owed starts ticked, the renewals too when due; from the year's card its fees alone, the rest there to
+  // add. A member's own fees, not a pupil's: the year's renewal alone is paid here.
+  FamilyPayChoice(this.payments, {this.returnPath, bool renewing = false})
+      : items = payments.student ? settleItemsOf(payments) : const [],
         ticked = [
-          for (final SettleItem item in settleItemsOf(payments)) {for (var i = 0; i < item.count; i++) i},
+          if (payments.student)
+            for (final SettleItem item in settleItemsOf(payments))
+              {if (!renewing) for (var i = 0; i < item.count; i++) i},
         ],
+        enrolment = payments.renewal,
+        enrolmentTicked = payments.renewal != null,
         renewal = familyRenewalOf(payments),
-        renewalTicked = payments.state == PaymentState.renew && familyRenewalOf(payments) != null,
+        renewalTicked = !renewing && payments.state == PaymentState.renew && familyRenewalOf(payments) != null,
         ahead = familyPaysAhead(payments),
         weekendAhead = familyPaysWeekendAhead(payments);
 
-  bool get anything => items.isNotEmpty || renewal != null || ahead || weekendAhead;
+  bool get anything => enrolment != null || items.isNotEmpty || renewal != null || ahead || weekendAhead;
 
   // Paid by the ticked renewal or hours ahead: not ticked, not counted, not touchable.
   bool covered(int item, int day)
@@ -286,6 +300,7 @@ class FamilyPayChoice
   int get total =>
       [for (var i = 0; i < items.length; i++) cents(i)].fold(0, (a, b) => a + b) +
       (renewalTicked && renewal != null ? renewal!.cents : 0) +
+      (enrolmentTicked && enrolment != null ? enrolment!.cents : 0) +
       aheadCents +
       weekendAheadCents;
 
@@ -343,9 +358,11 @@ class FamilyPayChoice
       // Always whole: families never pay in part.
       'balance_ids': balances,
       'renewal': renewalTicked && renewal != null,
+      'annual_renewal': enrolmentTicked && enrolment != null,
       'ahead_minutes': aheadCents > 0 ? aheadMinutes : null,
       'weekend_ahead_minutes': weekendAheadCents > 0 ? weekendAheadMinutes : null,
       'return_to': app ? 'APP' : 'WEB',
+      if (returnPath != null) 'return_path': returnPath,
     };
   }
 

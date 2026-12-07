@@ -729,7 +729,9 @@ class _MobileCompensationPageState extends State<MobileCompensationPage>
           // Not kept alive: a mounted, scrolled page stalls the shared header.
           children: [
             MobileSwipePage(child: _buildPay(tablet: tablet, padding: padding)),
-            MobileSwipePage(child: MobileFeesTab(source: _fees, padding: padding, tablet: tablet)),
+            MobileSwipePage(
+              child: MobileFeesTab(source: _fees, padding: padding, tablet: tablet, name: widget.user.fullName),
+            ),
           ],
         ),
       ),

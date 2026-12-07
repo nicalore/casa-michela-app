@@ -112,7 +112,16 @@ class _FamilyPaymentsPageState extends State<FamilyPaymentsPage> with SectionVis
     }
 
     setState(() => _reloads++);
-    ChildPaymentsJumps.request(outcome.taxCode);
+
+    if (outcome.taxCode == _self?.fiscalCode)
+    {
+      _select(_people.length);
+    }
+    else
+    {
+      ChildPaymentsJumps.request(outcome.taxCode);
+    }
+
     _tell(outcome);
   }
 
@@ -171,6 +180,8 @@ class _FamilyPaymentsPageState extends State<FamilyPaymentsPage> with SectionVis
       }
 
       final int asked = people.indexWhere((person) => person.fiscalCode == _asked);
+      // The parent's own renewal paid: their fees.
+      final bool own = member && _asked == self.fiscalCode;
       _asked = null;
 
       setState(()
@@ -186,8 +197,10 @@ class _FamilyPaymentsPageState extends State<FamilyPaymentsPage> with SectionVis
           _ownShown = false;
         }
 
-        visitedSections.add(_shown);
+        _ownShown = _ownShown || own;
+        visitedSections.add(_ownShown ? people.length : _shown);
       });
+      _tellOwn();
 
       if (back != null)
       {
@@ -343,7 +356,7 @@ class _FamilyPaymentsPageState extends State<FamilyPaymentsPage> with SectionVis
               : const SizedBox.shrink(),
         if (self != null)
           visitedSections.contains(_people.length)
-              ? PersonPaymentsTab(key: const ValueKey('own'), person: self, family: true, tour: FamilyTabTour.own)
+              ? PersonPaymentsTab(key: ValueKey('own/$_reloads'), person: self, family: true, tour: FamilyTabTour.own)
               : const SizedBox.shrink(),
       ],
     );

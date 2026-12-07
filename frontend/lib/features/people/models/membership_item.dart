@@ -39,8 +39,9 @@ class MembershipItem
 
   DateTime get renewalDeadline => renewalDeadlineOf(endDate, renewalPeriodDays);
 
+  // The deadline day itself still counts, as on the server.
   static bool isWithinRenewalWindow(DateTime endDate, int renewalPeriodDays) =>
-      romeNow().isBefore(renewalDeadlineOf(endDate, renewalPeriodDays));
+      romeNow().isBefore(addDays(renewalDeadlineOf(endDate, renewalPeriodDays), 1));
 
   factory MembershipItem.fromJson(Map<String, dynamic> json)
   {

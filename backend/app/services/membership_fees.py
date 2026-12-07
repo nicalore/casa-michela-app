@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from datetime import date, timedelta
+from datetime import date
 from typing import Final, Protocol
 
 from fastapi import HTTPException, status
@@ -11,11 +11,12 @@ from app.models.membership_fee import MembershipFee, MembershipFeeKindEnum
 from app.schemas.membership_fees import WizardFeesData
 from app.schemas.student_payments import PaymentData
 from app.services.bilingual import Bilingual
+from app.services.membership_window import lapse_day
 from app.services.payment_balances import balances_after, drop_balances
 
 FEES_NOW_ERROR: Final[Bilingual] = Bilingual(
-    "Iscrizione e assicurazione si pagano subito, tranne nel rinnovo di gennaio.",
-    "Membership and insurance are paid at once, except when renewing in January.",
+    "Iscrizione e assicurazione si pagano subito e per intero.",
+    "The enrolment and the insurance are paid at once and in full.",
 )
 _FEE_NOT_FOUND_ERROR: Final[Bilingual] = Bilingual(
     "Quota non trovata.",
@@ -63,7 +64,7 @@ def enrolled_year(memberships: Sequence[_Membership], today: date) -> int | None
         return None
 
     latest = max(memberships, key=lambda row: row.year)
-    lapses_on = latest.end_date + timedelta(days=latest.renewal_period_days)
+    lapses_on = lapse_day(latest.end_date, latest.renewal_period_days)
 
     return latest.year if lapses_on > today else None
 
@@ -76,7 +77,7 @@ def first_fees(
     method_other: str | None,
     today: date,
 ) -> list[MembershipFee]:
-    """A member's fees of the year: paid now, or owed in January's renewal."""
+    """A member's fees of the year, paid now; callers refuse them unpaid."""
     fees: list[MembershipFee] = []
     other = method_other if method == PaymentMethodEnum.OTHER else None
 

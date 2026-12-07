@@ -50,6 +50,7 @@ import '../features/accounting/models/opening_items.dart';
 import '../features/accounting/models/student_hours_items.dart';
 import '../features/accounting/models/payments_month_items.dart';
 import '../features/accounting/models/student_month_items.dart';
+import '../features/accounting/models/renewal_items.dart';
 import '../features/accounting/models/to_settle_items.dart';
 import '../features/accounting/models/teacher_hours_items.dart';
 import '../features/accounting/models/teacher_month_items.dart';
@@ -2744,6 +2745,21 @@ class ApiService
     });
   }
 
+  // January: the new year from 1 January, both fees paid whole.
+  Future<StudentPaymentsItem> renewEnrolmentYear({
+    required String taxCode,
+    required int membershipCents,
+    required int insuranceCents,
+    required Map<String, dynamic> payment,
+  })
+  {
+    return _postStudentPayments(taxCode, 'annual-renewal', {
+      'membership_cents': membershipCents,
+      'insurance_cents': insuranceCents,
+      'payment': payment,
+    });
+  }
+
   Future<StudentPaymentsItem> changeStudentTariff({
     required String taxCode,
     required String kind,
@@ -2885,7 +2901,7 @@ class ApiService
   }
 
   // Where an in-app payment stands; [close]: back from Stripe, a page still open is closed for good.
-  Future<({int id, String state, String taxCode, bool unblocked})> followInAppPayment(int id, {bool close = false}) async
+  Future<({int id, String state, String taxCode, bool unblocked, int? renewed})> followInAppPayment(int id, {bool close = false}) async
   {
     try
     {
@@ -2897,6 +2913,7 @@ class ApiService
         state: body['state'] as String,
         taxCode: body['tax_code'] as String,
         unblocked: body['unblocked_bookings'] as bool? ?? false,
+        renewed: body['renewed_year'] as int?,
       );
     }
     on DioException catch (e)
@@ -3266,6 +3283,13 @@ class ApiService
     final response = await _dio.get('/accounting/to-settle/');
 
     return ToSettle.fromJson(response.data as Map<String, dynamic>);
+  }
+
+  Future<Renewals> getRenewals() async
+  {
+    final response = await _dio.get('/accounting/renewals/');
+
+    return Renewals.fromJson(response.data as Map<String, dynamic>);
   }
 
   Future<AccountingOpening> getAccountingOpening() async
@@ -4042,6 +4066,12 @@ class ApiService
   Future<void> markTeacherNotesSeen(String pupilTaxCode) async
   {
     await _dio.put('/notifications/teacher-notes/$pupilTaxCode/seen');
+  }
+
+  // A member's Pagamenti on screen: the notifications of their payments in the app go.
+  Future<void> markInAppPaymentsSeen(String memberTaxCode) async
+  {
+    await _dio.put('/notifications/in-app-payments/$memberTaxCode/seen');
   }
 
   // One's own Osservazioni on screen: the server withdraws the news of new ones.

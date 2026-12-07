@@ -7,6 +7,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_message.dart';
 import '../../../features/auth/models/me_response.dart';
 import '../../../features/people/children_page.dart' show childReportEyebrow, childReportableFields;
+import '../../../features/people/models/annual_renewal_item.dart';
 import '../../../features/people/models/child_item.dart';
 import '../../../features/people/models/person_face.dart';
 import '../../../features/people/models/person_item.dart';
@@ -603,10 +604,16 @@ class _MobileChildrenPageState extends State<MobileChildrenPage>
             tablet: false,
             cards: [
               MobileMembershipStatusCard(person: child),
+              if (renewalYearOf(child) != null) MobileMembershipRenewal(person: child, own: false),
               MobileMembershipYearsCard(person: child),
             ],
           )),
+          if (renewalYearOf(child) != null) inset(MobileMembershipRenewButton(person: child, own: false, tablet: tablet)),
         ];
+
+      // A child's payments are on the family's «Pagamenti».
+      case OwnPageSection.payments:
+        return const [];
 
       case OwnPageSection.other:
         final List<PersonDetailCard> cards = _otherCards(child);

@@ -87,6 +87,10 @@ void followNotification(NotificationItem item)
     case NotificationKind.paymentRevoked:
     case NotificationKind.tariffChanged:
       unawaited(_openFamilyPayments(item));
+    case NotificationKind.annualRenewal:
+      unawaited(openRenewalPayments(child: item.pupilTaxCode));
+    case NotificationKind.inAppPayment:
+      unawaited(_openMemberPayments(item));
     case NotificationKind.test:
     case NotificationKind.arrivalReminder:
     case NotificationKind.unknown:
@@ -199,9 +203,10 @@ Future<void> _openBlocked(NotificationItem item) async
 }
 
 // Pagamenti of the family: the child it is about for a parent, one's own for a pupil.
-Future<void> _openFamilyPayments(NotificationItem item) async
+Future<void> _openFamilyPayments(NotificationItem item) => _openFamilyPaymentsOf(item.pupilTaxCode);
+
+Future<void> _openFamilyPaymentsOf(String? pupil) async
 {
-  final String? pupil = item.pupilTaxCode;
   final MeResponse? me = apiService.identity.value;
 
   if (pupil == null || me == null)
@@ -224,6 +229,35 @@ Future<void> _openFamilyPayments(NotificationItem item) async
   );
 }
 
+// January's renewal, from its notification or «Iscrizioni»: a child's on the family's Pagamenti; a pupil's own on
+// theirs; anyone else's on their own page's, in the role worn.
+Future<void> openRenewalPayments({String? child}) async
+{
+  final MeResponse? me = apiService.identity.value;
+
+  if (me == null)
+  {
+    return;
+  }
+
+  if (child != null)
+  {
+    await _openFamilyPaymentsOf(child);
+
+    return;
+  }
+
+  if (me.availableRoles.contains(_studentRole) && !me.hasParentalResponsibility)
+  {
+    await _openAs(const [_studentRole], jump: (_) {}, route: (role) => '${homeForRole(role)}/$_paymentsSlug');
+
+    return;
+  }
+
+  OwnPageJumps.requestPayments();
+  appRouter.go(ownPageForRole(me.activeRole));
+}
+
 // The pupil's record on Pagamenti, as administrator even from another role.
 Future<void> _openPupilPayments(NotificationItem item) async
 {
@@ -238,6 +272,24 @@ Future<void> _openPupilPayments(NotificationItem item) async
     const [_adminRole],
     jump: (_) {},
     route: (_) => Uri(path: '$_peopleRoute/$pupil', queryParameters: {'section': kPaymentsSection}).toString(),
+  );
+}
+
+// The record of whoever paid in the app on Pagamenti, read again if shown already, as administrator even from another
+// role.
+Future<void> _openMemberPayments(NotificationItem item) async
+{
+  final String? member = item.pupilTaxCode;
+
+  if (member == null)
+  {
+    return;
+  }
+
+  await _openAs(
+    const [_adminRole],
+    jump: (_) => PersonJumps.requestPayments(member),
+    route: (_) => Uri(path: '$_peopleRoute/$member', queryParameters: {'section': kPaymentsSection}).toString(),
   );
 }
 

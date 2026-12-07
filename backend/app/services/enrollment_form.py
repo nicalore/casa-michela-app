@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
+from app.core.fake_today import moved
 from app.core.labels import HOMESCHOOLING_LABEL, roman_numeral
 from app.core.pdf_forms import (
     asset_bytes,
@@ -388,7 +389,7 @@ def enrollment_form_file_name(
 
 def _today() -> date:
     # Local Rome date: a UTC server would date the form a day early.
-    return datetime.now(_TIMEZONE).date()
+    return moved(datetime.now(_TIMEZONE)).date()
 
 
 def enrollment_form_values(

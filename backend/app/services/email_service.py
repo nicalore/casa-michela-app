@@ -1,14 +1,18 @@
 import base64
+import logging
 from collections.abc import Sequence
 from typing import Final
 
 import resend
 
+from app.core import fake_today
 from app.core.config import settings
 from app.core.i18n import tr_for
 from app.core.storage import EMAIL_LOGO
 
 resend.api_key = settings.resend_api_key
+
+_logger = logging.getLogger("email")
 
 SENDER: Final[str] = "Associazione Casa Michela <supporto@app.casamichela.it>"
 
@@ -99,6 +103,11 @@ def send_email(
     heading_size: int = 24,
     language: str | None = None,
 ) -> None:
+    if fake_today.ACTIVE:
+        _logger.info("FAKE_TODAY: email kept home")
+
+        return
+
     # Unset greeting and signature are the plain ones, in the recipient's language.
     if greeting is None:
         greeting = greeting_for(language)

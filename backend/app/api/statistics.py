@@ -28,6 +28,7 @@ from app.core.availability_thresholds import (
     LOW_AVAILABILITY_WEEKLY_THRESHOLD,
 )
 from app.core.booking_window import now_in_rome, today_in_rome
+from app.core.fake_today import server_today
 from app.core.i18n import request_language, tr
 from app.core.labels import (
     certification_type_label,
@@ -130,6 +131,7 @@ from app.services.enrollment_spans import (
     enrolled_spans,
     enrolled_throughout,
 )
+from app.services.membership_window import lapse_day_column
 from app.services.teaching_competence import lacks_competence
 from app.services.worked_hours import Span as TimeSpan
 from app.services.worked_hours import merge, span_minutes
@@ -261,7 +263,7 @@ def _enrolled_on(day: date) -> ColumnElement[bool]:
 
     return and_(
         Membership.start_date <= day,
-        Membership.end_date + Membership.renewal_period_days > day,
+        lapse_day_column() > day,
         ~exists().where(
             newer.member_tax_code == Membership.member_tax_code,
             newer.year > Membership.year,
@@ -1149,7 +1151,7 @@ async def get_role_age_distribution(
     birth_dates = result.scalars().all()
 
     buckets = {label: 0 for _, label in _AGE_BUCKETS}
-    today = date.today()
+    today = server_today()
 
     for birth_date in birth_dates:
         age = (

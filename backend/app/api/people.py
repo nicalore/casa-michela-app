@@ -1,5 +1,5 @@
 from collections.abc import Collection, Sequence
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from html import escape
 from typing import Annotated, Any, Final
 
@@ -32,6 +32,7 @@ from app.core import field_lengths
 from app.core.birthdays import age_on, is_birthday
 from app.core.booking_window import now_in_rome, today_in_rome
 from app.core.downloads import inline_disposition
+from app.core.fake_today import server_today
 from app.core.i18n import tr
 from app.core.labels import (
     roman_numeral,
@@ -116,10 +117,12 @@ from app.schemas.student_note import StudentNoteResponse, TeacherNoteResponse
 from app.schemas.student_payments import PaymentData, RenewalData, StudentTariffData
 from app.services import bookings_block, email_service, push
 from app.services.bilingual import Bilingual
-from app.services.cessation import revocation_details
+from app.services.cessation import is_minor_on, revocation_details
 from app.services.cessation_form import (
     build_cessation_form,
+    build_lapse_form,
     cessation_form_file_name,
+    lapse_of,
 )
 from app.services.collaboration import stop_collaboration
 from app.services.compensation import set_terms
@@ -141,6 +144,7 @@ from app.services.membership_fees import (
     member_fees,
 )
 from app.services.membership_locks import guard_lost_enrollment, year_locks
+from app.services.membership_window import lapse_day, lapse_day_column
 from app.services.methodological_notes import followed_student
 from app.services.payment_balances import pay_enrolment
 from app.services.person_wizard_service import (
@@ -272,8 +276,8 @@ _CESSATION_FORM_ERROR: Final[tuple[str, str]] = (
 )
 
 _NOT_REVOKED_ERROR: Final[tuple[str, str]] = (
-    "La persona non ha un'iscrizione revocata.",
-    "This person has no revoked enrolment.",
+    "La persona non ha un'iscrizione revocata o decaduta.",
+    "This person has no revoked or lapsed enrolment.",
 )
 _PERSON_NOT_FOUND_ERROR: Final[tuple[str, str]] = (
     "Persona non trovata",
@@ -986,7 +990,7 @@ def _map_person_to_response(
             )
             is_medical_certificate_valid = bool(
                 medical_certificate_expiration
-                and medical_certificate_expiration >= date.today()
+                and medical_certificate_expiration >= server_today()
             )
 
         if member.student_profile is not None:
@@ -2337,7 +2341,7 @@ def _enrolled() -> ColumnElement[bool]:
     return exists().where(
         Membership.member_tax_code == Member.tax_code,
         Membership.revocation == MembershipRevocationEnum.NO,
-        Membership.end_date + Membership.renewal_period_days > today_in_rome(),
+        lapse_day_column() > today_in_rome(),
         ~exists().where(
             newer.member_tax_code == Membership.member_tax_code,
             newer.year > Membership.year,
@@ -3364,6 +3368,7 @@ async def person_cessation_form(
         .selectinload(Membership.revocation_details)
         .joinedload(MembershipRevocation.guardian),
         joinedload(Person.member_profile).joinedload(Member.staff_profile),
+        selectinload(Person.parental_relationships),
     )
 
     member = person.member_profile
@@ -3372,15 +3377,34 @@ async def person_cessation_form(
         if member is not None and member.memberships
         else None
     )
+    today = today_in_rome()
+    # Not revoked: cause B once the renewal window has closed unrenewed.
+    lapse = (
+        await lapse_of(db, person, latest, today)
+        if latest is not None and latest.revocation == MembershipRevocationEnum.NO
+        else None
+    )
 
-    if latest is None or latest.revocation == MembershipRevocationEnum.NO:
+    if latest is None or (
+        latest.revocation == MembershipRevocationEnum.NO and lapse is None
+    ):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=tr(*_NOT_REVOKED_ERROR),
         )
 
     try:
-        pdf = await build_cessation_form(person, latest)
+        if lapse is None:
+            pdf = await build_cessation_form(person, latest)
+
+        else:
+            pdf = await build_lapse_form(
+                person,
+                latest,
+                lapse,
+                guardian=await _lapse_guardian(db, person, lapse.day),
+                today=today,
+            )
 
     except Exception as err:
         raise HTTPException(
@@ -3393,10 +3417,23 @@ async def person_cessation_form(
         media_type="application/pdf",
         headers={
             "Content-Disposition": inline_disposition(
-                cessation_form_file_name(person, latest)
+                cessation_form_file_name(
+                    person,
+                    latest.end_date if lapse is None else lapse.day,
+                )
             )
         },
     )
+
+
+# A minor with one parent: that parent; with two, the form is left for a hand.
+async def _lapse_guardian(db: AsyncSession, person: Person, day: date) -> Person | None:
+    parents = [relation.parent_tax_code for relation in person.parental_relationships]
+
+    if not is_minor_on(person, day) or len(parents) != 1:
+        return None
+
+    return await db.get(Person, parents[0])
 
 
 @router.post(
@@ -3555,8 +3592,9 @@ async def revoke_person_membership(
             detail=tr(*_MEMBERSHIP_ALREADY_REVOKED_ERROR),
         )
 
-    lapses_on = latest_membership.end_date + timedelta(
-        days=latest_membership.renewal_period_days
+    lapses_on = lapse_day(
+        latest_membership.end_date,
+        latest_membership.renewal_period_days,
     )
 
     # Only a running membership can be revoked: same bound as _enrolled().

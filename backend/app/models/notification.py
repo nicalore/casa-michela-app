@@ -61,6 +61,8 @@ class NotificationKindEnum(StrEnum):
     PAYMENT_REVOKED = "PAYMENT_REVOKED"
     TARIFF_CHANGED = "TARIFF_CHANGED"
     PAY_CHANGED = "PAY_CHANGED"
+    ANNUAL_RENEWAL = "ANNUAL_RENEWAL"
+    IN_APP_PAYMENT = "IN_APP_PAYMENT"
 
 
 # What an account was told; the home card lists these, a push only announces one.

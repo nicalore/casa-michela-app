@@ -11,6 +11,7 @@ from app.api import (
     accounting_opening,
     accounting_stats,
     administrator_notes,
+    annual_renewals,
     app_updates,
     association_subjects,
     auth,
@@ -166,6 +167,7 @@ app.include_router(accounting_stats.router)
 app.include_router(student_hours.router)
 app.include_router(student_month.router)
 app.include_router(to_settle.router)
+app.include_router(annual_renewals.router)
 app.include_router(accounting_opening.router)
 app.include_router(payments_month.router)
 app.include_router(student_payments.router)

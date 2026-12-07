@@ -7,6 +7,7 @@ import '../../../core/utils/error_message.dart';
 import '../../../core/utils/money.dart';
 import '../../../core/utils/rome_clock.dart';
 import '../../../core/utils/week_range.dart';
+import '../../../features/people/in_app_payments.dart';
 import '../../../features/people/models/student_payments_item.dart';
 import '../../../features/people/utils/payments_strings.dart';
 import '../../../features/people/widgets/person_detail_widgets.dart' show DetailRowData;
@@ -19,9 +20,11 @@ import '../../shared/widgets/mobile_empty_card.dart';
 import '../../shared/widgets/mobile_glass_panel.dart';
 import '../../shared/widgets/mobile_load_failed.dart';
 import '../../shared/widgets/mobile_load_switcher.dart';
+import '../../shared/widgets/mobile_notice.dart';
 import '../../shared/widgets/mobile_sheet.dart';
 import '../../shared/widgets/mobile_tour.dart';
 import '../home/widgets/mobile_link.dart';
+import '../payments/mobile_renewal_card.dart';
 import '../profile/widgets/mobile_detail_card.dart' show MobileDetailRows;
 import 'mobile_compensation_tour.dart';
 
@@ -123,6 +126,49 @@ class MobileFeesSource extends ChangeNotifier
   }
 }
 
+// The fees as they stand; [name] is the payer's, over the «PAGA» sheet.
+Widget _feesBody(MobileFeesSource source, {required bool tablet, required String name})
+{
+  final StudentPaymentsItem? payments = source.payments;
+
+  if (source.loading)
+  {
+    return const MobileWaiting();
+  }
+
+  if (payments == null)
+  {
+    final Object? failure = source.failure;
+
+    return MobileLoadFailed(
+      error: failure,
+      message: failure == null ? kPaymentsLoadFailed : readableApiError(failure),
+      onRetry: source.load,
+      tablet: tablet,
+    );
+  }
+
+  final Widget? renewal = payments.renewal == null
+      ? null
+      : MobileRenewalBlock(payments: payments, taxCode: source.taxCode, name: name, tablet: tablet);
+
+  if (payments.history.isEmpty)
+  {
+    final Widget empty = MobileTourTarget(
+      id: kPayTourFeesEmpty,
+      inflate: _tourCardInflate,
+      radius: _tourEmptyRadius,
+      child: MobileEmptyCard(icon: Icons.receipt_long_rounded, message: kNoPayments, tablet: tablet),
+    );
+
+    return renewal == null
+        ? empty
+        : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [renewal, const SizedBox(height: 40), empty]);
+  }
+
+  return tablet ? _TabletFees(payments: payments, renewal: renewal) : _PhoneFees(payments: payments, renewal: renewal);
+}
+
 // The fees, read only: a tile per fee on the phone, the computer's table on the tablet.
 class MobileFeesTab extends StatelessWidget
 {
@@ -130,68 +176,120 @@ class MobileFeesTab extends StatelessWidget
   final EdgeInsets padding;
   final bool tablet;
 
-  const MobileFeesTab({super.key, required this.source, required this.padding, required this.tablet});
+  // The payer's, over the «PAGA» sheet of January's renewal.
+  final String name;
 
-  Widget _buildBody()
-  {
-    final StudentPaymentsItem? payments = source.payments;
-
-    if (source.loading)
-    {
-      return const MobileWaiting();
-    }
-
-    if (payments == null)
-    {
-      final Object? failure = source.failure;
-
-      return MobileLoadFailed(
-        error: failure,
-        message: failure == null ? kPaymentsLoadFailed : readableApiError(failure),
-        onRetry: source.load,
-        tablet: tablet,
-      );
-    }
-
-    if (payments.history.isEmpty)
-    {
-      return MobileTourTarget(
-        id: kPayTourFeesEmpty,
-        inflate: _tourCardInflate,
-        radius: _tourEmptyRadius,
-        child: MobileEmptyCard(icon: Icons.receipt_long_rounded, message: kNoPayments, tablet: tablet),
-      );
-    }
-
-    return tablet ? _TabletFees(payments: payments) : _PhoneFees(payments: payments);
-  }
+  const MobileFeesTab({
+    super.key,
+    required this.source,
+    required this.padding,
+    required this.tablet,
+    required this.name,
+  });
 
   @override
   Widget build(BuildContext context)
   {
-    return ListenableBuilder(
-      listenable: source,
-      builder: (context, _)
-      {
-        final Widget body = _buildBody();
-        // A failure or nothing on record: the card alone, in the middle of the room.
-        final bool alone = body is MobileLoadFailed || (source.payments?.history.isEmpty ?? false);
+    return _PaidListener(
+      source: source,
+      child: ListenableBuilder(
+        listenable: source,
+        builder: (context, _)
+        {
+          final Widget body = _feesBody(source, tablet: tablet, name: name);
+          // A failure or nothing on record: the card alone, in the middle of the room.
+          final bool alone = body is MobileLoadFailed || body is MobileTourTarget;
 
-        return RefreshIndicator(
-          color: AppTheme.trialGold,
-          backgroundColor: AppTheme.trialDeepWater,
-          onRefresh: () => source.load(quiet: true),
-          child: MobileEmptyScroll(
-            padding: padding,
-            body: MobileLoadSwitcher(child: alone ? Center(child: body) : body),
-            fill: alone,
-          ),
-        );
-      },
+          return RefreshIndicator(
+            color: AppTheme.trialGold,
+            backgroundColor: AppTheme.trialDeepWater,
+            onRefresh: () => source.load(quiet: true),
+            child: MobileEmptyScroll(
+              padding: padding,
+              body: MobileLoadSwitcher(child: alone ? Center(child: body) : body),
+              fill: alone,
+            ),
+          );
+        },
+      ),
     );
   }
 }
 
+// The same fees inside a page that scrolls them: the own page's «Pagamenti».
+class MobileFeesBody extends StatelessWidget
+{
+  final MobileFeesSource source;
+  final bool tablet;
+  final String name;
+
+  const MobileFeesBody({super.key, required this.source, required this.tablet, required this.name});
+
+  @override
+  Widget build(BuildContext context)
+  {
+    return _PaidListener(
+      source: source,
+      child: ListenableBuilder(
+        listenable: source,
+        builder: (context, _) => MobileLoadSwitcher(child: _feesBody(source, tablet: tablet, name: name)),
+      ),
+    );
+  }
+}
+
+// A renewal paid on Stripe's page over the app: the fees read again, and how it went told here.
+class _PaidListener extends StatefulWidget
+{
+  final MobileFeesSource source;
+  final Widget child;
+
+  const _PaidListener({required this.source, required this.child});
+
+  @override
+  State<_PaidListener> createState() => _PaidListenerState();
+}
+
+class _PaidListenerState extends State<_PaidListener>
+{
+  @override
+  void initState()
+  {
+    super.initState();
+    InAppPayments.ended.addListener(_onEnded);
+  }
+
+  @override
+  void dispose()
+  {
+    InAppPayments.ended.removeListener(_onEnded);
+    super.dispose();
+  }
+
+  void _onEnded()
+  {
+    final InAppOutcome? outcome = InAppPayments.ended.value;
+
+    if (outcome == null || outcome.taxCode != widget.source.taxCode || !mounted)
+    {
+      return;
+    }
+
+    widget.source.load(quiet: true);
+
+    final String? message = inAppOutcomeMessage(outcome, people: const []);
+
+    if (message != null)
+    {
+      MobileNotice.show(context, message, error: outcome.state == 'REFUNDED');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+// January: the new year's fees, then «PAGA» on the sea, as the families have it.
 // ---------------------------------------------------------------- shared parts
 
 // The badge and «In regola» / «Da pagare € 20,00».
@@ -319,7 +417,10 @@ class _PhoneFees extends StatelessWidget
 {
   final StudentPaymentsItem payments;
 
-  const _PhoneFees({required this.payments});
+  // January's renewal and its «PAGA», under the state.
+  final Widget? renewal;
+
+  const _PhoneFees({required this.payments, this.renewal});
 
   static const double _tilePadding = 14;
   static const double _tileGap = 4;
@@ -383,6 +484,10 @@ class _PhoneFees extends StatelessWidget
               child: _StateLine(payments: payments, tablet: false),
             ),
           ),
+          SizedBox(height: renewal == null ? 26 : 14),
+        ],
+        if (renewal case final Widget renewal) ...[
+          renewal,
           const SizedBox(height: 26),
         ],
         // Every year lit as one by the tour.
@@ -457,7 +562,10 @@ class _TabletFees extends StatelessWidget
 {
   final StudentPaymentsItem payments;
 
-  const _TabletFees({required this.payments});
+  // January's renewal and its «PAGA», under the state.
+  final Widget? renewal;
+
+  const _TabletFees({required this.payments, this.renewal});
 
   static const double _side = 24;
 
@@ -552,6 +660,10 @@ class _TabletFees extends StatelessWidget
               child: Align(alignment: Alignment.centerLeft, child: _StateLine(payments: payments, tablet: true)),
             ),
           ),
+          SizedBox(height: renewal == null ? 28 : 16),
+        ],
+        if (renewal case final Widget renewal) ...[
+          renewal,
           const SizedBox(height: 28),
         ],
         // Every year lit as one by the tour.

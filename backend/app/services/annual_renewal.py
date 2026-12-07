@@ -1,0 +1,323 @@
+"""January's renewal: the new year's two fees paid together enrol from 1 January."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Final, Protocol
+
+from fastapi import HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.models.member import Member, PaymentMethodEnum
+from app.models.membership import Membership, MembershipRevocationEnum
+from app.models.membership_fee import MembershipFee, MembershipFeeKindEnum
+from app.models.person import Person
+from app.schemas.student_payments import PaymentData
+from app.services.bilingual import Bilingual
+from app.services.member_roles import roles_of
+from app.services.standard_tariffs import annual_fees
+
+_NOT_A_MEMBER_ERROR: Final[Bilingual] = Bilingual(
+    "L'utente non possiede un profilo da associato.",
+    "The user has no member profile.",
+)
+_CLOSED_ERROR: Final[Bilingual] = Bilingual(
+    "Il rinnovo di gennaio è chiuso: per iscriversi di nuovo si usa "
+    "RINNOVA ISCRIZIONE.",
+    "January's renewal is closed: to enrol again use RENEW ENROLMENT.",
+)
+_NOTHING_TO_RENEW_ERROR: Final[Bilingual] = Bilingual(
+    "Non c'è un'iscrizione da rinnovare.",
+    "There is no enrolment to renew.",
+)
+_FEES_RECORDED_ERROR: Final[Bilingual] = Bilingual(
+    "Le quote del {year} sono già registrate.",
+    "The {year} fees are already recorded.",
+)
+_PAID_IN_FUTURE_ERROR: Final[Bilingual] = Bilingual(
+    "La data del pagamento è nel futuro.",
+    "The payment date is in the future.",
+)
+IN_JANUARY_ERROR: Final[Bilingual] = Bilingual(
+    "A gennaio l'iscrizione si rinnova pagando iscrizione e assicurazione.",
+    "In January the enrolment is renewed by paying the enrolment and the insurance.",
+)
+
+# The new year counts from its first day, whatever the day it was paid.
+_RENEWAL_PERIOD_DAYS: Final[int] = 31
+
+
+class _Year(Protocol):
+    @property
+    def year(self) -> int: ...
+
+    @property
+    def revocation(self) -> MembershipRevocationEnum: ...
+
+
+@dataclass(frozen=True, slots=True)
+class DueRenewal:
+    year: int
+    membership_cents: int
+    insurance_cents: int
+    # The last day it can be paid: from the next one, a new enrolment.
+    until: date
+
+    @property
+    def cents(self) -> int:
+        return self.membership_cents + self.insurance_cents
+
+
+@dataclass(frozen=True, slots=True)
+class RenewalRow:
+    tax_code: str
+    first_name: str
+    last_name: str
+    roles: tuple[str, ...]
+    renewed: bool
+    membership_cents: int
+    insurance_cents: int
+    paid_on: date | None
+    payment_method: PaymentMethodEnum | None
+    payment_method_other: str | None
+
+
+def window_year(today: date) -> int | None:
+    """The year renewed in January; none the rest of the year."""
+    return today.year if today.month == 1 else None
+
+
+def last_day(year: int) -> date:
+    return date(year, 1, 31)
+
+
+def renews(memberships: Sequence[_Year], today: date) -> int | None:
+    """The year to renew: enrolled the year before, unrevoked, not yet in this one."""
+    year = window_year(today)
+
+    if year is None or any(row.year >= year for row in memberships):
+        return None
+
+    last = next((row for row in memberships if row.year == year - 1), None)
+
+    if last is None or last.revocation != MembershipRevocationEnum.NO:
+        return None
+
+    return year
+
+
+async def due_renewal(
+    db: AsyncSession,
+    memberships: Sequence[_Year],
+    today: date,
+) -> DueRenewal | None:
+    year = renews(memberships, today)
+
+    if year is None:
+        return None
+
+    fees = await annual_fees(db)
+
+    return DueRenewal(
+        year=year,
+        membership_cents=fees.membership_cents,
+        insurance_cents=fees.insurance_cents,
+        until=last_day(year),
+    )
+
+
+def _refused(code: int, text: Bilingual) -> HTTPException:
+    return HTTPException(status_code=code, detail=text.for_request())
+
+
+async def renew_year(
+    db: AsyncSession,
+    tax_code: str,
+    *,
+    membership_cents: int,
+    insurance_cents: int,
+    payment: PaymentData,
+    now: datetime,
+) -> list[MembershipFee]:
+    """The new year from 1 January and both its fees, paid whole."""
+    today = now.date()
+    member = await db.scalar(
+        select(Member)
+        .options(selectinload(Member.memberships))
+        .where(Member.tax_code == tax_code),
+    )
+
+    if member is None:
+        raise _refused(status.HTTP_404_NOT_FOUND, _NOT_A_MEMBER_ERROR)
+
+    year = renews(member.memberships, today)
+
+    if window_year(today) is None:
+        raise _refused(status.HTTP_409_CONFLICT, _CLOSED_ERROR)
+
+    if year is None:
+        raise _refused(status.HTTP_409_CONFLICT, _NOTHING_TO_RENEW_ERROR)
+
+    if payment.paid_on > today:
+        raise _refused(status.HTTP_400_BAD_REQUEST, _PAID_IN_FUTURE_ERROR)
+
+    recorded = await db.scalar(
+        select(MembershipFee.id)
+        .where(MembershipFee.member_tax_code == tax_code, MembershipFee.year == year)
+        .limit(1),
+    )
+
+    if recorded is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=_FEES_RECORDED_ERROR.for_request().format(year=year),
+        )
+
+    # Into the loaded rows too: the reminders read the member from them.
+    member.memberships.append(
+        Membership(
+            member_tax_code=tax_code,
+            year=year,
+            start_date=date(year, 1, 1),
+            end_date=date(year, 12, 31),
+            renewal_period_days=_RENEWAL_PERIOD_DAYS,
+        )
+    )
+    other = (
+        payment.payment_method_other
+        if payment.payment_method == PaymentMethodEnum.OTHER
+        else None
+    )
+    fees = [
+        MembershipFee(
+            member_tax_code=tax_code,
+            year=year,
+            kind=kind,
+            amount_cents=cents,
+            paid_on=payment.paid_on,
+            payment_method=payment.payment_method,
+            payment_method_other=other,
+        )
+        for kind, cents in (
+            (MembershipFeeKindEnum.MEMBERSHIP, membership_cents),
+            (MembershipFeeKindEnum.INSURANCE, insurance_cents),
+        )
+    ]
+    db.add_all(fees)
+    member.updated_at = now
+    await db.flush()
+
+    return fees
+
+
+# Paid in the app: at the amounts of Associazione › Tariffe, as the payer saw them.
+async def renew_in_app(
+    db: AsyncSession,
+    tax_code: str,
+    payment: PaymentData,
+    now: datetime,
+) -> list[MembershipFee]:
+    fees = await annual_fees(db)
+
+    return await renew_year(
+        db,
+        tax_code,
+        membership_cents=fees.membership_cents,
+        insurance_cents=fees.insurance_cents,
+        payment=payment,
+        now=now,
+    )
+
+
+# In January, whoever has a year to renew renews it here, from 1 January: never
+# by a new enrolment from another day.
+def refuse_enrolment_in_january(
+    memberships: Sequence[_Year],
+    today: date,
+) -> None:
+    if renews(memberships, today) is not None:
+        raise _refused(status.HTTP_409_CONFLICT, IN_JANUARY_ERROR)
+
+
+async def renewals(db: AsyncSession, today: date) -> tuple[int, list[RenewalRow]]:
+    """Everyone enrolled last year, renewed or not; none outside January."""
+    year = window_year(today)
+
+    if year is None:
+        return today.year, []
+
+    members = list(
+        await db.scalars(
+            select(Member)
+            .options(selectinload(Member.memberships))
+            .join(Membership, Membership.member_tax_code == Member.tax_code)
+            .where(
+                Membership.year == year - 1,
+                Membership.revocation == MembershipRevocationEnum.NO,
+            )
+        )
+    )
+    codes = [member.tax_code for member in members]
+
+    if not codes:
+        return year, []
+
+    people = {
+        person.tax_code: person
+        for person in await db.scalars(select(Person).where(Person.tax_code.in_(codes)))
+    }
+    fees: dict[tuple[str, MembershipFeeKindEnum], MembershipFee] = {
+        (fee.member_tax_code, fee.kind): fee
+        for fee in await db.scalars(
+            select(MembershipFee).where(
+                MembershipFee.member_tax_code.in_(codes),
+                MembershipFee.year == year,
+            )
+        )
+    }
+    standard = await annual_fees(db)
+    roles = await roles_of(db, codes)
+    rows: list[RenewalRow] = []
+
+    for member in members:
+        person = people.get(member.tax_code)
+
+        if person is None:
+            continue
+
+        renewed = any(row.year >= year for row in member.memberships)
+        membership = fees.get((member.tax_code, MembershipFeeKindEnum.MEMBERSHIP))
+        insurance = fees.get((member.tax_code, MembershipFeeKindEnum.INSURANCE))
+        paid = membership if membership is not None else insurance
+        rows.append(
+            RenewalRow(
+                tax_code=member.tax_code,
+                first_name=person.first_name,
+                last_name=person.last_name,
+                roles=roles.get(member.tax_code, ()),
+                renewed=renewed,
+                membership_cents=(
+                    membership.amount_cents
+                    if renewed and membership is not None
+                    else standard.membership_cents
+                ),
+                insurance_cents=(
+                    insurance.amount_cents
+                    if renewed and insurance is not None
+                    else standard.insurance_cents
+                ),
+                paid_on=paid.paid_on if renewed and paid is not None else None,
+                payment_method=(
+                    paid.payment_method if renewed and paid is not None else None
+                ),
+                payment_method_other=(
+                    paid.payment_method_other if renewed and paid is not None else None
+                ),
+            )
+        )
+
+    rows.sort(key=lambda row: (row.last_name.lower(), row.first_name.lower()))
+
+    return year, rows

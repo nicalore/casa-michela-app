@@ -7,6 +7,8 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_colours.dart';
 import '../../../core/utils/error_message.dart';
 import '../../../core/utils/rome_clock.dart';
+import '../../../core/utils/week_range.dart' show addDays;
+import '../../../routing/notification_destinations.dart' show openRenewalPayments;
 import '../../../services/api_service.dart';
 import '../../../shared/widgets/app_field_label.dart';
 import '../../../shared/widgets/page_density.dart';
@@ -23,7 +25,12 @@ import '../../../shared/widgets/card_scroll_area.dart';
 import '../../../shared/widgets/whole_words.dart';
 import '../../association/tabs/opening_hours/hours_grid.dart' show TodayFrame;
 import '../../association/tabs/opening_hours/lost_calendars.dart';
+import '../models/annual_renewal_item.dart';
 import '../models/membership_item.dart';
+import '../models/student_payments_item.dart';
+import '../utils/renewal_strings.dart';
+import '../widgets/annual_renewal_dialog.dart';
+import '../widgets/student_payment_dialogs.dart' show confirmOverInAppPayment;
 import '../models/person_item.dart';
 import '../edit/person_edit_dialog.dart';
 import '../../../shared/export/pdf_tab.dart';
@@ -126,6 +133,9 @@ class PersonMembershipsTab extends StatelessWidget
   // Rendered under the card, inside the scroll.
   final Widget? footer;
 
+  // The reader's own record (own page): January's notice speaks to them.
+  final bool readsOwn;
+
   const PersonMembershipsTab({
     super.key,
     required this.person,
@@ -133,7 +143,80 @@ class PersonMembershipsTab extends StatelessWidget
     this.onCollaborationChanged,
     this.isOwnProfile = false,
     this.footer,
+    this.readsOwn = false,
   });
+
+  // A pupil answered for reads their own renewal, the family pays it.
+  bool get _paysHere =>
+      onUpdate != null || !readsOwn || !(ApiService().lastKnownIdentity?.hasParentalResponsibility ?? false);
+
+  // January: the new year's fees, by the administrator in their window; the family or the member on the person's
+  // «Pagamenti», whose «RINNOVA» pays them.
+  Future<void> _renewYear(BuildContext context) async
+  {
+    if (onUpdate == null)
+    {
+      await openRenewalPayments(child: readsOwn ? null : person.fiscalCode);
+
+      return;
+    }
+
+    final StudentPaymentsItem payments;
+
+    try
+    {
+      payments = await ApiService().getStudentPayments(person.fiscalCode);
+    }
+    catch (error)
+    {
+      if (context.mounted)
+      {
+        CustomSnackBar.show(context: context, message: readableApiError(error), isError: true);
+      }
+
+      return;
+    }
+
+    if (!context.mounted)
+    {
+      return;
+    }
+
+    final StudentPaymentsItem? fresh = await confirmOverInAppPayment(
+      context: context,
+      person: person,
+      payments: payments,
+    );
+
+    if (fresh == null || !context.mounted)
+    {
+      return;
+    }
+
+    final AnnualRenewalItem? renewal = fresh.renewal;
+
+    // Renewed meanwhile: the record says so.
+    if (renewal == null)
+    {
+      onUpdate!();
+
+      return;
+    }
+
+    final StudentPaymentsItem? saved = await showAnnualRenewalDialog(
+      context: context,
+      taxCode: person.fiscalCode,
+      name: '${person.firstName} ${person.lastName}',
+      renewal: renewal,
+      method: fresh.paymentMethod,
+    );
+
+    if (saved != null && context.mounted)
+    {
+      CustomSnackBar.show(context: context, message: kRenewalSaved);
+      onUpdate!();
+    }
+  }
 
   void _showEditDialog(BuildContext context)
   {
@@ -146,6 +229,14 @@ class PersonMembershipsTab extends StatelessWidget
 
   Future<void> _showReEnrollDialog(BuildContext context) async
   {
+    // In January's window the year is renewed by its fees alone.
+    if (renewalYearOf(person) != null)
+    {
+      await _renewYear(context);
+
+      return;
+    }
+
     final String? saved = await showBlurredDialog<String>(
       context: context,
       barrierLabel: 'ReEnrollPerson',
@@ -195,7 +286,10 @@ class PersonMembershipsTab extends StatelessWidget
     // Only a running membership can be revoked.
     final bool revocable = !isOwnProfile && person.isEnrolled;
 
-    if (!renewable && !revocable)
+    // From 1 February, not renewed: the form of cause B (decadenza).
+    final bool lapsed = !person.isEnrolled;
+
+    if (!renewable && !revocable && !lapsed)
     {
       return edit;
     }
@@ -212,6 +306,7 @@ class PersonMembershipsTab extends StatelessWidget
             onPressed: () => _showReEnrollDialog(context),
           ),
         edit,
+        if (lapsed) _CessationFormButton(person: person),
         if (revocable)
           AppGradientButton(
             label: tr('REVOCA ISCRIZIONE', 'REVOKE ENROLMENT'),
@@ -342,9 +437,63 @@ class PersonMembershipsTab extends StatelessWidget
     );
   }
 
+  // January, the year not renewed yet: what to do, and for the family or the member the way to pay.
+  Widget _buildRenewalNotice(BuildContext context, int year, bool dense)
+  {
+    final RenewalReader reader = onUpdate != null
+        ? RenewalReader.admin
+        : (isOwnProfile || readsOwn ? RenewalReader.own : RenewalReader.child);
+    final double size = dense ? 13.5 : 15;
+
+    final Widget words = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(Icons.autorenew_rounded, size: size + 6, color: AppTheme.trialGold),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            renewalNotice(year, reader, name: person.firstName),
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: size,
+              fontWeight: FontWeight.w700,
+              height: 1.4,
+              color: AppTheme.modifiedAccent,
+            ),
+          ),
+        ),
+      ],
+    );
+
+    return Container(
+      margin: EdgeInsets.only(top: dense ? 12 : 16),
+      padding: EdgeInsets.fromLTRB(dense ? 14 : 18, dense ? 12 : 14, dense ? 14 : 18, dense ? 12 : 14),
+      decoration: BoxDecoration(
+        color: AppTheme.trialGoldSurface,
+        borderRadius: BorderRadius.circular(dense ? 14 : 18),
+      ),
+      // The administrator renews by the button under the card.
+      child: reader == RenewalReader.admin || !_paysHere
+          ? words
+          : Row(
+              children: [
+                Expanded(child: words),
+                const SizedBox(width: 18),
+                SelectionContainer.disabled(
+                  child: AppGradientButton(
+                    label: kRenewEnrolmentLabel,
+                    icon: Icons.autorenew_rounded,
+                    onPressed: () => _renewYear(context),
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+
   Widget _buildCurrent(MembershipItem membership, bool dense)
   {
     final deadline = membership.renewalDeadline;
+    final bool renewing = renewalYearOf(person) != null;
 
     final List<(String, String, bool)> facts = [
       (tr('Anno', 'Year'), '${membership.year}', true),
@@ -360,12 +509,23 @@ class PersonMembershipsTab extends StatelessWidget
     {
       final (String name, String text, bool strong) = item;
 
+      // In January the deadline is the one that matters.
+      final bool gold = renewing && name == facts.last.$1;
+
       return Expanded(
         child: Column(
           children: [
             WholeWords(child: Text(name, textAlign: TextAlign.center, style: label())),
             SizedBox(height: dense ? 3 : 5),
-            WholeWords(child: Text(text, textAlign: TextAlign.center, style: value(strong))),
+            WholeWords(
+              child: Text(
+                text,
+                textAlign: TextAlign.center,
+                style: gold
+                    ? value(strong).copyWith(color: AppTheme.modifiedAccent, fontWeight: FontWeight.w800)
+                    : value(strong),
+              ),
+            ),
           ],
         ),
       );
@@ -555,6 +715,7 @@ class PersonMembershipsTab extends StatelessWidget
             if (currentMembership != null) ...[
               _buildEyebrow(tr('Iscrizione attuale', 'Current enrolment'), dense),
               _buildCurrent(currentMembership, dense),
+              if (renewalYearOf(person) case final int year) _buildRenewalNotice(context, year, dense),
               if (pastMemberships.isNotEmpty) SizedBox(height: dense ? 18 : 24),
             ],
             if (pastMemberships.isNotEmpty) ...[
@@ -657,8 +818,14 @@ class _CessationFormButtonState extends State<_CessationFormButton>
 
     try
     {
-      // Dated as the revocation: the day the membership ended.
-      final DateTime day = person.latestMembership?.endDate ?? romeNow();
+      // Dated as the revocation, the day the membership ended; or as the lapse, the day after its deadline.
+      final MembershipItem? latest = person.latestMembership;
+      final DateTime day = switch (latest)
+      {
+        null => romeNow(),
+        final MembershipItem row when row.isRevoked => row.endDate,
+        final MembershipItem row => addDays(row.renewalDeadline, 1),
+      };
 
       if (await presentCessationForm(person, tab, day: day) && mounted)
       {

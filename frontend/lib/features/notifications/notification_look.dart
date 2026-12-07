@@ -50,6 +50,8 @@ class NotificationLook
       NotificationKind.paymentRevoked => NotificationLook(Icons.money_off_rounded, AppTheme.modifiedAccent),
       NotificationKind.tariffChanged => NotificationLook(Icons.swap_horiz_rounded, AppTheme.trialOceanText),
       NotificationKind.payChanged => NotificationLook(Icons.euro_rounded, AppTheme.trialTealDeepText),
+      NotificationKind.annualRenewal => NotificationLook(Icons.autorenew_rounded, AppTheme.modifiedAccent),
+      NotificationKind.inAppPayment => NotificationLook(Icons.credit_card_rounded, AppTheme.trialTealDeepText),
       NotificationKind.unknown => NotificationLook(Icons.notifications_rounded, AppTheme.trialOceanText),
     };
   }

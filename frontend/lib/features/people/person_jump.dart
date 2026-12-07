@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart';
 
-// A pupil's Osservazioni asked for: a record not built yet takes it on start, a shown one listens.
+// A pupil's Osservazioni or a member's Pagamenti asked for: a record not built yet takes it on start, a shown one
+// listens.
 abstract final class PersonJumps
 {
   static String? _observations;
+  static String? _payments;
 
   // Bumped on every request.
   static final ValueNotifier<int> asked = ValueNotifier<int>(0);
@@ -23,6 +25,25 @@ abstract final class PersonJumps
     }
 
     _observations = null;
+
+    return true;
+  }
+
+  // By a payment made in the app.
+  static void requestPayments(String taxCode)
+  {
+    _payments = taxCode;
+    asked.value++;
+  }
+
+  static bool takePayments(String taxCode)
+  {
+    if (_payments != taxCode)
+    {
+      return false;
+    }
+
+    _payments = null;
 
     return true;
   }
@@ -62,6 +83,23 @@ abstract final class OwnPageJumps
   {
     final bool pending = _stats;
     _stats = false;
+
+    return pending;
+  }
+
+  // By the January renewal's notification.
+  static bool _payments = false;
+
+  static void requestPayments()
+  {
+    _payments = true;
+    asked.value++;
+  }
+
+  static bool takePayments()
+  {
+    final bool pending = _payments;
+    _payments = false;
 
     return pending;
   }

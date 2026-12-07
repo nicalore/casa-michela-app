@@ -142,6 +142,8 @@ void followMobileNotification(NotificationItem item)
       }
 
       MobileShellRequests.open(role, _paymentsSlug);
+    case NotificationKind.annualRenewal:
+      openMobileRenewalPayments(child: item.pupilTaxCode);
     case NotificationKind.availabilityAdded:
     case NotificationKind.availabilityChanged:
     case NotificationKind.availabilityCancelled:
@@ -198,6 +200,7 @@ void followMobileNotification(NotificationItem item)
     case NotificationKind.ratingReminder:
     case NotificationKind.teacherNoteAdded:
     case NotificationKind.bookingsReopened:
+    case NotificationKind.inAppPayment:
     case NotificationKind.test:
     case NotificationKind.bookingsClosed:
     case NotificationKind.arrivalReminder:
@@ -207,6 +210,33 @@ void followMobileNotification(NotificationItem item)
 }
 
 // On the week of the day it is about, the one it expires on.
+// January's renewal, from its notification or «Iscrizioni»: a child's or a pupil's own on Pagamenti, anyone
+// else's on their own page's.
+void openMobileRenewalPayments({String? child})
+{
+  final MeResponse? me = ApiService().identity.value;
+
+  if (me == null)
+  {
+    return;
+  }
+
+  if (child != null && me.availableRoles.contains(_parentRole))
+  {
+    ChildPaymentsJumps.request(child);
+    MobileShellRequests.open(_parentRole, _paymentsSlug);
+  }
+  else if (child == null && me.availableRoles.contains(_studentRole) && !me.hasParentalResponsibility)
+  {
+    MobileShellRequests.open(_studentRole, _paymentsSlug);
+  }
+  else if (child == null)
+  {
+    OwnPageJumps.requestPayments();
+    MobileShellRequests.open(me.activeRole, kMobileOwnPageSlug);
+  }
+}
+
 void _openWeek(MeResponse me, NotificationItem item, WeekJumpChannel jumps, String slug)
 {
   final String? role = calendarRoleFor(me, kWeekRoles[item.kind]!);

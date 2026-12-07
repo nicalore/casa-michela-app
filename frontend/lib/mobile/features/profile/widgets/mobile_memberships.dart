@@ -4,14 +4,22 @@ import 'package:intl/intl.dart';
 
 import '../../../../core/language/app_language.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../features/people/models/annual_renewal_item.dart';
 import '../../../../features/people/models/membership_item.dart';
 import '../../../../features/people/models/person_item.dart';
 import '../../../../features/people/tabs/person_memberships_tab.dart'
     show kNoMembershipsMessage, membershipStatusLabel, revokedMembershipLabel;
+import '../../../../features/people/utils/renewal_strings.dart';
 import '../../../../features/people/widgets/person_detail_widgets.dart' show DetailRowData;
+import '../../../../services/api_service.dart';
+import '../../../../shared/widgets/whole_words.dart';
+import '../../../shared/mobile_line_breaks.dart';
 import '../../../shared/mobile_palette.dart';
 import '../../../shared/widgets/mobile_current_card.dart';
 import '../../../shared/widgets/mobile_glass_panel.dart';
+import '../../../shared/widgets/mobile_gold_button.dart';
+import '../../../shared/widgets/mobile_nav_sheet.dart';
+import '../../notifications/mobile_notification_destinations.dart' show openMobileRenewalPayments;
 import 'mobile_detail_card.dart';
 
 final DateFormat _dateFormat = DateFormat('dd/MM/yyyy');
@@ -94,7 +102,7 @@ class MobileMembershipYearsCard extends StatelessWidget
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (current != null) ...[
-            MobileDetailRows(rows: [_renewal(current)]),
+            MobileDetailRows(rows: [_renewal(current, renewing: renewalYearOf(person) != null)]),
             const SizedBox(height: 12),
           ],
           if (years.isEmpty)
@@ -106,11 +114,21 @@ class MobileMembershipYearsCard extends StatelessWidget
     );
   }
 
-  static DetailRowData _renewal(MembershipItem membership)
+  // In January, while the new year waits to be renewed, the deadline is gold.
+  static DetailRowData _renewal(MembershipItem membership, {required bool renewing})
   {
-    final DateTime deadline = membership.renewalDeadline;
+    final String label = tr('Rinnovo entro', 'Renew by');
+    final String deadline = _dateFormat.format(membership.renewalDeadline);
 
-    return DetailRowData(tr('Rinnovo entro', 'Renew by'), _dateFormat.format(deadline));
+    if (!renewing)
+    {
+      return DetailRowData(label, deadline);
+    }
+
+    return DetailRowData.drawn(
+      label,
+      Text(deadline, style: mobileFactValueStyle().copyWith(color: AppTheme.modifiedAccent, fontWeight: FontWeight.w800)),
+    );
   }
 }
 
@@ -277,6 +295,98 @@ class _NoMemberships extends StatelessWidget
           fontWeight: FontWeight.w500,
           fontStyle: FontStyle.italic,
           color: MobilePalette.mutedText,
+        ),
+      ),
+    );
+  }
+}
+
+// January, the new year not renewed yet: a glass card saying so. «RINNOVA» waits under the years.
+class MobileMembershipRenewal extends StatelessWidget
+{
+  final PersonItem person;
+
+  // The reader's own record, or a child's.
+  final bool own;
+
+  const MobileMembershipRenewal({super.key, required this.person, required this.own});
+
+  @override
+  Widget build(BuildContext context)
+  {
+    final int? year = renewalYearOf(person);
+
+    if (year == null)
+    {
+      return const SizedBox.shrink();
+    }
+
+    return MobileGlassPanel(
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      borderRadius: const BorderRadius.all(Radius.circular(22)),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(shape: BoxShape.circle, gradient: AppTheme.goldGradient),
+            child: const Icon(Icons.autorenew_rounded, size: 24, color: Colors.white),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: WholeWords(
+              child: Text(
+                withoutOrphans(
+                  renewalNotice(year, own ? RenewalReader.own : RenewalReader.child, name: person.firstName),
+                ),
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  height: 1.35,
+                  color: AppTheme.modifiedAccent,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// «RINNOVA» on the sea under the years: the person's «Pagamenti», where it is paid.
+class MobileMembershipRenewButton extends StatelessWidget
+{
+  final PersonItem person;
+
+  // The reader's own record, or a child's.
+  final bool own;
+
+  final bool tablet;
+
+  const MobileMembershipRenewButton({super.key, required this.person, required this.own, required this.tablet});
+
+  // A pupil answered for reads their own renewal, the family pays it.
+  bool get _paysHere => !own || !(ApiService().lastKnownIdentity?.hasParentalResponsibility ?? false);
+
+  @override
+  Widget build(BuildContext context)
+  {
+    if (renewalYearOf(person) == null || !_paysHere)
+    {
+      return const SizedBox.shrink();
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Center(
+        child: SizedBox(
+          width: tablet ? MobileNavSheet.tabletWidth : double.infinity,
+          child: MobileGoldButton(
+            label: kRenewEnrolmentLabel,
+            icon: Icons.autorenew_rounded,
+            onPressed: () => openMobileRenewalPayments(child: own ? null : person.fiscalCode),
+          ),
         ),
       ),
     );

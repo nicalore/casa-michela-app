@@ -35,6 +35,7 @@ _SELF_PAYER: Final[str] = "SELF_PAYER"
 CHOOSABLE: Final[dict[NotificationKindEnum, frozenset[str]]] = {
     NotificationKindEnum.BOOKINGS_CLOSED: frozenset({"ADMIN"}),
     NotificationKindEnum.BOOKINGS_REOPENED: frozenset({"ADMIN"}),
+    NotificationKindEnum.IN_APP_PAYMENT: frozenset({"ADMIN"}),
     NotificationKindEnum.CALENDAR_PUBLISHED: frozenset({"PARENT", "STUDENT"}),
     NotificationKindEnum.CONVOCATION: frozenset({"TEACHER"}),
     NotificationKindEnum.ARRIVAL_REMINDER: frozenset({"TEACHER"}),
@@ -86,6 +87,10 @@ CHOOSABLE: Final[dict[NotificationKindEnum, frozenset[str]]] = {
     NotificationKindEnum.PAYMENT_RECORDED: frozenset({"PARENT", _SELF_PAYER}),
     NotificationKindEnum.PAYMENT_REVOKED: frozenset({"PARENT", _SELF_PAYER}),
     NotificationKindEnum.TARIFF_CHANGED: frozenset({"PARENT", _SELF_PAYER}),
+    # Every member with a page to pay it from, and the parents of pupils.
+    NotificationKindEnum.ANNUAL_RENEWAL: frozenset(
+        {"ADMIN", "TEACHER", "PARENT", _SELF_PAYER, "PSYCHOLOGIST"},
+    ),
 }
 
 

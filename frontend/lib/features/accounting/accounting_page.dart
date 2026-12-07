@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../core/constants/app_dimensions.dart';
 import '../../core/layout/app_breakpoints.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/rome_clock.dart';
 import '../../services/api_service.dart';
 import '../../shared/widgets/app_page_container.dart';
 import '../../shared/widgets/app_section_rail.dart';
@@ -15,10 +16,12 @@ import '../../shared/widgets/app_top_bar.dart';
 import '../../shared/widgets/corner_glow.dart';
 import '../../shared/widgets/page_transition.dart';
 import '../../shared/widgets/page_watermark.dart';
+import '../people/utils/renewal_strings.dart';
 import 'models/opening_items.dart';
 import 'tabs/accounting_stats_tab.dart';
 import 'tabs/opening_tab.dart';
 import 'tabs/payments_month_tab.dart';
+import 'tabs/renewals_tab.dart';
 import 'tabs/student_hours_tab.dart';
 import 'tabs/student_month_tab.dart';
 import 'tabs/teacher_hours_tab.dart';
@@ -40,6 +43,10 @@ const int _toSettle = 5;
 const int _statistics = 6;
 const int _openingTeachers = 7;
 const int _openingPupils = 8;
+const int _renewals = 9;
+
+// January only: last year's members still to renew, first in the rail.
+bool get _renewalsOpen => romeNow().month == 1;
 
 // Rail order of the summaries; the initial set-up comes first while it is open.
 const List<int> _summaries = [
@@ -84,6 +91,10 @@ class _AccountingPageState extends State<AccountingPage> with SectionVisits
 
   AccountingOpening? _opening = _knownOpening;
 
+  // Still to renew, for the badge; kept too. Unknown until read.
+  static int? _knownRenewalsLeft;
+  int? _renewalsLeft = _knownRenewalsLeft;
+
   bool get _openingShown
   {
     final AccountingOpening? opening = _opening;
@@ -91,13 +102,23 @@ class _AccountingPageState extends State<AccountingPage> with SectionVisits
     return opening != null && !opening.closed;
   }
 
-  List<int> get _order => [if (_openingShown) ...[_openingTeachers, _openingPupils], ..._summaries];
+  List<int> get _order => [
+        if (_renewalsOpen) _renewals,
+        if (_openingShown) ...[_openingTeachers, _openingPupils],
+        ..._summaries,
+      ];
 
   List<RailGroup> get _groups
   {
     final AccountingOpening? opening = _opening;
+    final int? left = _renewalsLeft;
 
     return [
+      if (_renewalsOpen)
+        RailGroup(
+          entries: [kRenewalsEntry],
+          trailing: {if (left != null) kRenewalsEntry: _LeftBadge(left)},
+        ),
       if (opening != null && _openingShown)
         RailGroup(
           title: kOpeningGroup,
@@ -130,6 +151,33 @@ class _AccountingPageState extends State<AccountingPage> with SectionVisits
     AccountingJumps.teacherHours.asked.addListener(_jump);
     AccountingJumps.studentHours.asked.addListener(_jumpToStudents);
     unawaited(_loadOpening());
+
+    if (_renewalsOpen)
+    {
+      unawaited(_loadRenewals());
+    }
+  }
+
+  Future<void> _loadRenewals() async
+  {
+    try
+    {
+      _renewalsChanged((await ApiService().getRenewals()).left);
+    }
+    catch (_)
+    {
+      // No badge; the tab says what went wrong.
+    }
+  }
+
+  void _renewalsChanged(int left)
+  {
+    _knownRenewalsLeft = left;
+
+    if (mounted && left != _renewalsLeft)
+    {
+      setState(() => _renewalsLeft = left);
+    }
   }
 
   Future<void> _loadOpening() async
@@ -234,6 +282,9 @@ class _AccountingPageState extends State<AccountingPage> with SectionVisits
             : const SizedBox.shrink(),
         _openingSection(OpeningSide.teachers, _openingTeachers),
         _openingSection(OpeningSide.pupils, _openingPupils),
+        visitedSections.contains(_renewals)
+            ? RenewalsTab(shown: _selectedSection == _renewals, onLeftChanged: _renewalsChanged)
+            : const SizedBox.shrink(),
       ],
     );
   }
@@ -342,7 +393,7 @@ class _AccountingPageState extends State<AccountingPage> with SectionVisits
   }
 }
 
-// How many are left beside a set-up entry; a tick once they are all confirmed.
+// How many are left beside a set-up or renewals entry; a tick once none is.
 class _LeftBadge extends StatelessWidget
 {
   final int left;

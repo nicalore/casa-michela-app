@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.membership import Membership, MembershipRevocationEnum
+from app.services.membership_window import lapse_day
 
 # Half-open [first, after); a renewal before the lapse carries the run on.
 EnrolledSpan = tuple[date, date]
@@ -38,7 +39,7 @@ def year_spans(rows: Iterable[YearRow]) -> dict[int, EnrolledSpan]:
     newer_start: date | None = None
 
     for row in sorted(rows, key=lambda item: item.year, reverse=True):
-        after = row.end_date + timedelta(days=row.renewal_period_days)
+        after = lapse_day(row.end_date, row.renewal_period_days)
 
         if newer_start is not None:
             after = min(after, newer_start)

@@ -1,6 +1,7 @@
 // A member's «Pagamenti» tab as GET /people/{tax_code}/payments sends it: a pupil's tariff, everyone's fees.
 
 import '../../../core/utils/json_parsing.dart';
+import 'annual_renewal_item.dart';
 import '../../../core/utils/rome_clock.dart';
 
 class StudentTariffItem
@@ -512,6 +513,9 @@ class StudentPaymentsItem
   // Since when an administrator blocked the pupil's bookings; null while they may book.
   final DateTime? bookingsBlockedSince;
 
+  // January: the new year's fees, while the year before is enrolled and this one is not yet.
+  final AnnualRenewalItem? renewal;
+
   const StudentPaymentsItem({
     this.student = true,
     this.readOnly = false,
@@ -537,6 +541,7 @@ class StudentPaymentsItem
     this.paysInApp = false,
     this.payingInApp = false,
     this.bookingsBlockedSince,
+    this.renewal,
   });
 
   // Until the set-up says how the pupil stood, nothing but the fees is paid here.
@@ -642,6 +647,9 @@ class StudentPaymentsItem
       paysInApp: json['pays_in_app'] as bool? ?? false,
       payingInApp: json['paying_in_app'] as bool? ?? false,
       bookingsBlockedSince: parseInstant(json['bookings_blocked_at'])?.toLocal(),
+      renewal: json['annual_renewal'] == null
+          ? null
+          : AnnualRenewalItem.fromJson(json['annual_renewal'] as Map<String, dynamic>),
     );
   }
 }

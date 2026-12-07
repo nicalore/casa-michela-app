@@ -10,6 +10,7 @@ from pywebpush import WebPushException, webpush_async
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import fake_today
 from app.core.config import settings
 from app.db.session import AsyncSessionLocal
 from app.models.push_device import PushDevice
@@ -134,6 +135,11 @@ async def forget_ended_sessions(db: AsyncSession, now: datetime) -> None:
 
 # Every push of the batch; returns the addresses given up on, browsers' and apps' alike.
 async def send_batch(batch: PushBatch) -> list[str]:
+    if fake_today.ACTIVE:
+        logger.info("FAKE_TODAY: pushes kept home")
+
+        return []
+
     return [
         *await send(batch.web),
         *await fcm.send(batch.android),

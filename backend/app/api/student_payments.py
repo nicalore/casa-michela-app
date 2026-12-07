@@ -22,6 +22,8 @@ from app.repositories.person_repository import PersonRepository
 from app.schemas.student_payments import (
     AheadData,
     AheadStatusResponse,
+    AnnualRenewalData,
+    AnnualRenewalResponse,
     BalanceStepResponse,
     BookingsBlockPreview,
     CheckoutData,
@@ -42,6 +44,8 @@ from app.schemas.student_payments import (
     TariffChangeData,
 )
 from app.services import (
+    annual_renewal,
+    annual_renewal_notices,
     bookings_block,
     online_payments,
     payment_notices,
@@ -86,7 +90,16 @@ router = APIRouter(prefix="/people", tags=["student-payments"])
 Admin = Annotated[IdentityContext, Depends(require_role("ADMIN"))]
 Reader = Annotated[
     IdentityContext,
-    Depends(require_role("ADMIN", "TEACHER", "PARENT", "STUDENT")),
+    Depends(
+        require_role(
+            "ADMIN",
+            "TEACHER",
+            "PARENT",
+            "STUDENT",
+            "PSYCHOLOGIST",
+            "COURSE_PARTICIPANT",
+        ),
+    ),
 ]
 
 # A database integer: anything larger would fail in the driver, not as a 404.
@@ -439,6 +452,25 @@ def _history_row(row: HistoryRow) -> HistoryRowResponse:
     )
 
 
+# January: the new year's fees, while the year before is enrolled and this one
+# is not yet.
+async def _annual_renewal(
+    db: AsyncSession,
+    member: Member,
+) -> AnnualRenewalResponse | None:
+    due = await annual_renewal.due_renewal(db, member.memberships, now_in_rome().date())
+
+    if due is None:
+        return None
+
+    return AnnualRenewalResponse(
+        year=due.year,
+        membership_cents=due.membership_cents,
+        insurance_cents=due.insurance_cents,
+        until=due.until,
+    )
+
+
 async def _response(db: AsyncSession, member: Member) -> StudentPaymentsResponse:
     student = await db.get(Student, member.tax_code) is not None
     blocked = await bookings_block.blocked_at(db, member.tax_code) if student else None
@@ -502,6 +534,7 @@ async def _response(db: AsyncSession, member: Member) -> StudentPaymentsResponse
     opening = found.opening if found is not None else None
     opening_day = found.opening_day if found is not None else None
     weekend_rate = found.rates.weekend_online_cents if found is not None else None
+    renewal = await _annual_renewal(db, member)
 
     if payment is None:
         return StudentPaymentsResponse(
@@ -526,6 +559,7 @@ async def _response(db: AsyncSession, member: Member) -> StudentPaymentsResponse
             history=history,
             bookings_blocked_at=blocked,
             tariff_to_agree_since=agree,
+            annual_renewal=renewal,
         )
 
     current_id = payment.tariff.id
@@ -626,10 +660,11 @@ async def _response(db: AsyncSession, member: Member) -> StudentPaymentsResponse
         history=history,
         bookings_blocked_at=blocked,
         tariff_to_agree_since=agree,
+        annual_renewal=renewal,
     )
 
 
-# A teacher's or a parent's own: their annual fees alone, read only.
+# A member's own, but a family's: their annual fees alone, read only.
 async def _fees_response(
     db: AsyncSession,
     member: Member,
@@ -646,6 +681,8 @@ async def _fees_response(
 
     return StudentPaymentsResponse(
         student=False,
+        paying_in_app=await online_payments.paying(db, member.tax_code, now_in_rome()),
+        annual_renewal=await _annual_renewal(db, member),
         opening=None,
         opening_day=None,
         read_only=True,
@@ -696,8 +733,9 @@ def _view_of(identity: IdentityContext, tax_code: str) -> ReaderView:
     if _family(identity, tax_code):
         return "ALL"
 
-    # A teacher's or a parent's own: their annual fees.
-    if own and not identity.roles.isdisjoint({"TEACHER", "PARENT"}):
+    # Any other member's own: their annual fees; a pupil answered for leaves them
+    # to the family.
+    if _renews_own(identity, tax_code):
         return "FEES"
 
     raise HTTPException(
@@ -717,13 +755,24 @@ async def student_payments(
     member = await _member_or_404(db, code)
 
     if view == "FEES":
-        return await _fees_response(db, member)
+        response = await _fees_response(db, member)
+    else:
+        response = await _response(db, member)
 
-    response = await _response(db, member)
     family = _family(identity, code) and not identity.reads_everything
+    # Their own January renewal anyone pays in the app, administrators too.
+    renews = _renews_own(identity, code) and response.annual_renewal is not None
 
     return response.model_copy(
-        update={"pays_in_app": family and online_payments.available()},
+        update={"pays_in_app": (family or renews) and online_payments.available()},
+    )
+
+
+# A member's own January renewal, paid in the app; a pupil answered for leaves it
+# to the family.
+def _renews_own(identity: IdentityContext, tax_code: str) -> bool:
+    return tax_code == identity.tax_code and not (
+        "STUDENT" in identity.roles and identity.answered_for
     )
 
 
@@ -751,6 +800,7 @@ async def _saved(
         by=identity.tax_code,
     )
     await renewal_reminders.after_payment(db, member.tax_code, now_in_rome())
+    await annual_renewal_notices.after_renewal(db, member.tax_code, now_in_rome())
     await db.commit()
     background.add_task(
         push.deliver,
@@ -841,8 +891,18 @@ async def checkout(
     background: BackgroundTasks,
 ) -> CheckoutResponse:
     code = tax_code.upper()
+    family = _family(identity, code)
+    renewal_alone = payload.annual_renewal and not (
+        payload.hours
+        or payload.fee_ids
+        or payload.balance_ids
+        or payload.renewal
+        or payload.ahead_minutes
+        or payload.weekend_ahead_minutes
+    )
 
-    if not _family(identity, code):
+    # Families pay anything; any other member only their own January renewal.
+    if not family and not (renewal_alone and _renews_own(identity, code)):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=tr(*_FORBIDDEN_ERROR),
@@ -864,14 +924,23 @@ async def checkout(
 
     payer = await db.get(Person, identity.tax_code)
     pupil = await db.get(Person, code)
-    parent = "PARENT" in identity.roles and code in identity.child_tax_codes
+    # A child's, or the parent's own fees: the family's «Pagamenti».
+    parent = "PARENT" in identity.roles and (
+        code in identity.child_tax_codes or not _family(identity, code)
+    )
+    # A member's own page, or the family's «Pagamenti».
+    home = (
+        payload.return_path
+        if payload.return_path is not None
+        else f"{'/parent' if parent else '/student'}/payments"
+    )
     row, url = await online_payments.start_checkout(
         db,
         tax_code=code,
         payer_tax_code=identity.tax_code,
         payer_email=payer.email if payer is not None else None,
         pupil_name=f"{pupil.first_name} {pupil.last_name}" if pupil else "",
-        home="/parent" if parent else "/student",
+        home=home,
         choice=payload,
         now=now_in_rome(),
     )
@@ -880,6 +949,35 @@ async def checkout(
     background.add_task(push.deliver, push.queued(db))
 
     return CheckoutResponse(id=row.id, url=url)
+
+
+# January: the new year from 1 January, both its fees paid whole.
+@router.post(
+    "/{tax_code}/payments/annual-renewal",
+    response_model=StudentPaymentsResponse,
+)
+async def renew_year(
+    tax_code: str,
+    payload: AnnualRenewalData,
+    db: DbSession,
+    identity: Admin,
+    background: BackgroundTasks,
+) -> StudentPaymentsResponse:
+    await lock_account(db, tax_code.upper())
+    member = await _member_or_404(db, tax_code.upper())
+    await online_payments.close_open(db, member.tax_code, now_in_rome())
+    before = await payment_notices.paid_items(db, member.tax_code)
+    await annual_renewal.renew_year(
+        db,
+        member.tax_code,
+        membership_cents=payload.membership_cents,
+        insurance_cents=payload.insurance_cents,
+        payment=payload.payment,
+        now=now_in_rome(),
+    )
+    await db.refresh(member, ["memberships"])
+
+    return await _saved(db, member, identity, background, before)
 
 
 # Renewing is paying: the package or month bought starts when the running one ends.
