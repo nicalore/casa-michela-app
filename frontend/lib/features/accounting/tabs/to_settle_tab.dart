@@ -31,12 +31,15 @@ import '../../people/utils/payments_strings.dart'
         balanceDueSince,
         balanceTitleOf,
         feeDueSince,
+        feeTitle,
         hoursText,
         kHoursTitles,
         kPaymentsSection,
         kSettleLabel,
         kSettled,
-        lessonDaysText;
+        kWaitingFeeTitle,
+        lessonDaysText,
+        packageTitle;
 import '../../people/widgets/student_payment_dialogs.dart' show confirmOverInAppPayment, showSettleDialog;
 import '../accounting_page.dart';
 import '../models/to_settle_items.dart';
@@ -85,6 +88,16 @@ String _itemLabel(OwedItem item)
     return '${item.kind == 'MEMBERSHIP_FEE' ? kMembershipFee : kInsuranceFee} ${item.year ?? ''}'.trim();
   }
 
+  // Bought and not paid: the package or the fee itself.
+  if (item.isPurchase)
+  {
+    final DateTime? month = item.month;
+
+    return item.kind == 'PACKAGE'
+        ? packageTitle(item.packageHours ?? 0)
+        : (month == null ? kWaitingFeeTitle : feeTitle(month));
+  }
+
   // Hours never split: "1h 30m" stays on one line.
   final String hours = hoursText(item.minutes ?? 0).replaceAll(' ', '\u00A0');
 
@@ -103,6 +116,11 @@ String _itemPeriod(OwedItem item)
   if (item.isFee)
   {
     return feeDueSince(item.first);
+  }
+
+  if (item.isPurchase)
+  {
+    return item.kind == 'PACKAGE' ? balanceDueSince(item.first) : feeDueSince(item.first);
   }
 
   if (item.opening)

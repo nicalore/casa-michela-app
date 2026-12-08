@@ -127,17 +127,19 @@ class TariffChangeData(StudentTariffData):
     starts_on: date | None = None
     # From next month rather than this one, where months decide.
     next_month: bool = False
-    # A package or a monthly fee paid now; null: not paid, nothing bought.
+    # A package or a monthly fee paid now; null: bought all the same, its price owed.
     payment: PaymentData | None = None
     # The package or fee paid in part: the money received.
     paid_cents: int | None = Field(None, gt=0, le=_MAX_AMOUNT_CENTS)
 
 
 # A pupil back among the collaborators: what still runs is kept, or a tariff
-# starts on the return day, its package or fee paid now or not.
+# starts on the return day, its package or fee paid now or owed; or, from
+# Iscrizioni, the rate is left to agree until it is set.
 class ReturnTariffData(BaseModel):
     keep: bool = False
     tariff: StudentTariffData | None = None
+    to_agree: bool = False
     # A monthly fee from next month rather than this one.
     next_month: bool = False
     payment: PaymentData | None = None
@@ -147,7 +149,9 @@ class ReturnTariffData(BaseModel):
 
     @model_validator(mode="after")
     def _keep_or_tariff(self) -> Self:
-        if self.keep == (self.tariff is not None):
+        chosen = [self.keep, self.tariff is not None, self.to_agree]
+
+        if chosen.count(True) != 1 or (self.to_agree and not self.activate):
             raise ValueError(tr(*_KEEP_OR_TARIFF_ERROR))
 
         return self
@@ -201,20 +205,29 @@ class SettlementsData(BaseModel):
         default_factory=list,
         max_length=_MAX_FEES,
     )
+    # Packages and months bought and not paid.
+    purchase_ids: list[Annotated[int, Field(ge=1, le=2**31 - 1)]] = Field(
+        default_factory=list,
+        max_length=_MAX_FEES,
+    )
     payment: PaymentData
     # A part payment: the money received, which pays the items in order (fees
-    # whole, then hours, then balances); what it leaves of the last is a balance.
+    # whole, then hours, purchases and balances); what it leaves of the last is
+    # a balance.
     paid_cents: int | None = Field(None, gt=0, le=_MAX_AMOUNT_CENTS)
 
     @model_validator(mode="after")
     def _something_once(self) -> Self:
-        if not self.hours and not self.fee_ids and not self.balance_ids:
+        chosen = self.hours or self.fee_ids or self.balance_ids or self.purchase_ids
+
+        if not chosen:
             raise ValueError(tr(*_NOTHING_CHOSEN_ERROR))
 
         _refuse_twice(
             [choice.hours_kind for choice in self.hours],
             self.fee_ids,
             self.balance_ids,
+            self.purchase_ids,
         )
 
         return self
@@ -224,8 +237,9 @@ def _refuse_twice(
     kinds: list[HoursKindEnum],
     fee_ids: list[int],
     balance_ids: list[int],
+    purchase_ids: list[int],
 ) -> None:
-    for chosen in (kinds, fee_ids, balance_ids):
+    for chosen in (kinds, fee_ids, balance_ids, purchase_ids):
         if len(set(chosen)) != len(chosen):
             raise ValueError(tr(*_CHOSEN_TWICE_ERROR))
 
@@ -250,6 +264,11 @@ class CheckoutData(BaseModel):
     )
     # Balances paid whole: families never pay in part.
     balance_ids: list[Annotated[int, Field(ge=1, le=2**31 - 1)]] = Field(
+        default_factory=list,
+        max_length=_MAX_FEES,
+    )
+    # Packages and months bought and not paid, paid whole.
+    purchase_ids: list[Annotated[int, Field(ge=1, le=2**31 - 1)]] = Field(
         default_factory=list,
         max_length=_MAX_FEES,
     )
@@ -285,6 +304,7 @@ class CheckoutData(BaseModel):
             self.hours
             or self.fee_ids
             or self.balance_ids
+            or self.purchase_ids
             or self.renewal
             or self.annual_renewal
             or self.ahead_minutes
@@ -298,6 +318,7 @@ class CheckoutData(BaseModel):
             [choice.hours_kind for choice in self.hours],
             self.fee_ids,
             self.balance_ids,
+            self.purchase_ids,
         )
 
         return self
@@ -373,8 +394,8 @@ class AheadStatusResponse(BaseModel):
 
 class MonthStateResponse(BaseModel):
     month: date
-    # PART_PAID: paid in part, the rest still owed.
-    state: Literal["PAID", "PART_PAID", "DUE", "NONE"]
+    # PART_PAID: paid in part, the rest still owed; UNPAID: bought and not paid.
+    state: Literal["PAID", "PART_PAID", "UNPAID", "DUE", "NONE"]
 
 
 class HistoryLessonResponse(BaseModel):

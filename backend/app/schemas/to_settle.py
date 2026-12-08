@@ -16,6 +16,9 @@ class OwedItemResponse(BaseModel):
         "MEMBERSHIP_FEE",
         "INSURANCE_FEE",
         "BALANCE",
+        # A package or a month's fee bought and not paid.
+        "PACKAGE",
+        "MONTH",
     ]
     # Null while the pupil's initial set-up is still to do.
     cents: int | None

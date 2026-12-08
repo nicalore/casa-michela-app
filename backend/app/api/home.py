@@ -163,10 +163,16 @@ def _payment_figures(
         used_minutes=None if package is None else package.used_minutes,
         month_paid=status.month_paid,
         month_part_paid=status.month_paid and month.start in part.months,
+        month_not_paid=states.get(month.start) == "UNPAID",
         package_part_paid=(
             package is not None
             and package.running
             and package.payment_id in part.payments
+        ),
+        package_not_paid=(
+            package is not None
+            and package.running
+            and any(item.id == package.payment_id for item in status.unpaid)
         ),
         month_due=states.get(month.start) == "DUE",
         paid_minutes=max(done - due, 0),

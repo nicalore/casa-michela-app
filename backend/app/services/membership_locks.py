@@ -191,7 +191,9 @@ async def paid_spans(
     )
 
     for paid_on, month in payments.tuples():
-        days.add(paid_on)
+        # Bought and not paid: its month or its lessons lock it.
+        if paid_on is not None:
+            days.add(paid_on)
 
         if month is not None:
             months.add(month.replace(day=1))

@@ -23,10 +23,14 @@ from app.services.bilingual import Bilingual
 from app.services.membership_fees import FEES_NOW_ERROR, first_fees
 from app.services.payment_balances import pay_enrolment
 from app.services.student_payments import (
+    MONTH_NOT_PAID_ERROR,
     MONTH_PART_PAID_ERROR,
+    buy,
     first_tariffs,
+    month_not_paid,
     month_part_paid,
     renew,
+    renew_unpaid,
     student_payment_status,
 )
 
@@ -203,13 +207,18 @@ async def _new_tariff(
     db.add(row)
     await db.flush()
 
-    if not tariff.paid:
+    if tariff.kind == TariffKindEnum.HOURLY:
         return None
 
-    paid = PaymentData(
-        paid_on=today,
-        payment_method=payload.payment_method,
-        payment_method_other=payload.payment_method_other,
+    # Not paid: the package or fee is bought all the same, its price owed.
+    paid = (
+        PaymentData(
+            paid_on=today,
+            payment_method=payload.payment_method,
+            payment_method_other=payload.payment_method_other,
+        )
+        if tariff.paid
+        else None
     )
     running = (await student_payment_status(db, tax_code, now)).status
 
@@ -222,7 +231,21 @@ async def _new_tariff(
                 else _MONTH_PAID_ERROR
             )
 
+            if month_not_paid(running, today.replace(day=1)):
+                refusal = MONTH_NOT_PAID_ERROR
+
             raise _refused(status.HTTP_409_CONFLICT, refusal.for_request())
+
+        if paid is None:
+            await renew_unpaid(
+                db,
+                tax_code,
+                tariff.amount_cents,
+                tariff.package_hours,
+                now,
+            )
+
+            return None
 
         return await renew(
             db,
@@ -238,20 +261,20 @@ async def _new_tariff(
     # Bought now, used from the row's first day: a fee then pays its first month.
     package = tariff.kind == TariffKindEnum.PACKAGE
     kind = StudentPaymentKindEnum.PACKAGE if package else StudentPaymentKindEnum.MONTH
-    payment = StudentPayment(
-        student_tax_code=tax_code,
+    payment = await buy(
+        db,
+        tax_code,
+        paid,
+        today,
+        None,
         kind=kind,
         tariff_id=row.id,
         package_hours=tariff.package_hours if package else None,
         amount_cents=tariff.amount_cents,
-        paid_on=paid.paid_on,
-        payment_method=paid.payment_method,
-        payment_method_other=paid.payment_method_other,
     )
-    db.add(payment)
-    await db.flush()
 
-    return payment
+    # Only what is paid now may be paid in part, with the fees.
+    return payment if paid is not None else None
 
 
 async def re_enroll(

@@ -153,10 +153,17 @@ class PupilPaymentFiguresItem
   // The package running was paid in part, the rest still owed.
   final bool packagePartPaid;
 
+  // The package running was bought and not paid, owed whole.
+  final bool packageNotPaid;
+
+  // This month's fee bought, paid or not.
   final bool monthPaid;
 
   // Paid in part, its balance still owed.
   final bool monthPartPaid;
+
+  // Bought and not paid, owed whole.
+  final bool monthNotPaid;
 
   // Owed this month, not just unpaid.
   final bool monthDue;
@@ -173,8 +180,10 @@ class PupilPaymentFiguresItem
     this.packageMinutes,
     this.usedMinutes,
     this.packagePartPaid = false,
+    this.packageNotPaid = false,
     this.monthPaid = false,
     this.monthPartPaid = false,
+    this.monthNotPaid = false,
     this.monthDue = false,
     this.paidMinutes = 0,
     this.dueMinutes = 0,
@@ -201,8 +210,10 @@ class PupilPaymentFiguresItem
       packageMinutes: json['package_minutes'] as int?,
       usedMinutes: json['used_minutes'] as int?,
       packagePartPaid: json['package_part_paid'] as bool? ?? false,
+      packageNotPaid: json['package_not_paid'] as bool? ?? false,
       monthPaid: json['month_paid'] as bool? ?? false,
       monthPartPaid: json['month_part_paid'] as bool? ?? false,
+      monthNotPaid: json['month_not_paid'] as bool? ?? false,
       monthDue: json['month_due'] as bool? ?? false,
       paidMinutes: json['paid_minutes'] as int? ?? 0,
       dueMinutes: json['due_minutes'] as int? ?? 0,

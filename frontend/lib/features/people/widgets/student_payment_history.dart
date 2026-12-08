@@ -825,7 +825,7 @@ class _PaymentDetailsState extends State<_PaymentDetails>
     return AppDialogFooter.single(
       maxWidth: _cancelFooterWidth,
       AppGradientButton(
-        label: kCancelPaymentLabel,
+        label: row.isUnpaidPurchase ? (row.isPackage ? kCancelPackageLabel : kCancelFeeLabel) : kCancelPaymentLabel,
         icon: Icons.undo_rounded,
         gradient: AppTheme.dangerGradient,
         accent: AppTheme.trialDangerText,

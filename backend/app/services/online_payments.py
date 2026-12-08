@@ -187,7 +187,9 @@ def _bought_title(payment: StudentPayment) -> Bilingual:
     if payment.kind == StudentPaymentKindEnum.PACKAGE:
         return _package_title(payment.package_hours or 0)
 
-    assert payment.month is not None
+    # A first fee waiting for a package to end has no month yet.
+    if payment.month is None:
+        return Bilingual("Quota mensile", "Monthly fee")
 
     return _fee_title(payment.month)
 
@@ -287,6 +289,13 @@ async def _record(
         name = balance_title(await balance_origin(db, balance)).for_request()
         items.append(Item(name, balance.amount_cents))
         recorded.append(balance)
+
+    # Packages and months bought and not paid, whole.
+    for payment_id in choice.purchase_ids:
+        bought = await payments_service.unpaid_purchase(db, tax_code, payment_id)
+        await payments_service.pay_purchase(db, bought, paid, today)
+        items.append(Item(_bought_title(bought).for_request(), bought.amount_cents))
+        recorded.append(bought)
 
     for fee_id in choice.fee_ids:
         fee = await settle_fee(db, tax_code, fee_id, paid, today)

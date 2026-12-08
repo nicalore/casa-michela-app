@@ -26,6 +26,7 @@ from app.models.service import Service
 from app.models.staff import CollaborationTypeEnum, Staff
 from app.models.student import CertificationTypeEnum, Student
 from app.models.student_payment import StudentPayment
+from app.models.student_tariff import TariffKindEnum
 from app.models.study_program import StudyProgram
 from app.models.teacher import Teacher
 from app.models.teacher_service import TeacherService
@@ -41,7 +42,7 @@ from app.services.membership_fees import FEES_NOW_ERROR, enrolled_year, first_fe
 from app.services.payment_balances import pay_enrolment
 from app.services.role_service import RoleService
 from app.services.standard_tariffs import standard_tariff
-from app.services.student_payments import first_tariffs, renew
+from app.services.student_payments import first_tariffs, renew, renew_unpaid
 
 _ROLE_PARENT: Final[str] = "GENITORE"
 _ROLE_MEMBER: Final[str] = "ASSOCIATO"
@@ -417,6 +418,20 @@ async def create_person_from_wizard(
                     member,
                     student_data.tariff,
                     year is not None,
+                    now,
+                )
+            # Not paid: bought all the same while enrolled, its price owed.
+            elif (
+                student_data.tariff is not None
+                and student_data.tariff.kind != TariffKindEnum.HOURLY
+                and year is not None
+            ):
+                await db.flush()
+                await renew_unpaid(
+                    db,
+                    member.tax_code,
+                    student_data.tariff.amount_cents,
+                    student_data.tariff.package_hours,
                     now,
                 )
 

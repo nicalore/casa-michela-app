@@ -1500,6 +1500,10 @@ class _SettleDialogState extends State<_SettleDialog>
       for (final (index, item) in _items.indexed)
         if (item.balance != null && _ticked[index].isNotEmpty) item.balance!.balanceId!,
     ];
+    final List<int> purchases = [
+      for (final (index, item) in _items.indexed)
+        if (item.purchase != null && _ticked[index].isNotEmpty) item.purchase!.paymentId!,
+    ];
 
     setState(() => _saving = true);
 
@@ -1510,6 +1514,7 @@ class _SettleDialogState extends State<_SettleDialog>
         hours: hours,
         feeIds: fees,
         balanceIds: balances,
+        purchaseIds: purchases,
         payment: payment,
         paidCents: paid.cents,
       ),
@@ -2044,7 +2049,10 @@ Future<StudentPaymentsItem?> showReturnTariffDialog({
   );
 }
 
-// «Pagato / Non pagato» over the payment's fields: not paid, the package or fee waits for a renewal.
+// The rate left to agree when a pupil comes back: set from Pagamenti, and paid, later.
+String get _toAgreeChoice => tr('Da concordare', 'To be agreed');
+
+// «Pagato / Non pagato» over the payment's fields: not paid, the package or fee runs, its price owed.
 List<Widget> paidOrNotBlock({
   required String title,
   required bool fee,
@@ -2266,6 +2274,11 @@ class _ReturnDialogState extends State<_ReturnDialog>
 
   bool get _sameKind => _kind != null && _kind == _tariff?.kind;
 
+  // From Iscrizioni with nothing running, the rate may wait: set from Pagamenti, and paid, later.
+  bool get _mayWait => !widget.toAgree && !_running;
+
+  bool get _waits => _choice == _toAgreeChoice;
+
   @override
   void initState()
   {
@@ -2298,6 +2311,7 @@ class _ReturnDialogState extends State<_ReturnDialog>
   List<String> get _options => [
         for (final String label in kTariffChoices)
           if (!_running || kTariffKinds[label] != _tariff?.kind) label,
+        if (_mayWait) _toAgreeChoice,
       ];
 
   // Kinds turned off for the level; the pupil's own kind stays theirs.
@@ -2312,7 +2326,7 @@ class _ReturnDialogState extends State<_ReturnDialog>
 
     return {
       for (final String option in _options)
-        if (kTariffKinds[option] != _tariff?.kind && !standard.enabled(kTariffKinds[option]!))
+        if (kTariffKinds[option] case final String kind when kind != _tariff?.kind && !standard.enabled(kind))
           option: tariffOffFor(_payments.schoolLevel),
     };
   }
@@ -2560,8 +2574,9 @@ class _ReturnDialogState extends State<_ReturnDialog>
   {
     final String? kind = _kind;
     final bool asks = _asks;
+    final bool waits = asks && _waits;
 
-    if (asks && kind == null)
+    if (asks && kind == null && !waits)
     {
       setState(() => _choiceError = kRequiredField);
 
@@ -2572,8 +2587,9 @@ class _ReturnDialogState extends State<_ReturnDialog>
     Map<String, dynamic>? payment;
     ({int? cents})? part = (cents: null);
 
-    if (asks)
+    if (asks && !waits)
     {
+      // Not paid: the package or the fee runs all the same, its price owed.
       final bool paid = _paymentTitle != null && _paid;
 
       conditions = _conditions.read(package: kind == 'PACKAGE');
@@ -2603,6 +2619,7 @@ class _ReturnDialogState extends State<_ReturnDialog>
         taxCode: widget.person.fiscalCode,
         activate: !widget.toAgree,
         keep: !asks,
+        toAgree: waits,
         kind: asks ? kind : null,
         amountCents: conditions?.$1,
         packageHours: conditions?.$2,

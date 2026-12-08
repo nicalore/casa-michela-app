@@ -2,7 +2,8 @@
 
 class OwedItem
 {
-  // HOURLY, OVER_PACKAGE, OVER_FEE, WEEKEND_ONLINE, or MEMBERSHIP_FEE, INSURANCE_FEE.
+  // HOURLY, OVER_PACKAGE, OVER_FEE, WEEKEND_ONLINE, MEMBERSHIP_FEE, INSURANCE_FEE, BALANCE,
+  // or PACKAGE, MONTH: bought and not paid, owed whole.
   final String kind;
 
   // Null while the pupil's initial set-up is still to do.
@@ -25,7 +26,7 @@ class OwedItem
   // Every minute comes from the initial set-up.
   final bool opening;
 
-  // Balances: what it is of (an hours' line, a purchase or a fee), with the purchase's figures.
+  // Balances: what it is of (an hours' line, a purchase or a fee), with the purchase's figures; a purchase's own.
   final String? balanceOf;
   final int? packageHours;
   final DateTime? month;
@@ -49,6 +50,7 @@ class OwedItem
 
   bool get isFee => kind == 'MEMBERSHIP_FEE' || kind == 'INSURANCE_FEE';
   bool get isBalance => kind == 'BALANCE';
+  bool get isPurchase => kind == 'PACKAGE' || kind == 'MONTH';
 
   factory OwedItem.fromJson(Map<String, dynamic> json)
   {

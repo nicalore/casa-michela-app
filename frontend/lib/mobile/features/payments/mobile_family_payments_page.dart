@@ -1232,7 +1232,7 @@ class _MonthCell extends StatelessWidget
         color: switch (state)
         {
           MonthState.paid => AppTheme.paidSurface,
-          MonthState.partPaid || MonthState.due => AppTheme.modifiedAccentSurface,
+          MonthState.partPaid || MonthState.unpaid || MonthState.due => AppTheme.modifiedAccentSurface,
           MonthState.none => AppTheme.quietSurface,
         },
         borderRadius: BorderRadius.circular(12),
@@ -1256,6 +1256,7 @@ class _MonthCell extends StatelessWidget
               switch (state)
               {
                 MonthState.paid || MonthState.partPaid => Icons.check_rounded,
+                MonthState.unpaid => Icons.warning_amber_rounded,
                 _ => Icons.autorenew_rounded,
               },
               size: tablet ? 16 : 14,
@@ -1268,6 +1269,7 @@ class _MonthCell extends StatelessWidget
                 {
                   MonthState.paid => kMonthPaid,
                   MonthState.partPaid => kMonthPartShort,
+                  MonthState.unpaid => kMonthUnpaidShort,
                   _ => kFeeNotPaid,
                 },
                 maxLines: 1,

@@ -321,6 +321,7 @@ class FamilyPayChoice
     final List<Map<String, dynamic>> hours = [];
     final List<int> fees = [];
     final List<int> balances = [];
+    final List<int> purchases = [];
 
     for (var i = 0; i < items.length; i++)
     {
@@ -329,6 +330,7 @@ class FamilyPayChoice
       final HoursLineItem? line = item.line;
       final int? feeId = item.fee?.feeId;
       final int? balanceId = item.balance?.balanceId;
+      final int? purchaseId = item.purchase?.paymentId;
 
       if (days.isEmpty)
       {
@@ -351,6 +353,10 @@ class FamilyPayChoice
       {
         balances.add(balanceId);
       }
+      else if (purchaseId != null)
+      {
+        purchases.add(purchaseId);
+      }
     }
 
     return {
@@ -358,6 +364,7 @@ class FamilyPayChoice
       'fee_ids': fees,
       // Always whole: families never pay in part.
       'balance_ids': balances,
+      'purchase_ids': purchases,
       'renewal': renewalTicked && renewal != null,
       'annual_renewal': enrolmentTicked && enrolment != null,
       'ahead_minutes': aheadCents > 0 ? aheadMinutes : null,

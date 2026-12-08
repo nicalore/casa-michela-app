@@ -134,6 +134,22 @@ async def debtors(db: AsyncSession, now: datetime) -> list[Debtor]:
             )
             owing.since = min(owing.since, days[0])
 
+        # Bought and not paid: owed whole since the day it was bought.
+        for payment in status.unpaid:
+            bought = payment.created_at.astimezone(_ROME).date()
+            owing = debtor(tax_code)
+            owing.items.append(
+                OwedItem(
+                    payment.kind.value,
+                    payment.price_cents,
+                    bought,
+                    bought,
+                    package_hours=payment.package_hours,
+                    month=payment.month,
+                ),
+            )
+            owing.since = min(owing.since, bought)
+
     fees = await db.scalars(
         select(MembershipFee)
         .where(MembershipFee.paid_on.is_(None))

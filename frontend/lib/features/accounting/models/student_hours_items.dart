@@ -8,6 +8,8 @@ enum StudentSituationKind
   packageEnded,
   monthPaid,
   monthPartPaid,
+  // Bought and not paid; monthUnpaid: not bought.
+  monthNotPaid,
   monthUnpaid,
   settle,
   paid,
@@ -26,6 +28,7 @@ StudentSituationKind _situationKind(String text)
     'PACKAGE_ENDED' => StudentSituationKind.packageEnded,
     'MONTH_PAID' => StudentSituationKind.monthPaid,
     'MONTH_PART_PAID' => StudentSituationKind.monthPartPaid,
+    'MONTH_NOT_PAID' => StudentSituationKind.monthNotPaid,
     'MONTH_UNPAID' => StudentSituationKind.monthUnpaid,
     'SETTLE' => StudentSituationKind.settle,
     'PAID' => StudentSituationKind.paid,
@@ -62,6 +65,9 @@ class StudentSituation
   // The package or the hours ahead it draws on were paid in part, the rest owed.
   final bool partPaid;
 
+  // The package it draws on was bought and not paid, owed whole.
+  final bool unpaid;
+
   const StudentSituation({
     required this.kind,
     required this.tariffKind,
@@ -71,6 +77,7 @@ class StudentSituation
     required this.renewed,
     required this.costCents,
     this.partPaid = false,
+    this.unpaid = false,
   });
 
   factory StudentSituation.fromJson(Map<String, dynamic> json)
@@ -84,15 +91,17 @@ class StudentSituation
       renewed: json['renewed'] as bool,
       costCents: json['cost_cents'] as int,
       partPaid: json['part_paid'] as bool? ?? false,
+      unpaid: json['unpaid'] as bool? ?? false,
     );
   }
 
   // Teal in order, gold for what is to pay or renew.
   bool get isDue => switch (kind)
   {
-    StudentSituationKind.packageLeft || StudentSituationKind.aheadLeft => partPaid,
+    StudentSituationKind.packageLeft || StudentSituationKind.aheadLeft => partPaid || unpaid,
     StudentSituationKind.packageEnded ||
     StudentSituationKind.monthPartPaid ||
+    StudentSituationKind.monthNotPaid ||
     StudentSituationKind.monthUnpaid ||
     StudentSituationKind.settle ||
     StudentSituationKind.partPaid ||

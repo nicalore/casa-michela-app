@@ -1,6 +1,6 @@
 import '../../people/models/person_face.dart';
 import '../../people/utils/payments_strings.dart'
-    show hoursLineUnit, hoursText, kAheadExhaustedBadge, kExhaustedBadge, kFeePartPaidCell, leftLabel;
+    show hoursLineUnit, hoursText, kAheadExhaustedBadge, kExhaustedBadge, kFeeNotPaidCell, kFeePartPaidCell, leftLabel;
 import '../utils/accounting_strings.dart';
 import 'teacher_month_items.dart';
 import '../utils/opening_strings.dart' show kOpeningPending;
@@ -16,6 +16,8 @@ enum StudentStandingKind
   packageEnded,
   monthPaid,
   monthPartPaid,
+  // Bought and not paid; monthUnpaid: not bought.
+  monthNotPaid,
   monthUnpaid,
   settle,
   settled,
@@ -33,6 +35,7 @@ StudentStandingKind _standingKind(String text)
     'PACKAGE_ENDED' => StudentStandingKind.packageEnded,
     'MONTH_PAID' => StudentStandingKind.monthPaid,
     'MONTH_PART_PAID' => StudentStandingKind.monthPartPaid,
+    'MONTH_NOT_PAID' => StudentStandingKind.monthNotPaid,
     'MONTH_UNPAID' => StudentStandingKind.monthUnpaid,
     'SETTLE' => StudentStandingKind.settle,
     'SETTLED' => StudentStandingKind.settled,
@@ -98,6 +101,7 @@ class StudentStanding
       StudentStandingKind.monthPaid => (text: monthPaidSituation(month), below: null, badge: null, ahead: false, due: false),
       // What is left of the fee comes first, the fee under it.
       StudentStandingKind.monthPartPaid => (text: kFeePartPaidCell, below: null, badge: null, ahead: false, due: false),
+      StudentStandingKind.monthNotPaid => (text: kFeeNotPaidCell, below: null, badge: null, ahead: false, due: false),
       StudentStandingKind.monthUnpaid => (text: monthUnpaidSituation(month), below: null, badge: null, ahead: false, due: true),
       StudentStandingKind.settle => (text: toSettleAmount(dueCents), below: null, badge: null, ahead: false, due: true),
       StudentStandingKind.settled => (text: kNothingToSettle, below: null, badge: null, ahead: false, due: false),

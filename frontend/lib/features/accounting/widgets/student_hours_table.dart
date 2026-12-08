@@ -15,7 +15,9 @@ import '../../people/utils/payments_strings.dart'
         kAheadExhaustedBadge,
         kCostColumn,
         kExhaustedBadge,
+        kFeeNotPaid,
         kHoursPartPaid,
+        kPackageNotPaid,
         kPackagePartPaid,
         kTariffKindLabels,
         leftLabel,
@@ -479,7 +481,7 @@ class _Situation extends StatelessWidget
     {
       StudentSituationKind.packageLeft => (
           text: leftLabel(minutes),
-          below: situation.partPaid ? kPackagePartPaid : null,
+          below: situation.partPaid ? kPackagePartPaid : (situation.unpaid ? kPackageNotPaid : null),
           badge: situation.renewed ? kRenewalBadge : null,
           ahead: false,
         ),
@@ -491,6 +493,7 @@ class _Situation extends StatelessWidget
         ),
       StudentSituationKind.monthPaid => (text: monthPaidSituation(day), below: null, badge: null, ahead: false),
       StudentSituationKind.monthPartPaid => (text: kPartPaidSituation, below: feeTitle(day), badge: null, ahead: false),
+      StudentSituationKind.monthNotPaid => (text: kFeeNotPaid, below: feeTitle(day), badge: null, ahead: false),
       StudentSituationKind.monthUnpaid => (text: monthUnpaidSituation(day), below: null, badge: null, ahead: false),
       StudentSituationKind.settle => (text: kToSettleSituation, below: null, badge: null, ahead: false),
       StudentSituationKind.paid => (text: kPaidSituation, below: null, badge: null, ahead: false),

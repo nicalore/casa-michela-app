@@ -34,6 +34,16 @@ const double _chipIconGap = 6;
 // Each figure's share of a stretched card.
 const double _stretchedFigureWidth = 96;
 
+const EdgeInsets _stretchedPadding = EdgeInsets.fromLTRB(24, 16, 24, 16);
+
+// A divider of the stretched row with its gaps.
+const double _stretchedDivider = 24 + 1 + 20;
+
+// Narrower than this the side column breaks words and cuts names, so the card stacks instead.
+const double _sideMinWidth = 240;
+const double _roomSectionMinWidth = 200;
+const double _roomSectionDivider = 20 + 1 + 20;
+
 // Large enough for a photo to be recognised.
 const double _phoneFace = 48;
 const double _tabletFace = 56;
@@ -57,8 +67,38 @@ class MobileConvocationCard extends StatelessWidget
     this.note,
   });
 
+  // The least the side column needs: room sections sit side by side there.
+  double _sideNeed(BuildContext context)
+  {
+    final int sections = call.changesRoom ? call.rooms.length : 1;
+    final double need = sections < 2
+        ? _sideMinWidth
+        : sections * _roomSectionMinWidth + (sections - 1) * _roomSectionDivider;
+
+    return MediaQuery.textScalerOf(context).scale(need);
+  }
+
   @override
   Widget build(BuildContext context)
+  {
+    if (!stretched)
+    {
+      return _buildCard(stretched: false);
+    }
+
+    // A lying foldable is too narrow for the stretched row.
+    return LayoutBuilder(
+      builder: (context, constraints)
+      {
+        final MobileBandCard wide = _buildCard(stretched: true);
+        final bool fits = wide.stretchedSideWidth(context, constraints.maxWidth) >= _sideNeed(context);
+
+        return fits ? wide : _buildCard(stretched: false);
+      },
+    );
+  }
+
+  MobileBandCard _buildCard({required bool stretched})
   {
     final hull = call.hull;
     final room = call.room;
@@ -375,6 +415,65 @@ class MobileBandCard extends StatelessWidget
     this.stretched = false,
   });
 
+  TextStyle get _nameStyle => GoogleFonts.plusJakartaSans(
+        fontSize: tablet ? 20 : 17,
+        fontWeight: FontWeight.w800,
+        height: 1.2,
+        color: AppTheme.trialOceanText,
+      );
+
+  TextStyle get _eyebrowStyle => GoogleFonts.plusJakartaSans(
+        fontSize: tablet ? 12.5 : 11.5,
+        fontWeight: FontWeight.w800,
+        letterSpacing: 1.6,
+        color: AppTheme.trialTealDeepText,
+      );
+
+  TextStyle get _hoursStyle => GoogleFonts.plusJakartaSans(
+        fontSize: tablet ? 36 : 31,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -0.6,
+        height: 1.2,
+        color: AppTheme.trialInk,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      );
+
+  // What the stretched row leaves the chips and footer at [width]; must match build.
+  double stretchedSideWidth(BuildContext context, double width)
+  {
+    final TextStyle ambient = DefaultTextStyle.of(context).style;
+    final TextScaler scaler = MediaQuery.textScalerOf(context);
+
+    double measure(String text, TextStyle style)
+    {
+      final TextPainter painter = TextPainter(
+        text: TextSpan(text: text, style: ambient.merge(style)),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+
+      final double measured = painter.width.ceilToDouble();
+
+      painter.dispose();
+
+      return measured;
+    }
+
+    final String? name = this.name;
+    final double headline = [
+      if (name != null) measure(name, _nameStyle),
+      measure(eyebrow.toUpperCase(), _eyebrowStyle),
+      measure(hours, _hoursStyle),
+    ].reduce((a, b) => a > b ? a : b);
+
+    return width -
+        _stretchedPadding.horizontal -
+        headline -
+        2 * _stretchedDivider -
+        figures.length * _stretchedFigureWidth;
+  }
+
   Widget _buildHeadline()
   {
     final String? name = this.name;
@@ -384,38 +483,12 @@ class MobileBandCard extends StatelessWidget
       mainAxisSize: MainAxisSize.min,
       children: [
         if (name != null) ...[
-          Text(
-            name,
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: tablet ? 20 : 17,
-              fontWeight: FontWeight.w800,
-              height: 1.2,
-              color: AppTheme.trialOceanText,
-            ),
-          ),
+          Text(name, style: _nameStyle),
           const SizedBox(height: 6),
         ],
-        Text(
-          eyebrow.toUpperCase(),
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: tablet ? 12.5 : 11.5,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 1.6,
-            color: AppTheme.trialTealDeepText,
-          ),
-        ),
+        Text(eyebrow.toUpperCase(), style: _eyebrowStyle),
         const SizedBox(height: 2),
-        Text(
-          hours,
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: tablet ? 36 : 31,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.6,
-            height: 1.2,
-            color: AppTheme.trialInk,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
+        Text(hours, style: _hoursStyle),
       ],
     );
   }
@@ -534,7 +607,7 @@ class MobileBandCard extends StatelessWidget
       );
 
       return MobileGlassPanel(
-        padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
+        padding: _stretchedPadding,
         borderRadius: const BorderRadius.all(Radius.circular(_radius)),
         child: lead == null
             ? row

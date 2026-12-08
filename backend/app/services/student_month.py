@@ -45,6 +45,8 @@ StandingKind = Literal[
     "PACKAGE_ENDED",
     "MONTH_PAID",
     "MONTH_PART_PAID",
+    # The month's fee bought and not paid.
+    "MONTH_NOT_PAID",
     "MONTH_UNPAID",
     "SETTLE",
     "SETTLED",
@@ -233,6 +235,7 @@ def standing_of(
     owed_cents: int = 0,
     *,
     fee_part_paid: bool = False,
+    fee_not_paid: bool = False,
 ) -> Standing:
     if status is None:
         return Standing("NONE")
@@ -261,6 +264,9 @@ def standing_of(
 
     if row.kind == TariffKindEnum.MONTHLY:
         if status.month_paid:
+            if fee_not_paid:
+                return Standing("MONTH_NOT_PAID", due_cents=due)
+
             return Standing(
                 "MONTH_PART_PAID" if fee_part_paid else "MONTH_PAID",
                 due_cents=due,
@@ -303,7 +309,10 @@ def _standing(ledger: _Ledger, day: date) -> Standing:
     if not ledger.tariffs:
         return Standing("TO_AGREE" if agreeing else "NONE")
 
-    payments = [item for item in ledger.payments if item.paid_on <= day]
+    # Bought and not paid: held as it is now.
+    payments = [
+        item for item in ledger.payments if item.paid_on is None or item.paid_on <= day
+    ]
     kept = {item.id for item in payments}
     settled: dict[int, int] = defaultdict(int)
 
@@ -338,13 +347,26 @@ def _standing(ledger: _Ledger, day: date) -> Standing:
         for item in payments
     )
 
+    fee_not_paid = any(
+        item.unpaid
+        and item.kind == StudentPaymentKindEnum.MONTH
+        and item.month == day.replace(day=1)
+        for item in payments
+    )
+
     if agreeing:
         return Standing(
             "TO_AGREE",
             due_cents=owed if status is None else status.due_cents + owed,
         )
 
-    return standing_of(status, payments, owed, fee_part_paid=fee_part_paid)
+    return standing_of(
+        status,
+        payments,
+        owed,
+        fee_part_paid=fee_part_paid,
+        fee_not_paid=fee_not_paid,
+    )
 
 
 def _part(
@@ -429,10 +451,14 @@ def _parts(
                 for item in packages
                 if any(month <= day < end for day in timeline.covered.get(item.id, []))
             ]
-            picked = used or [item for item in packages if month <= item.paid_on < end]
+            picked = used or [
+                item
+                for item in packages
+                if item.paid_on is not None and month <= item.paid_on < end
+            ]
 
             if picked:
-                package = max(picked, key=lambda item: (item.paid_on, item.id))
+                package = max(picked, key=lambda item: (item.paid_on or end, item.id))
 
                 return package.price_cents, package.package_hours
 

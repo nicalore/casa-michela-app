@@ -123,6 +123,7 @@ async def paid_items(
 ) -> dict[Item, int]:
     payments = select(StudentPayment).where(
         StudentPayment.student_tax_code == tax_code,
+        StudentPayment.paid_on.is_not(None),
     )
     fees = select(MembershipFee).where(
         MembershipFee.member_tax_code == tax_code,

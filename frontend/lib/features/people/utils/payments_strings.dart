@@ -91,14 +91,17 @@ String get kPackageUsedUp => tr('Esaurito', 'Used up');
 String get kFeePartPaid => tr('Pagata parzialmente', 'Partly paid');
 String get kHoursPartPaid => tr('Pagate parzialmente', 'Partly paid');
 String get kPackagePartPaid => tr('Pagato parzialmente', 'Partly paid');
+// Bought «Non pagato»: running, owed whole.
+String get kPackageNotPaid => tr('Non pagato', 'Not paid');
 
 // The children's table, where no label says what the value is about; the status card says the last too.
 String get kFeePaidCell => tr('Quota pagata', 'Fee paid');
 String get kFeePartPaidCell => tr('Quota pagata parzialmente', 'Fee partly paid');
 String get kPackagePartPaidCell => tr('Pacchetto pagato parzialmente', 'Package partly paid');
+String get kPackageNotPaidCell => tr('Pacchetto non pagato', 'Package not paid');
 String get kFeeNotPaidCell => tr('Quota non pagata', 'Fee not paid');
 
-String get kNoActivePackage => tr('Nessun pacchetto attivo', 'No active package');
+String get kNoActivePackage => tr('Nessuna tariffa attiva', 'No active fare');
 
 // After the hours of each line to settle.
 String hoursLineUnit(String kind, int minutes)
@@ -122,6 +125,9 @@ String get kChangeRateLabel => tr('CAMBIA COSTO ORARIO', 'CHANGE HOURLY COST');
 String get kSettleLabel => tr('SALDA', 'SETTLE');
 String get kPayAheadLabel => tr('PAGA IN ANTICIPO', 'PAY IN ADVANCE');
 String get kCancelPaymentLabel => tr('REVOCA PAGAMENTO', 'REVOKE PAYMENT');
+// A package or a month bought and not paid: nothing paid to revoke, the purchase goes.
+String get kCancelPackageLabel => tr('REVOCA PACCHETTO', 'REVOKE PACKAGE');
+String get kCancelFeeLabel => tr('REVOCA QUOTA', 'REVOKE FEE');
 String get kConfirmCancelLabel => tr('REVOCA', 'REVOKE');
 
 // The confirm button of the change windows; the renewal's is «RINNOVA».
@@ -135,9 +141,12 @@ String get kPackageQueuedReason => tr(
 );
 String get kMonthQueuedReason => tr('Prossimo mese già pagato.', 'Next month already paid.');
 String get kMonthQueuedPartReason => tr('Prossimo mese già pagato parzialmente.', 'Next month already partly paid.');
+String get kMonthQueuedUnpaidReason => tr('Prossimo mese già preso, ancora da pagare.', 'Next month already taken, still due.');
 
 // A month of the strip paid in part: the word under it, where words fit.
 String get kMonthPartShort => tr('Parziale', 'Partial');
+// Bought and not paid: running, owed whole.
+String get kMonthUnpaidShort => tr('Da pagare', 'Due');
 
 // [startsOn] null: the new one waits for the package, or the hours paid ahead, to end.
 String changeQueuedReason(DateTime? startsOn, {bool ahead = false})
@@ -342,6 +351,12 @@ String cancelPaymentMessage(PaymentHistoryRow row)
 {
   // The sign never parts from its figure at a line's end.
   String kept(int cents) => formatAmount(cents).replaceAll(' ', '\u00A0');
+
+  // Bought and not paid: nothing to give back, the hours done under it go back to the hour.
+  if (row.isUnpaidPurchase)
+  {
+    return _unpaidPurchaseRevoked(row);
+  }
 
   final String amount = kept(row.amountCents);
   // Paid in part: the balance it left goes with it.
@@ -776,11 +791,59 @@ String settleItemWords({String? hoursKind, PaymentHistoryRow? row})
   return switch (row?.kind ?? hoursKind)
   {
     'MEMBERSHIP_FEE' || 'INSURANCE_FEE' => feeItemWords(row!.kind, row.year),
+    'PACKAGE' => (row!.packageHours ?? 0) == 1
+        ? tr('il pacchetto di 1 ora', 'the package of 1 hour')
+        : tr('il pacchetto di ${row.packageHours} ore', 'the package of ${row.packageHours} hours'),
+    'MONTH' => row!.month == null
+        ? tr('la quota mensile', 'the monthly fee')
+        : tr('la quota di ${formatMonthName(row.month!)}', 'the ${formatMonthName(row.month!)} fee'),
     'OVER_PACKAGE' => tr('le ore oltre il pacchetto', 'the hours over the package'),
     'OVER_FEE' => tr('le ore oltre la quota', 'the hours over the fee'),
     'WEEKEND_ONLINE' => tr('le ore online nel weekend', 'the online hours at the weekend'),
     _ => tr('le ore svolte', 'the hours done'),
   };
+}
+
+// «Il pacchetto di 18 ore non pagato verrà revocato: le 3h 30m già svolte dovranno essere saldate come pagamento a ore.»
+String _unpaidPurchaseRevoked(PaymentHistoryRow row)
+{
+  final int hours = row.packageHours ?? 0;
+  final DateTime? month = row.month;
+  final int done = row.lessons.fold(0, (sum, lesson) => sum + lesson.minutes);
+  final String doneText = hoursText(done).replaceAll(' ', '\u00A0');
+
+  final String what = row.isPackage
+      ? tr(
+          hours == 1 ? 'Il pacchetto di 1 ora non pagato verrà revocato' : 'Il pacchetto di $hours ore non pagato verrà revocato',
+          hours == 1 ? 'The unpaid 1-hour package will be revoked' : 'The unpaid $hours-hour package will be revoked',
+        )
+      : month == null
+          ? tr('La quota mensile non pagata verrà revocata', 'The unpaid monthly fee will be revoked')
+          : tr(
+              'La quota di ${formatMonthName(month)} non pagata verrà revocata',
+              'The unpaid ${formatMonthName(month)} fee will be revoked',
+            );
+
+  if (done == 0)
+  {
+    return '$what.';
+  }
+
+  final String english = '$what: the $doneText already done will have to be settled by the hour.';
+
+  if (_hoursAndMinutes(done))
+  {
+    return tr('$what: le ore già svolte ($doneText) dovranno essere saldate a ore.', english);
+  }
+
+  if (_endsInMinutes(done))
+  {
+    return tr('$what: i $doneText già svolti dovranno essere saldati a ore.', english);
+  }
+
+  return _one(done)
+      ? tr('$what: la $doneText già svolta dovrà essere saldata a ore.', english)
+      : tr('$what: le $doneText già svolte dovranno essere saldate a ore.', english);
 }
 
 // An annual fee with its article, inside a refusal: «l’iscrizione 2026», «l’assicurazione 2026».

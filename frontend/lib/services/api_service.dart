@@ -2849,6 +2849,7 @@ class ApiService
     required String taxCode,
     required bool activate,
     bool keep = false,
+    bool toAgree = false,
     String? kind,
     int? amountCents,
     int? packageHours,
@@ -2859,6 +2860,7 @@ class ApiService
   {
     return _postStudentPayments(taxCode, 'return', {
       'keep': keep,
+      'to_agree': toAgree,
       'tariff': kind == null
           ? null
           : {'kind': kind, 'amount_cents': amountCents, 'package_hours': packageHours},
@@ -2877,6 +2879,7 @@ class ApiService
     required List<int> feeIds,
     required Map<String, dynamic> payment,
     List<int> balanceIds = const [],
+    List<int> purchaseIds = const [],
     int? paidCents,
   })
   {
@@ -2892,6 +2895,7 @@ class ApiService
       ],
       'fee_ids': feeIds,
       'balance_ids': balanceIds,
+      'purchase_ids': purchaseIds,
       'payment': payment,
       // A part payment: the money received pays the items in order, what it leaves is a balance.
       'paid_cents': paidCents,

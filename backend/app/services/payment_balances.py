@@ -620,6 +620,7 @@ async def pay_in_part(
     if paid >= whole:
         return
 
+    assert payment.paid_on is not None
     payment.whole_cents = whole
     payment.amount_cents = paid
     await db.flush()

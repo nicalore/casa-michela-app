@@ -37,6 +37,8 @@ class SettleItem
   final PaymentHistoryRow? fee;
   // What a part payment left: whole, like a fee.
   final PaymentHistoryRow? balance;
+  // A package or a month bought and not paid: whole too.
+  final PaymentHistoryRow? purchase;
 
   const SettleItem({
     required this.name,
@@ -46,6 +48,7 @@ class SettleItem
     this.days = const [],
     this.fee,
     this.balance,
+    this.purchase,
   });
 
   // Online at the weekend keeps its own rate.
@@ -53,8 +56,8 @@ class SettleItem
 
   int get count => line == null ? 1 : days.length;
 
-  // A fee or a balance: one amount, no days.
-  PaymentHistoryRow? get whole => fee ?? balance;
+  // A fee, a balance or a purchase: one amount, no days.
+  PaymentHistoryRow? get whole => fee ?? balance ?? purchase;
 
   // Membership and insurance, or a balance left of them: a part payment pays them first and whole.
   bool get isFee => fee != null || const {'MEMBERSHIP_FEE', 'INSURANCE_FEE'}.contains(balance?.balanceOf);
@@ -76,6 +79,9 @@ List<SettleItem> settleItemsOf(StudentPaymentsItem payments)
             line: line,
             days: _daysOf(line),
           ),
+    for (final PaymentHistoryRow row in payments.history)
+      if (row.isUnpaidPurchase)
+        SettleItem(name: historyTitle(row), title: historyTitle(row), period: historyLine(row), purchase: row),
     for (final PaymentHistoryRow row in payments.history)
       if (row.isBalance && !row.isPaid && row.balanceId != null)
         SettleItem(name: balanceTitle(row), title: balanceTitle(row), period: historyLine(row), balance: row),

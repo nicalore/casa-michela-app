@@ -44,8 +44,19 @@ class StudentPayment(CreatedAtMixin, Base):
 
     __table_args__ = (
         CheckConstraint(
-            "amount_cents > 0",
+            "amount_cents > 0 OR paid_on IS NULL",
             name="student_payment_amount_positive",
+        ),
+        CheckConstraint(
+            "(paid_on IS NULL) = (payment_method IS NULL)",
+            name="student_payment_paid_with_method",
+        ),
+        # Bought and not paid: a package or a month, nothing received yet.
+        CheckConstraint(
+            "paid_on IS NOT NULL OR (kind IN ('PACKAGE', 'MONTH') "
+            "AND amount_cents = 0 AND whole_cents IS NOT NULL "
+            "AND online_payment_id IS NULL)",
+            name="student_payment_unpaid_purchase",
         ),
         CheckConstraint(
             "(kind = 'PACKAGE') = (package_hours IS NOT NULL)",
@@ -134,11 +145,12 @@ class StudentPayment(CreatedAtMixin, Base):
     # rest is a balance.
     whole_cents: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
-    paid_on: Mapped[date] = mapped_column(Date, nullable=False)
+    # Null for a package or a month bought and not paid: it runs all the same.
+    paid_on: Mapped[date | None] = mapped_column(Date, nullable=True)
 
-    payment_method: Mapped[PaymentMethodEnum] = mapped_column(
+    payment_method: Mapped[PaymentMethodEnum | None] = mapped_column(
         SqlEnum(PaymentMethodEnum, name="payment_method_enum", create_type=False),
-        nullable=False,
+        nullable=True,
     )
 
     payment_method_other: Mapped[str | None] = mapped_column(
@@ -153,10 +165,14 @@ class StudentPayment(CreatedAtMixin, Base):
         nullable=True,
     )
 
-    # What it costs, paid whole or in part.
+    # What it costs, paid whole, in part or not at all.
     @property
     def price_cents(self) -> int:
         return self.whole_cents or self.amount_cents
+
+    @property
+    def unpaid(self) -> bool:
+        return self.paid_on is None
 
 
 # The minutes of a pupil's confirmed band a payment of hours settled. By day and

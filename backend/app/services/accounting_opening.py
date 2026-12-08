@@ -4,7 +4,7 @@ from datetime import date
 from typing import Final
 
 from fastapi import HTTPException, status
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.i18n import request_language, tr
@@ -230,6 +230,8 @@ def _in_force(rows: Sequence[StudentTariff], day: date) -> StudentTariff | None:
 
 
 def _paid(payment: StudentPayment) -> OpeningPaymentResponse:
+    assert payment.paid_on is not None and payment.payment_method is not None
+
     return OpeningPaymentResponse(
         paid_on=payment.paid_on,
         payment_method=payment.payment_method.value,
@@ -329,7 +331,7 @@ async def pupils_listed(
                         package_hours=tariff.package_hours,
                     )
                 ),
-                payment=None if bought is None else _paid(bought),
+                payment=None if bought is None or bought.unpaid else _paid(bought),
                 package_ended=ended,
                 left_minutes=0 if ended or not total else total - row.used_minutes,
                 due_minutes=row.due_minutes,
@@ -463,7 +465,11 @@ async def _opening_tariff(
         await db.scalars(
             select(StudentPayment).where(
                 StudentPayment.student_tax_code == tax_code,
-                StudentPayment.paid_on >= money_from,
+                # Bought later and not paid: held all the same.
+                or_(
+                    StudentPayment.paid_on >= money_from,
+                    StudentPayment.paid_on.is_(None),
+                ),
                 StudentPayment.tariff_id.in_([row.id for row in before]),
             ),
         )

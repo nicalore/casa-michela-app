@@ -261,6 +261,11 @@ HomeFigure _paymentFigure(PupilPaymentFiguresItem pay, HomeLink link)
   {
     if (pay.monthPaid)
     {
+      if (pay.monthNotPaid)
+      {
+        return figure(kind, kFeeNotPaid, owed: true, cell: kFeeNotPaidCell);
+      }
+
       return pay.monthPartPaid
           ? figure(kind, kFeePartPaid, owed: true, cell: kFeePartPaidCell)
           : figure(kind, kMonthPaid, cell: kFeePaidCell);
@@ -277,6 +282,11 @@ HomeFigure _paymentFigure(PupilPaymentFiguresItem pay, HomeLink link)
 
     if (left != null && left > 0)
     {
+      if (pay.packageNotPaid)
+      {
+        return figure(label, kPackageNotPaid, owed: true, cell: kPackageNotPaidCell);
+      }
+
       return pay.packagePartPaid
           ? figure(label, kPackagePartPaid, owed: true, cell: kPackagePartPaidCell)
           : figure(label, hoursText(left), unit: leftWord(left), time: true);

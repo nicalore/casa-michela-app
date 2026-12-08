@@ -88,8 +88,8 @@ class AheadStatusItem
   }
 }
 
-// partPaid: paid in part, the rest still owed.
-enum MonthState { paid, partPaid, due, none }
+// partPaid: paid in part, the rest still owed; unpaid: bought and not paid, owed whole.
+enum MonthState { paid, partPaid, unpaid, due, none }
 
 class MonthStateItem
 {
@@ -107,6 +107,7 @@ class MonthStateItem
       {
         'PAID' => MonthState.paid,
         'PART_PAID' => MonthState.partPaid,
+        'UNPAID' => MonthState.unpaid,
         'DUE' => MonthState.due,
         _ => MonthState.none,
       },
@@ -338,8 +339,11 @@ class PaymentHistoryRow
 
   bool get isPaid => paidOn != null;
   // The year's fees are part of the enrolment: never revoked.
-  bool get canCancel => isPaid &&
+  bool get canCancel => isUnpaidPurchase || isPaid &&
       (isFee ? feeId != null && !_feesInForce : (isBalance ? balanceId != null : paymentId != null));
+
+  // A package or a month bought «Non pagato»: running, its whole price owed.
+  bool get isUnpaidPurchase => (isPackage || isMonth) && !isPaid && paymentId != null;
 
   // The year's fees stay paid, and so do last year's while January can still renew it.
   bool get _feesInForce
@@ -572,12 +576,12 @@ class StudentPaymentsItem
     return null;
   }
 
-  // Whether this month's fee is paid, whole or in part, for a monthly tariff.
+  // Whether this month's fee is bought, paid whole, in part or not yet, for a monthly tariff.
   bool monthPaid(DateTime today)
   {
     final MonthState? state = monthState(today);
 
-    return state == MonthState.paid || state == MonthState.partPaid;
+    return state == MonthState.paid || state == MonthState.partPaid || state == MonthState.unpaid;
   }
 
   // The strip's state of the month [day] falls in; null outside the school year.

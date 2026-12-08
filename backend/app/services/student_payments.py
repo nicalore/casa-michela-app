@@ -119,6 +119,10 @@ MONTH_PART_PAID_ERROR: Final[Bilingual] = Bilingual(
     "La quota di questo mese è già pagata parzialmente.",
     "This month's fee is already partly paid.",
 )
+MONTH_NOT_PAID_ERROR: Final[Bilingual] = Bilingual(
+    "La quota di questo mese è già stata presa e non è pagata.",
+    "This month's fee is already taken and not paid.",
+)
 _DAY_REQUIRED_ERROR: Final[Bilingual] = Bilingual(
     "Manca il giorno.",
     "The day is missing.",
@@ -130,6 +134,14 @@ _DAY_TOO_EARLY_ERROR: Final[Bilingual] = Bilingual(
 _NOTHING_RUNNING_ERROR: Final[Bilingual] = Bilingual(
     "Non c'è più niente in corso da tenere: indica la tariffa.",
     "Nothing is running to keep any more: give the rate.",
+)
+_PURCHASE_PAID_ERROR: Final[Bilingual] = Bilingual(
+    "Questo pagamento è già stato registrato.",
+    "This payment is already recorded.",
+)
+_STILL_RUNNING_ERROR: Final[Bilingual] = Bilingual(
+    "C'è ancora qualcosa in corso: tienilo o cambia tariffa.",
+    "Something is still running: keep it or change the rate.",
 )
 _PAID_IN_FUTURE_ERROR: Final[Bilingual] = Bilingual(
     "La data del pagamento è nel futuro.",
@@ -169,7 +181,8 @@ _BEFORE_ACCOUNTS_ERROR: Final[Bilingual] = Bilingual(
 _LONGEST_WAIT: Final[timedelta] = timedelta(days=366)
 
 State = Literal["OK", "DUE", "RENEW"]
-MonthState = Literal["PAID", "DUE", "NONE"]
+# UNPAID: bought and not paid, its price owed.
+MonthState = Literal["PAID", "UNPAID", "DUE", "NONE"]
 Queued = Literal["PACKAGE", "MONTH", "CHANGE"]
 HistoryKind = Literal[
     "PACKAGE",
@@ -329,10 +342,14 @@ class PaymentStatus:
     queued_tariff: StudentTariff | None = None
     # Online hours at the weekend paid ahead, under any tariff.
     weekend_ahead: AheadStatus | None = None
+    # Packages and months bought and not paid: running, their price owed.
+    unpaid: list[StudentPayment] = field(default_factory=list)
 
     @property
     def due_cents(self) -> int:
-        return sum(line.cents for line in self.lines)
+        return sum(line.cents for line in self.lines) + sum(
+            item.price_cents for item in self.unpaid
+        )
 
     def line(self, kind: HoursKindEnum) -> HoursLine | None:
         return next((line for line in self.lines if line.kind == kind), None)
@@ -642,7 +659,7 @@ class _Walk:
                     lesson.minutes,
                     left_minutes=left - used,
                     exhausted=left == used,
-                    before_payment=lesson.day < package.paid_on,
+                    before_payment=_before(lesson.day, package),
                     opening=lesson.opening,
                 )
             )
@@ -681,7 +698,7 @@ class _Walk:
                     lesson.minutes,
                     left_minutes=left - used,
                     exhausted=left == used,
-                    before_payment=lesson.day < payment.paid_on,
+                    before_payment=_before(lesson.day, payment),
                     opening=lesson.opening,
                 )
             )
@@ -708,13 +725,18 @@ class _Walk:
             )
 
 
+# A lesson done before the payment that covers it; none before one not paid.
+def _before(day: date, payment: StudentPayment) -> bool:
+    return payment.paid_on is not None and day < payment.paid_on
+
+
 def _paid_ahead(
     payments: Sequence[StudentPayment],
     kind: StudentPaymentKindEnum,
 ) -> list[StudentPayment]:
     return sorted(
         (item for item in payments if item.kind == kind),
-        key=lambda item: (item.paid_on, item.id),
+        key=lambda item: (item.paid_on or date.min, item.id),
     )
 
 
@@ -909,7 +931,11 @@ def payment_history(
     )
     paid: list[HistoryRow] = []
 
-    newest = sorted(payments, key=lambda row: (row.paid_on, row.id), reverse=True)
+    newest = sorted(
+        payments,
+        key=lambda row: (row.paid_on or date.max, row.id),
+        reverse=True,
+    )
 
     for payment in newest:
         covered = _newest_first(walk.covered.get(payment.id, []))
@@ -920,7 +946,7 @@ def payment_history(
                     HistoryRow(
                         "PACKAGE",
                         payment,
-                        payment.amount_cents,
+                        payment.price_cents if payment.unpaid else payment.amount_cents,
                         covered,
                         package_hours=payment.package_hours,
                         state=states[payment.id],
@@ -945,7 +971,7 @@ def payment_history(
                 HistoryRow(
                     "MONTH",
                     payment,
-                    payment.amount_cents,
+                    payment.price_cents if payment.unpaid else payment.amount_cents,
                     covered,
                     month=month,
                     state="WAITING" if month is None else None,
@@ -1056,10 +1082,15 @@ def _status(
         month_paid = walk.month_paid(index, this_month)
         enrolled = enrolled_days(spans, this_month, month_after(this_month)) > 0
         renew = not month_paid and enrolled and this_month >= walk.first_month(index)
+        unpaid = {item.id for item in payments if item.unpaid}
         months = [
             (
                 month,
-                "PAID"
+                (
+                    "UNPAID"
+                    if walk.month_payment(index, month) in unpaid
+                    else "PAID"
+                )
                 if walk.month_paid(index, month)
                 else ("DUE" if month == this_month and renew else "NONE"),
             )
@@ -1084,7 +1115,11 @@ def _status(
         if not walk.waits_for_end(index):
             queued_starts_on = queued_tariff.starts_on
 
-    state: State = "RENEW" if renew else ("DUE" if lines else "OK")
+    unpaid = sorted(
+        (item for item in payments if item.unpaid),
+        key=lambda item: item.id,
+    )
+    state: State = "RENEW" if renew else ("DUE" if lines or unpaid else "OK")
 
     return PaymentStatus(
         tariff=row,
@@ -1101,6 +1136,7 @@ def _status(
         ahead=ahead,
         queued_tariff=queued_tariff,
         weekend_ahead=_ahead_left(walk.weekend_ahead, walk.weekend_left),
+        unpaid=unpaid,
     )
 
 
@@ -1383,7 +1419,11 @@ async def student_payment_status(
     )
     level = await school_level(db, tax_code)
     rates = await payment_rates(db, level)
-    last = max(payments, key=lambda row: (row.paid_on, row.id), default=None)
+    last = max(
+        (row for row in payments if row.paid_on is not None),
+        key=lambda row: (row.paid_on or date.min, row.id),
+        default=None,
+    )
     today = now.date()
     start = await pupil_start(db, tax_code)
 
@@ -1618,6 +1658,8 @@ SituationKind = Literal[
     "PACKAGE_ENDED",
     "MONTH_PAID",
     "MONTH_PART_PAID",
+    # The month's fee bought and not paid.
+    "MONTH_NOT_PAID",
     "MONTH_UNPAID",
     "SETTLE",
     "PAID",
@@ -1659,6 +1701,8 @@ class BandSituation:
     cost_cents: int = 0
     # The package or the hours ahead it draws on were paid in part, the rest owed.
     part_paid: bool = False
+    # The package it draws on was bought and is not paid.
+    unpaid: bool = False
 
 
 async def pupil_account(
@@ -1893,6 +1937,7 @@ def band_situation(
             minutes=after.left[running.id],
             renewed=begun_here and used_before,
             part_paid=running.id in account.part_paid.payments,
+            unpaid=running.unpaid,
         )
 
     if row.kind == TariffKindEnum.MONTHLY:
@@ -1900,6 +1945,11 @@ def band_situation(
 
         if not after.month_paid(after.current, month):
             return replace(base, kind="MONTH_UNPAID")
+
+        bought = after.month_payment(after.current, month)
+
+        if any(item.id == bought and item.unpaid for item in account.payments):
+            return replace(base, kind="MONTH_NOT_PAID")
 
         if month in account.part_paid.months:
             return replace(base, kind="MONTH_PART_PAID")
@@ -1963,6 +2013,37 @@ def _payment(
     )
 
 
+async def buy(
+    db: AsyncSession,
+    tax_code: str,
+    data: PaymentData | None,
+    today: date,
+    paid_cents: int | None,
+    *,
+    amount_cents: int,
+    **fields: object,
+) -> StudentPayment:
+    """A package or a month bought, paid whole or in part; not paid, it runs all
+    the same and its whole price is owed."""
+    if data is None:
+        payment = StudentPayment(
+            student_tax_code=tax_code,
+            amount_cents=0,
+            whole_cents=amount_cents,
+            **fields,
+        )
+    else:
+        payment = _payment(tax_code, data, today, amount_cents=amount_cents, **fields)
+
+    db.add(payment)
+    await db.flush()
+
+    if data is not None:
+        await paid_in_part(db, payment, paid_cents)
+
+    return payment
+
+
 async def _running(db: AsyncSession, tax_code: str, now: datetime) -> StudentPayments:
     payments = await student_payment_status(db, tax_code, now)
 
@@ -2005,9 +2086,17 @@ def _month_to_buy(
     if current.month_paid:
         refusal = MONTH_PART_PAID_ERROR if fee_part_paid else _MONTH_PAID_ERROR
 
+        if month_not_paid(current, this_month):
+            refusal = MONTH_NOT_PAID_ERROR
+
         raise _bad_request(refusal.for_request())
 
     return this_month
+
+
+def month_not_paid(current: PaymentStatus, month: date) -> bool:
+    """The month's fee bought and not paid."""
+    return dict(current.months or []).get(month) == "UNPAID"
 
 
 async def month_part_paid(db: AsyncSession, tax_code: str, month: date) -> bool:
@@ -2022,6 +2111,39 @@ async def renew(
     now: datetime,
 ) -> StudentPayment:
     """A package or a month bought again: renewing is paying."""
+    refuse_over_price(data.amount_cents, data.paid_cents)
+
+    return await _renewal(
+        db,
+        tax_code,
+        data.amount_cents,
+        data.package_hours,
+        data.payment,
+        data.paid_cents,
+        now,
+    )
+
+
+async def renew_unpaid(
+    db: AsyncSession,
+    tax_code: str,
+    amount_cents: int,
+    package_hours: int | None,
+    now: datetime,
+) -> StudentPayment:
+    """The first package or month at enrolment, not paid: it runs, its price owed."""
+    return await _renewal(db, tax_code, amount_cents, package_hours, None, None, now)
+
+
+async def _renewal(
+    db: AsyncSession,
+    tax_code: str,
+    amount_cents: int,
+    package_hours: int | None,
+    data: PaymentData | None,
+    paid_cents: int | None,
+    now: datetime,
+) -> StudentPayment:
     current = (await _running(db, tax_code, now)).status
     assert current is not None
     _refuse_queued(current)
@@ -2033,37 +2155,33 @@ async def renew(
 
     package = row.kind == TariffKindEnum.PACKAGE
 
-    if package != (data.package_hours is not None):
+    if package != (package_hours is not None):
         raise _bad_request(_PACKAGE_HOURS_ERROR.for_request())
 
-    refuse_over_price(data.amount_cents, data.paid_cents)
-
     if package:
-        payment = _payment(
+        return await buy(
+            db,
             tax_code,
-            data.payment,
+            data,
             today,
+            paid_cents,
             kind=StudentPaymentKindEnum.PACKAGE,
             tariff_id=row.id,
-            package_hours=data.package_hours,
-            amount_cents=data.amount_cents,
-        )
-    else:
-        payment = _payment(
-            tax_code,
-            data.payment,
-            today,
-            kind=StudentPaymentKindEnum.MONTH,
-            tariff_id=row.id,
-            month=_month_to_buy(current, today, current.month_paid),
-            amount_cents=data.amount_cents,
+            package_hours=package_hours,
+            amount_cents=amount_cents,
         )
 
-    db.add(payment)
-    await db.flush()
-    await paid_in_part(db, payment, data.paid_cents)
-
-    return payment
+    return await buy(
+        db,
+        tax_code,
+        data,
+        today,
+        paid_cents,
+        kind=StudentPaymentKindEnum.MONTH,
+        tariff_id=row.id,
+        month=_month_to_buy(current, today, current.month_paid),
+        amount_cents=amount_cents,
+    )
 
 
 def _starts_on(
@@ -2182,7 +2300,7 @@ async def change_tariff(
         await money_from(db),
         fee_part_paid=fee_part_paid,
     )
-    # Not paid: the tariff changes, nothing is bought.
+    # Not paid: the package or fee is bought all the same, its price owed.
     paid = data.kind != TariffKindEnum.HOURLY and data.payment is not None
     refuse_over_price(data.amount_cents if paid else None, data.paid_cents)
 
@@ -2196,11 +2314,13 @@ async def change_tariff(
     db.add(tariff)
     await db.flush()
 
-    if data.payment is not None and paid:
-        payment = _payment(
+    if data.kind != TariffKindEnum.HOURLY:
+        await buy(
+            db,
             tax_code,
             data.payment,
             today,
+            data.paid_cents,
             kind=(
                 StudentPaymentKindEnum.PACKAGE
                 if data.kind == TariffKindEnum.PACKAGE
@@ -2211,9 +2331,6 @@ async def change_tariff(
             package_hours=data.package_hours,
             amount_cents=data.amount_cents,
         )
-        db.add(payment)
-        await db.flush()
-        await paid_in_part(db, payment, data.paid_cents)
 
     return tariff
 
@@ -2250,7 +2367,9 @@ async def return_tariff(
     now: datetime,
 ) -> ReturnResult:
     """A pupil back among the collaborators: what runs is kept, or the tariff from
-    the return day; a change over what runs replaces it, and what was left goes."""
+    the return day; a change over what runs replaces it, and what was left goes.
+    Nothing running, the rate may be left to agree from today: it is set later.
+    A package or a fee not paid is bought all the same, its price owed."""
     today = now.date()
     agreed = (await agree_from(db, [tax_code])).get(tax_code)
     from_day = min(agreed, today) if agreed is not None else today
@@ -2267,15 +2386,25 @@ async def return_tariff(
 
         return ReturnResult(None, False)
 
+    if data.to_agree:
+        if running:
+            raise _conflict(_STILL_RUNNING_ERROR.for_request())
+
+        db.add(TariffToAgree(student_tax_code=tax_code, since=today))
+        await db.flush()
+
+        return ReturnResult(None, False)
+
     choice = data.tariff
     assert choice is not None
     kind = choice.kind
     package = kind == TariffKindEnum.PACKAGE
     monthly = kind == TariffKindEnum.MONTHLY
-    paid = data.payment is not None and kind != TariffKindEnum.HOURLY
+    bought = package or monthly
+    paid = data.payment is not None and bought
     refuse_over_price(choice.amount_cents if paid else None, data.paid_cents)
 
-    if paid:
+    if bought:
         await refuse_pending_pupil(db, tax_code)
 
     if current is not None:
@@ -2291,29 +2420,28 @@ async def return_tariff(
     this_month = today.replace(day=1)
     month = month_after(this_month) if monthly and data.next_month else this_month
 
-    # The same kind, nothing running: paying buys on the row on file, like a
+    purchase = (
+        StudentPaymentKindEnum.PACKAGE if package else StudentPaymentKindEnum.MONTH
+    )
+
+    # The same kind, nothing running: buying is on the row on file, like a
     # renewal, so a package takes the hours done over the last one.
     if same and current is not None:
         row = current.tariff
 
-        if paid and data.payment is not None:
-            payment = _payment(
+        if bought:
+            await buy(
+                db,
                 tax_code,
                 data.payment,
                 today,
-                kind=(
-                    StudentPaymentKindEnum.PACKAGE
-                    if package
-                    else StudentPaymentKindEnum.MONTH
-                ),
+                data.paid_cents,
+                kind=purchase,
                 tariff_id=row.id,
                 month=this_month if monthly else None,
                 package_hours=choice.package_hours,
                 amount_cents=choice.amount_cents,
             )
-            db.add(payment)
-            await db.flush()
-            await paid_in_part(db, payment, data.paid_cents)
 
             return ReturnResult(None, False)
 
@@ -2334,24 +2462,19 @@ async def return_tariff(
     db.add(tariff)
     await db.flush()
 
-    if paid and data.payment is not None:
-        payment = _payment(
+    if bought:
+        await buy(
+            db,
             tax_code,
             data.payment,
             today,
-            kind=(
-                StudentPaymentKindEnum.PACKAGE
-                if package
-                else StudentPaymentKindEnum.MONTH
-            ),
+            data.paid_cents,
+            kind=purchase,
             tariff_id=tariff.id,
             month=month if monthly else None,
             package_hours=choice.package_hours,
             amount_cents=choice.amount_cents,
         )
-        db.add(payment)
-        await db.flush()
-        await paid_in_part(db, payment, data.paid_cents)
 
     return ReturnResult(tariff, current is None)
 
@@ -2440,7 +2563,7 @@ async def settle(
                 tax_code,
                 whole,
                 paid,
-                payment.paid_on,
+                data.payment.paid_on,
                 payment_id=payment.id,
             ),
         )
@@ -2521,6 +2644,68 @@ async def pay_ahead(
     await paid_in_part(db, payment, data.paid_cents)
 
     return payment
+
+
+async def unpaid_purchase(
+    db: AsyncSession,
+    tax_code: str,
+    payment_id: int,
+) -> StudentPayment:
+    payment = await db.get(StudentPayment, payment_id)
+
+    if payment is None or payment.student_tax_code != tax_code:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=_PAYMENT_NOT_FOUND_ERROR.for_request(),
+        )
+
+    if not payment.unpaid:
+        raise _conflict(_PURCHASE_PAID_ERROR.for_request())
+
+    return payment
+
+
+async def pay_purchase(
+    db: AsyncSession,
+    payment: StudentPayment,
+    data: PaymentData,
+    today: date,
+    *,
+    at_most: int | None = None,
+    online_payment_id: int | None = None,
+) -> int:
+    """A package or a month bought and not paid, paid now whole or in part: the
+    row becomes the payment, as if bought paid. Returns the money it took."""
+    if data.paid_on > today:
+        raise _bad_request(_PAID_IN_FUTURE_ERROR.for_request())
+
+    price = payment.price_cents
+    paid = part_of(price, at_most)
+    payment.paid_on = data.paid_on
+    payment.payment_method = data.payment_method
+    payment.payment_method_other = (
+        data.payment_method_other
+        if data.payment_method == PaymentMethodEnum.OTHER
+        else None
+    )
+    payment.amount_cents = paid
+    payment.whole_cents = price if paid < price else None
+    payment.online_payment_id = online_payment_id
+    await db.flush()
+
+    if paid < price:
+        db.add(
+            leave_balance(
+                payment.student_tax_code,
+                price,
+                paid,
+                data.paid_on,
+                payment_id=payment.id,
+            ),
+        )
+        await db.flush()
+
+    return paid
 
 
 async def cancel_payment(db: AsyncSession, tax_code: str, payment_id: int) -> None:

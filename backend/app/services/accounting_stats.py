@@ -256,15 +256,17 @@ async def accounting_stats(
     paid_by: dict[str, int] = defaultdict(int)
 
     for payment in payments:
-        figures = figures_of(payment.paid_on)
+        paid_on = payment.paid_on
+        assert paid_on is not None
+        figures = figures_of(paid_on)
         figures.income_cents += payment.amount_cents
         figures.total_income_cents += payment.amount_cents
         figures.income_by_kind[_income_kind(payment)] += payment.amount_cents
 
-        if in_period(payment.paid_on):
+        if in_period(paid_on):
             paid_by[payment.student_tax_code] += payment.amount_cents
 
-        if counted(payment.paid_on):
+        if counted(paid_on):
             counted_income += payment.amount_cents
 
     fees = await db.execute(

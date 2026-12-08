@@ -649,9 +649,12 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
         switch (payments.queued)
         {
           QueuedPayment.package => kPackageQueuedReason,
-          QueuedPayment.month => payments.monthState(DateTime(romeNow().year, romeNow().month + 1)) == MonthState.partPaid
-              ? kMonthQueuedPartReason
-              : kMonthQueuedReason,
+          QueuedPayment.month => switch (payments.monthState(DateTime(romeNow().year, romeNow().month + 1)))
+          {
+            MonthState.partPaid => kMonthQueuedPartReason,
+            MonthState.unpaid => kMonthQueuedUnpaidReason,
+            _ => kMonthQueuedReason,
+          },
           QueuedPayment.change => changeQueuedReason(payments.queuedStartsOn, ahead: tariff.isHourly),
           null => null,
         };
@@ -1413,10 +1416,7 @@ class _ToAgreeCard extends StatelessWidget
 
     final String note = family
         ? tr('Contatta l’Associazione.', 'Please contact the Association.')
-        : tr(
-            '${female ? 'Tornata' : 'Tornato'} collaborante con una nuova prenotazione.',
-            'Back to collaborating with a new booking.',
-          );
+        : tr('${female ? 'Tornata' : 'Tornato'} collaborante.', 'Back to collaborating.');
 
     return _Card(
       metrics: metrics,
@@ -1655,7 +1655,7 @@ class _MonthCell extends StatelessWidget
         color: switch (state)
         {
           MonthState.paid => AppTheme.paidSurface,
-          MonthState.partPaid || MonthState.due => AppTheme.modifiedAccentSurface,
+          MonthState.partPaid || MonthState.unpaid || MonthState.due => AppTheme.modifiedAccentSurface,
           MonthState.none => AppTheme.quietSurface,
         },
         borderRadius: BorderRadius.circular(16),
@@ -1701,6 +1701,7 @@ class _MonthCell extends StatelessWidget
 IconData _monthIcon(MonthState state) => switch (state)
 {
   MonthState.paid || MonthState.partPaid => Icons.check_rounded,
+  MonthState.unpaid => Icons.warning_amber_rounded,
   _ => Icons.autorenew_rounded,
 };
 
@@ -1708,5 +1709,6 @@ String _monthWord(MonthState state) => switch (state)
 {
   MonthState.paid => kMonthPaid,
   MonthState.partPaid => kMonthPartShort,
+  MonthState.unpaid => kMonthUnpaidShort,
   _ => kFeeNotPaid,
 };

@@ -314,14 +314,10 @@ _NEED_WEIGHTS: Final[tuple[tuple[str, int], ...]] = (
 )
 
 _SERVICES: Final[tuple[tuple[str, str], ...]] = (
-    ("Metodo di studio", "Come organizzare il diario, i compiti e lo studio a casa."),
-    ("Orientamento scolastico", "Supporto nella scelta della scuola superiore."),
-    (
-        "Preparazione agli esami",
-        "Ripasso e simulazioni per l'esame di terza media e la maturità.",
-    ),
+    ("Tesina", "Stesura e revisione della tesina d'esame."),
 )
 
+# Only for a catalogue exported without rooms and courses.
 _ROOMS: Final[tuple[tuple[str, int, str], ...]] = (
     ("Aula Galileo", 6, "Primo piano, con lavagna e proiettore."),
     ("Aula Montessori", 6, "Piano terra, accanto all'ingresso."),
@@ -354,14 +350,14 @@ _TOPICS: Final[dict[str, tuple[str, ...]]] = {
     "Letteratura italiana": ("Dante, Inferno", "Petrarca", "Leopardi", "Il Verismo"),
     "Produzione scritta": ("Tema argomentativo", "Riassunto", "Testo descrittivo"),
     "Lettura e comprensione": ("Comprensione del testo", "Lettura ad alta voce"),
-    "Grammatica latina": (
+    "Lingua latina": (
         "Ablativo assoluto",
         "Proposizioni infinitive",
         "Terza declinazione",
     ),
     "Cultura latina": ("Versione da Cesare", "Versione da Cicerone"),
     "Letteratura latina": ("Catullo", "Virgilio, Eneide"),
-    "Grammatica greca": ("Verbi in -mi", "Aoristo", "Prima declinazione"),
+    "Lingua greca": ("Verbi in -mi", "Aoristo", "Prima declinazione"),
     "Cultura greca": ("Versione da Senofonte", "Versione da Lisia"),
     "Letteratura greca": ("Omero", "La tragedia"),
     "Storia": ("La Rivoluzione francese", "Il Risorgimento", "L'Impero romano"),
@@ -373,12 +369,12 @@ _TOPICS: Final[dict[str, tuple[str, ...]]] = {
     "Psicologia": ("Piaget", "La memoria", "L'apprendimento"),
     "Pedagogia": ("Montessori", "L'educazione nel Novecento"),
     "Sociologia": ("La socializzazione", "Le istituzioni sociali"),
-    "Grammatica inglese": ("Present perfect", "Conditionals", "Passive voice"),
+    "Lingua inglese": ("Present perfect", "Conditionals", "Passive voice"),
     "Letteratura inglese": ("Il Romanticismo", "Shakespeare, Macbeth"),
     "Microlingua inglese": ("Business English", "Reading comprehension"),
-    "Grammatica francese": ("Passé composé", "Les articles partitifs"),
-    "Grammatica tedesca": ("Akkusativ und Dativ", "Perfekt"),
-    "Grammatica spagnola": ("Pretérito indefinido", "Ser y estar"),
+    "Lingua francese": ("Passé composé", "Les articles partitifs"),
+    "Lingua tedesca": ("Akkusativ und Dativ", "Perfekt"),
+    "Lingua spagnola": ("Pretérito indefinido", "Ser y estar"),
     "Aritmetica": ("Frazioni", "MCD e mcm", "Potenze", "Proporzioni"),
     "Algebra": ("Equazioni di secondo grado", "Disequazioni fratte", "Sistemi lineari"),
     "Geometria": ("Teorema di Pitagora", "Circonferenza e cerchio", "La retta"),
@@ -431,13 +427,13 @@ _ITALIAN: Final = (
     "Storia",
     "Geografia",
 )
-_ENGLISH: Final = ("Grammatica inglese", "Letteratura inglese", "Microlingua inglese")
-_LATIN: Final = ("Grammatica latina", "Cultura latina", "Letteratura latina")
-_GREEK: Final = ("Grammatica greca", "Cultura greca", "Letteratura greca")
+_ENGLISH: Final = ("Lingua inglese", "Letteratura inglese", "Microlingua inglese")
+_LATIN: Final = ("Lingua latina", "Cultura latina", "Letteratura latina")
+_GREEK: Final = ("Lingua greca", "Cultura greca", "Letteratura greca")
 _LANGUAGES: Final = (
-    "Grammatica francese",
-    "Grammatica tedesca",
-    "Grammatica spagnola",
+    "Lingua francese",
+    "Lingua tedesca",
+    "Lingua spagnola",
 )
 
 
@@ -497,7 +493,7 @@ _TEACHERS: Final[tuple[TeacherSpec, ...]] = (
         2019,
         ((_MATHS_HIGH, ("HIGH",)), (_MATHS_MIDDLE, ("MIDDLE",))),
         ((1, _P, *_AFTERNOON), (3, _P, *_AFTERNOON), (5, _P, *_AFTERNOON)),
-        services=("Preparazione agli esami",),
+        services=("Tesina",),
         rating="5.0",
         school_education="Liceo scientifico",
         university_education="Laurea in Fisica, Università di Padova",
@@ -521,15 +517,15 @@ _TEACHERS: Final[tuple[TeacherSpec, ...]] = (
         university_education="Ingegneria informatica, Università di Padova",
     ),
     TeacherSpec(
-        "caldarin",
+        "brezzatti",
         "Francesca",
-        "Caldarin",
+        "Brezzatti",
         "F",
         date(1975, 12, 3),
         "Bassano del Grappa",
         "Sarcedo",
         2020,
-        ((_ENGLISH + ("Grammatica francese",), ("HIGH", "MIDDLE")),),
+        ((_ENGLISH + ("Lingua francese",), ("HIGH", "MIDDLE")),),
         ((1, _P, *_AFTERNOON), (4, _P, *_AFTERNOON), (6, _P, *_SATURDAY)),
         rating="4.5",
         collaboration=CollaborationTypeEnum.PAID,
@@ -537,15 +533,15 @@ _TEACHERS: Final[tuple[TeacherSpec, ...]] = (
         university_education="Lingue e letterature straniere, Università di Verona",
     ),
     TeacherSpec(
-        "casolini",
+        "gualdrini",
         "Luca",
-        "Casolini",
+        "Gualdrini",
         "M",
         date(2009, 2, 11),
         "Santorso",
         "Marano Vicentino",
         2026,
-        ((_MATHS_MIDDLE + ("Grammatica inglese",), ("MIDDLE",)),),
+        ((_MATHS_MIDDLE + ("Lingua inglese",), ("MIDDLE",)),),
         ((2, _P, "15:00", "17:30"), (3, _P, "15:00", "17:30")),
         rating="3.5",
         collaboration=CollaborationTypeEnum.PCTO,
@@ -563,10 +559,10 @@ _TEACHERS: Final[tuple[TeacherSpec, ...]] = (
         2022,
         (
             (_ITALIAN, ("HIGH", "MIDDLE")),
-            (("Grammatica latina", "Cultura latina", "Storia dell'arte"), ("LICEI",)),
+            (("Lingua latina", "Cultura latina", "Storia dell'arte"), ("LICEI",)),
         ),
         ((1, _P, *_AFTERNOON), (2, _P, *_AFTERNOON), (5, _P, *_AFTERNOON)),
-        services=("Preparazione agli esami",),
+        services=("Tesina",),
         rating="4.5",
         school_education="Liceo classico",
         university_education="Lettere moderne, Università di Padova",
@@ -623,7 +619,7 @@ _TEACHERS: Final[tuple[TeacherSpec, ...]] = (
             (_GREEK, ("cla",)),
         ),
         ((2, _P, *_AFTERNOON), (4, _P, *_AFTERNOON), (6, _P, *_SATURDAY)),
-        services=("Preparazione agli esami",),
+        services=("Tesina",),
         rating="5.0",
         school_education="Liceo classico",
         university_education="Lettere classiche, Università di Padova",
@@ -637,7 +633,7 @@ _TEACHERS: Final[tuple[TeacherSpec, ...]] = (
         "Santorso",
         "Carrè",
         2022,
-        ((_LANGUAGES + ("Grammatica inglese",), ("HIGH", "MIDDLE")),),
+        ((_LANGUAGES + ("Lingua inglese",), ("HIGH", "MIDDLE")),),
         ((5, _P, *_AFTERNOON), (1, _O, *_AFTERNOON), (3, _O, *_EVENING)),
         rating="4.0",
         school_education="Liceo linguistico",
@@ -694,7 +690,6 @@ _TEACHERS: Final[tuple[TeacherSpec, ...]] = (
             ),
         ),
         ((1, _P, *_AFTERNOON), (3, _P, *_AFTERNOON)),
-        services=("Metodo di studio",),
         rating="4.5",
         school_education="Liceo delle scienze umane",
         university_education="Scienze della formazione primaria, Università di Padova",
@@ -720,10 +715,9 @@ _TEACHERS: Final[tuple[TeacherSpec, ...]] = (
                 ),
                 ("HIGH",),
             ),
-            (("Grammatica latina", "Cultura latina"), ("LICEI",)),
+            (("Lingua latina", "Cultura latina"), ("LICEI",)),
         ),
         ((1, _P, *_AFTERNOON), (3, _P, *_AFTERNOON), (6, _P, *_SATURDAY)),
-        services=("Orientamento scolastico",),
         rating="4.0",
         school_education="Liceo classico",
         university_education="Filosofia, Università di Padova",
@@ -750,7 +744,6 @@ _TEACHERS: Final[tuple[TeacherSpec, ...]] = (
             ),
         ),
         ((2, _P, *_AFTERNOON), (3, _P, *_AFTERNOON), (4, _P, *_AFTERNOON)),
-        services=("Metodo di studio", "Orientamento scolastico"),
         rating="4.5",
         school_education="Liceo delle scienze umane",
         university_education="Scienze dell'educazione, Università di Padova",
@@ -789,7 +782,7 @@ _TEACHERS: Final[tuple[TeacherSpec, ...]] = (
             (_MATHS_MIDDLE + ("Tecnologia",), ("MIDDLE",)),
         ),
         ((2, _P, *_AFTERNOON), (4, _P, *_AFTERNOON), (5, _P, *_AFTERNOON)),
-        services=("Preparazione agli esami",),
+        services=("Tesina",),
         rating="4.5",
         school_education="Istituto tecnico industriale",
         university_education="Ingegneria meccanica, Università di Padova",
@@ -805,7 +798,7 @@ _TEACHERS: Final[tuple[TeacherSpec, ...]] = (
         2025,
         (
             (_ITALIAN, ("HIGH", "MIDDLE")),
-            (("Grammatica latina", "Grammatica greca", "Cultura greca"), ("LICEI",)),
+            (("Lingua latina", "Lingua greca", "Cultura greca"), ("LICEI",)),
         ),
         ((1, _P, *_AFTERNOON), (3, _P, *_AFTERNOON), (4, _P, *_AFTERNOON)),
         rating="4.0",
@@ -860,7 +853,7 @@ _TEACHERS: Final[tuple[TeacherSpec, ...]] = (
         "Vicenza",
         "Sarcedo",
         2022,
-        ((("Grammatica inglese",), ("MIDDLE",)),),
+        ((("Lingua inglese",), ("MIDDLE",)),),
         (),
         rating="3.5",
         university_education="Lingue e culture moderne, Università di Verona",
@@ -949,7 +942,7 @@ _DEMO_TEACHER: Final = TeacherSpec(
                 "Grammatica italiana",
                 "Antologia",
                 "Produzione scritta",
-                "Grammatica inglese",
+                "Lingua inglese",
             ),
             ("MIDDLE",),
         ),
@@ -994,10 +987,13 @@ _DEMO_FAMILY: Final = FamilySpec(
                     _P,
                     "14:30",
                     "16:30",
-                    (("Matematica", "Geometria", 60), ("Metodo di studio", None, 60)),
+                    (
+                        ("Matematica", "Geometria", 60),
+                        ("Italiano", "Produzione scritta", 60),
+                    ),
                 ),
             ),
-            avoids=("casolini",),
+            avoids=("gualdrini",),
         ),
         ChildSpec(
             "Giada",
@@ -1069,13 +1065,13 @@ _FAMILIES: Final[tuple[FamilySpec, ...]] = (
         (ChildSpec("Giulia", "F", "su_b", 2),),
     ),
     FamilySpec(
-        "Stellavi",
+        "Tramonzi",
         "Carrè",
         (
             ParentSpec("Serena", "Tamburlin", "F", 1984, "Schio"),
             ParentSpec(
                 "Davide",
-                "Stellavi",
+                "Tramonzi",
                 "M",
                 1980,
                 "Vicenza",
@@ -1128,7 +1124,7 @@ _FAMILIES: Final[tuple[FamilySpec, ...]] = (
     FamilySpec(
         "Ventolani",
         "Marano Vicentino",
-        (ParentSpec("Daniela", "Zorvani", "F", 1986, "Schio"),),
+        (ParentSpec("Daniela", "Moranzetti", "F", 1986, "Schio"),),
         (ChildSpec("Ginevra", "F", "primaria", 5, birthday_in=1),),
     ),
     FamilySpec(
@@ -1189,7 +1185,7 @@ _FAMILIES: Final[tuple[FamilySpec, ...]] = (
         (ChildSpec("Irene", "F", "cla_b", 1, returning=False),),
     ),
     FamilySpec(
-        "Nesparin",
+        "Fiorlanzi",
         "Thiene",
         (ParentSpec("Marta", "Olivani", "F", 1987, "Thiene"),),
         (ChildSpec("Davide", "M", "primaria", 3),),
@@ -1222,10 +1218,10 @@ _FAMILIES: Final[tuple[FamilySpec, ...]] = (
         (ChildSpec("Diego", "M", "afm_t", 3),),
     ),
     FamilySpec(
-        "Vespolin",
+        "Lucervi",
         "Breganze",
         (
-            ParentSpec("Simone", "Vespolin", "M", 1978, "Vicenza"),
+            ParentSpec("Simone", "Lucervi", "M", 1978, "Vicenza"),
             ParentSpec("Erika", "Borgolani", "F", 1981, "Breganze", account=False),
         ),
         (
@@ -1494,6 +1490,7 @@ class Seeder:
         self.groups: dict[str, tuple[str, ...]] = {}
         self.schools: dict[int, list[School]] = defaultdict(list)
         self.rooms: list[Room] = []
+        self.courses: list[str] = []
         self.services: set[str] = set()
         self.teachers: dict[str, Person] = {}
         self.teacher_specs: dict[str, TeacherSpec] = {}
@@ -1800,13 +1797,23 @@ class Seeder:
             self.session.add(Service(name=name, description=description))
             self.services.add(name)
 
-        for name, capacity, description in _ROOMS:
-            room = Room(name=name, capacity=capacity, description=description)
+        rooms = catalogue.get("rooms") or [
+            {"name": name, "capacity": capacity, "description": description}
+            for name, capacity, description in _ROOMS
+        ]
+
+        for row in rooms:
+            room = Room(**row)
             self.session.add(room)
             self.rooms.append(room)
 
-        for name, description, cost in _COURSES:
-            self.session.add(Course(name=name, description=description, cost=cost))
+        courses = catalogue.get("courses") or [
+            {"name": name, "description": description, "cost": cost}
+            for name, description, cost in _COURSES
+        ]
+
+        self.session.add_all(Course(**row) for row in courses)
+        self.courses = [row["name"] for row in courses]
 
         await self.session.flush()
 
@@ -2099,11 +2106,8 @@ class Seeder:
             if (weight := self._weight(name))
         ]
 
-        if level != _HIGH:
-            pool.append(("Metodo di studio", 1))
-
         if child.grade == self.programs[child.program].max_year and level != _PRIMARY:
-            pool.append(("Preparazione agli esami", 1))
+            pool.append(("Tesina", 1))
 
         count = min(len(pool), self.rng.choice([2, 2, 3]))
         chosen: list[tuple[str, int]] = []
@@ -2379,10 +2383,13 @@ class Seeder:
         await self.session.flush()
 
     async def others(self) -> None:
-        for first, last, gender, born, course in (
-            ("Gianni", "Vercellin", "M", date(1949, 6, 2), "Laboratorio di scacchi"),
-            ("Lucia", "Zelandi", "F", date(1972, 1, 30), "Corso di fotografia"),
-        ):
+        people = (
+            ("Gianni", "Vercellin", "M", date(1949, 6, 2)),
+            ("Lucia", "Zelandi", "F", date(1972, 1, 30)),
+        )
+
+        for index, (first, last, gender, born) in enumerate(people):
+            course = self.courses[index % len(self.courses)]
             person = await self.person(first, last, gender, born, "Thiene", "Thiene")
             await self.member(person, returning=True)
             self.session.add(
@@ -3130,7 +3137,7 @@ class Seeder:
                 4,
             ),
             (
-                "casolini",
+                "gualdrini",
                 "Ricordati di firmare il registro delle ore **PCTO** in segreteria "
                 "entro la fine del mese.",
                 12,

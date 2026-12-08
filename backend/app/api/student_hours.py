@@ -63,6 +63,7 @@ def _row(row: PupilRow) -> StudentHoursRowResponse:
             renewed=situation.renewed,
             cost_cents=situation.cost_cents,
             part_paid=situation.part_paid,
+            unpaid=situation.unpaid,
         ),
     )
 

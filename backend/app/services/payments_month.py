@@ -97,6 +97,7 @@ async def month_payments(db: AsyncSession, month: date) -> list[MonthPayment]:
             ),
         )
         for payment in payments
+        if payment.paid_on is not None
     ]
 
     for fee in fees:

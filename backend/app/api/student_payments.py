@@ -456,7 +456,10 @@ def _history_row(row: HistoryRow) -> HistoryRowResponse:
         ],
         payment_id=payment.id if payment is not None else None,
         in_app_refund=payment is not None and payment.online_payment_id is not None,
-        whole_cents=payment.whole_cents if payment is not None else None,
+        # Not paid at all: the price is the amount, owed whole.
+        whole_cents=(
+            payment.whole_cents if payment is not None and not payment.unpaid else None
+        ),
     )
 
 
@@ -513,7 +516,10 @@ async def _response(
 
     if last_fee is not None and (
         last_payment is None
-        or (last_fee.paid_on is not None and last_fee.paid_on > last_payment.paid_on)
+        or (
+            last_fee.paid_on is not None
+            and last_fee.paid_on > (last_payment.paid_on or date.min)
+        )
     ):
         last = last_fee
 
@@ -931,6 +937,7 @@ async def checkout(
         payload.hours
         or payload.fee_ids
         or payload.balance_ids
+        or payload.purchase_ids
         or payload.renewal
         or payload.ahead_minutes
         or payload.weekend_ahead_minutes
@@ -947,7 +954,11 @@ async def checkout(
     buys = bool(
         payload.renewal or payload.ahead_minutes or payload.weekend_ahead_minutes
     )
-    member = await _member_or_404(db, code, student=bool(payload.hours) or buys)
+    member = await _member_or_404(
+        db,
+        code,
+        student=bool(payload.hours or payload.purchase_ids) or buys,
+    )
 
     # As an administrator's: nothing new for whoever is not enrolled, and only
     # fees while the set-up waits.
@@ -1069,8 +1080,8 @@ async def change_tariff(
 
 
 # A pupil back among the collaborators: from Iscrizioni, the collaboration goes
-# back on with the tariff; from Pagamenti, the rate to agree is set. Either way
-# the hours done since the return day count under it.
+# back on with the tariff, or with the rate to agree; from Pagamenti, the rate to
+# agree is set. Either way the hours done since the return day count under it.
 @router.post(
     "/{tax_code}/payments/return",
     response_model=StudentPaymentsResponse,
@@ -1175,7 +1186,11 @@ async def settle_items(
     background: BackgroundTasks,
 ) -> StudentPaymentsResponse:
     await lock_account(db, tax_code.upper())
-    member = await _member_or_404(db, tax_code.upper(), student=bool(payload.hours))
+    member = await _member_or_404(
+        db,
+        tax_code.upper(),
+        student=bool(payload.hours or payload.purchase_ids),
+    )
     now = now_in_rome()
     await online_payments.close_open(db, member.tax_code, now)
     before = await payment_notices.paid_items(db, member.tax_code)
@@ -1185,8 +1200,8 @@ async def settle_items(
         await refuse_pending_pupil(db, member.tax_code)
 
     # A part payment pays the items in the window's order: the fees first and
-    # whole, then hours and balances; what it leaves of the last is a balance, and
-    # an item it does not reach is refused.
+    # whole, then hours, purchases not paid and balances; what it leaves of the
+    # last is a balance, and an item it does not reach is refused.
     budget = Budget(payload.paid_cents)
 
     for fee_id in payload.fee_ids:
@@ -1225,6 +1240,18 @@ async def settle_items(
             at_most=budget.next(),
         )
         budget.spend(payment.amount_cents)
+
+    for payment_id in payload.purchase_ids:
+        bought = await payments_service.unpaid_purchase(db, member.tax_code, payment_id)
+        budget.spend(
+            await payments_service.pay_purchase(
+                db,
+                bought,
+                payload.payment,
+                now.date(),
+                at_most=budget.next(),
+            ),
+        )
 
     for balance in balances:
         if balance.fee_id is None:
@@ -1308,7 +1335,12 @@ async def cancel_payment(
     paid_in_app: tuple[int | None, int] = (None, 0)
     revoked: payment_notices.Revoked | None = None
 
-    if payment is not None and payment.student_tax_code == member.tax_code:
+    # Bought and not paid: nothing to give back, nobody to tell.
+    if (
+        payment is not None
+        and payment.student_tax_code == member.tax_code
+        and not payment.unpaid
+    ):
         paid_in_app = (payment.online_payment_id, payment.amount_cents)
         # Paid in part: the whole goes, its balances' payments too.
         taken = await balances_after(db, payment_id=payment.id)
