@@ -7,6 +7,7 @@ import '../../../core/language/app_language.dart';
 import '../../../core/layout/app_breakpoints.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../services/api_service.dart';
+import '../../settings/utils/settings_strings.dart' show appCredits;
 import '../../../shared/widgets/app_dialog_footer.dart';
 import '../../../shared/widgets/app_dialog_stack.dart';
 import '../../../shared/widgets/app_gradient_button.dart';
@@ -298,50 +299,18 @@ class _LoginLayoutState extends State<LoginLayout>
     );
   }
 
+  // As in the settings: copyright, then version.
   Widget _buildNote({required bool dense})
   {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text.rich(
-          TextSpan(
-            children: [
-              TextSpan(
-                text: tr('ATTENZIONE: ', 'WARNING: '),
-                style: GoogleFonts.plusJakartaSans(
-                  fontWeight: FontWeight.w800,
-                  color: AppTheme.modifiedAccent,
-                ),
-              ),
-              TextSpan(
-                text: tr(
-                  'applicazione attualmente in sviluppo. '
-                      'Potrebbero verificarsi comportamenti inaspettati.',
-                  'the app is currently in development. Unexpected behaviour may occur.',
-                ),
-              ),
-            ],
-          ),
-          textAlign: TextAlign.center,
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: dense ? 13 : 14.5,
-            fontWeight: FontWeight.w600,
-            height: 1.5,
-            color: AppTheme.trialInk.withValues(alpha: 0.82),
-          ),
-        ),
-        SizedBox(height: dense ? 4 : 6),
-        Text(
-          '© ${DateTime.now().year} Nicolò Calore',
-          textAlign: TextAlign.center,
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: dense ? 12.5 : 13.5,
-            fontWeight: FontWeight.w600,
-            color: AppTheme.trialMutedText,
-          ),
-        ),
-      ],
+    return Text(
+      appCredits(DateTime.now().year),
+      textAlign: TextAlign.center,
+      style: GoogleFonts.plusJakartaSans(
+        fontSize: dense ? 12.5 : 13.5,
+        fontWeight: FontWeight.w600,
+        height: 1.6,
+        color: AppTheme.trialMutedText,
+      ),
     );
   }
 

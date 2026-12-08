@@ -57,6 +57,7 @@ async def register_device(
         address=payload.address,
         p256dh=payload.p256dh,
         auth=payload.auth,
+        hidden_roles=payload.hidden_roles,
     )
 
     await db.execute(
@@ -68,6 +69,7 @@ async def register_device(
                 "platform": statement.excluded.platform,
                 "p256dh": statement.excluded.p256dh,
                 "auth": statement.excluded.auth,
+                "hidden_roles": statement.excluded.hidden_roles,
                 "updated_at": func.now(),
             },
         )

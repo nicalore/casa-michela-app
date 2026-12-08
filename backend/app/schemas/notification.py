@@ -1,9 +1,9 @@
 import re
 from datetime import date, datetime
-from typing import Annotated, Final, Literal, Self
+from typing import Annotated, Final, Literal, Self, get_args
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.core.i18n import tr
 from app.core.time_band import TimeBandEnum
@@ -98,11 +98,24 @@ def _is_push_service(address: str) -> bool:
     )
 
 
+AppRole = Literal[
+    "ADMIN",
+    "TEACHER",
+    "PARENT",
+    "STUDENT",
+    "PSYCHOLOGIST",
+    "COURSE_PARTICIPANT",
+]
+_ROLE_COUNT: Final[int] = len(get_args(AppRole))
+
+
 class PushDeviceWrite(BaseModel):
     platform: Literal["web", "android", "ios"]
     address: PushAddress
     p256dh: PushKey | None = None
     auth: PushKey | None = None
+    # The roles this app does not open.
+    hidden_roles: list[AppRole] | None = Field(None, max_length=_ROLE_COUNT)
 
     @model_validator(mode="after")
     def _address_fits_platform(self) -> Self:

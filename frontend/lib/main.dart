@@ -19,6 +19,7 @@ import 'features/notifications/notification_board.dart';
 import 'features/notifications/widgets/notification_toast.dart';
 import 'mobile/features/notifications/mobile_notification_destinations.dart';
 import 'mobile/mobile_app.dart';
+import 'mobile/shared/navigation/mobile_roles.dart';
 import 'routing/app_router.dart';
 import 'routing/dialog_history_guard.dart';
 import 'routing/notification_destinations.dart';
@@ -44,6 +45,13 @@ void main() async
   usePathUrlStrategy();
   await AccountColourTheme.follow();
   await AccountLanguage.follow();
+
+  if (AppPlatform.isNativeMobile)
+  {
+    ApiService.wearableRole = offeredOnMobile;
+    ApiService.hiddenRoles = hiddenOnMobile;
+  }
+
   await ApiService().restoreSession();
 
   if (AppPlatform.isNativeMobile)

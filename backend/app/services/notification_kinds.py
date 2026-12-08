@@ -1,4 +1,4 @@
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Final
 
 from sqlalchemy import delete, select
@@ -93,6 +93,23 @@ CHOOSABLE: Final[dict[NotificationKindEnum, frozenset[str]]] = {
     ),
 }
 
+# The role behind each pseudo-role.
+_ROLE_OF: Final[dict[str, str]] = {
+    _SELF_BOOKER: "STUDENT",
+    _SELF_PAYER: "STUDENT",
+    _REPORT_READER: "ADMIN",
+    _PRESIDENT: "ADMIN",
+}
+
+
+# Whether an app that does not open [hidden] roles hears of the kind: not when only
+# those roles receive it.
+def reaches(kind: NotificationKindEnum, hidden: Collection[str] | None) -> bool:
+    if not hidden or kind not in CHOOSABLE:
+        return True
+
+    return not {_ROLE_OF.get(role, role) for role in CHOOSABLE[kind]} <= set(hidden)
+
 
 # A pupil whom nobody books for, or allowed to book alone.
 def books_alone(account: Account) -> bool:
@@ -150,10 +167,15 @@ async def _muted(db: AsyncSession, tax_code: str) -> set[NotificationKindEnum]:
 async def choices_of(
     db: AsyncSession,
     account: Account,
+    hidden: Collection[str] | None = None,
 ) -> list[tuple[NotificationKindEnum, bool]]:
     muted = await _muted(db, account.tax_code)
 
-    return [(kind, kind not in muted) for kind in choosable_by(account)]
+    return [
+        (kind, kind not in muted)
+        for kind in choosable_by(account)
+        if reaches(kind, hidden)
+    ]
 
 
 # The caller commits.

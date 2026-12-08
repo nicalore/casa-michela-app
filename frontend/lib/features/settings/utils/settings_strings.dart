@@ -265,14 +265,7 @@ String get kCookieTitle => tr('Cookie policy', 'Cookie policy');
 
 String get kDocumentOpenFailed => tr('Non è stato possibile aprire il documento.', "Couldn't open the document.");
 
-const String kAppVersion = '0.12.1 - Beta';
-
-String get kDevelopmentWarning => tr(
-    'ATTENZIONE: Applicazione attualmente in sviluppo. '
-    'Potrebbero verificarsi comportamenti inaspettati.',
-    'WARNING: the app is currently in development. '
-    'Unexpected behaviour may occur.',
-);
+const String kAppVersion = '1.0.0';
 
 String appCredits(int year) => '${appCopyright(year)}\n$kAppVersionLabel';
 

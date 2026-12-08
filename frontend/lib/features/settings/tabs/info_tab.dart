@@ -251,34 +251,6 @@ class _AboutCard extends StatelessWidget
               );
             },
           ),
-          SizedBox(height: dense ? 14 : 20),
-          Container(
-            padding: dense
-                ? const EdgeInsets.symmetric(horizontal: 12, vertical: 9)
-                : const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: AppTheme.trialGoldSurface,
-              borderRadius: BorderRadius.circular(dense ? 12 : 16),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.info_rounded, size: dense ? 17 : 20, color: AppTheme.trialGold),
-                SizedBox(width: dense ? 8 : 10),
-                Expanded(
-                  child: Text(
-                    kDevelopmentWarning,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: dense ? 12.5 : 13.5,
-                      fontWeight: FontWeight.w600,
-                      height: 1.45,
-                      color: AppTheme.modifiedAccent,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );

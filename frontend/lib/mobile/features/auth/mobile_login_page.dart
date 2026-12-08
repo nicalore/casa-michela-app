@@ -5,12 +5,12 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/language/app_language.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_message.dart';
+import '../../../features/settings/utils/settings_strings.dart' show appCredits;
 import '../../../services/api_service.dart';
 import '../../../services/auth_state.dart';
 import '../../../shared/widgets/snackbar.dart';
 import '../../layout/mobile_breakpoints.dart';
 import '../../shared/widgets/mobile_brand.dart';
-import '../../shared/widgets/mobile_development_warning.dart';
 import '../../shared/widgets/mobile_entrance_motion.dart';
 import '../../shared/widgets/mobile_glass_panel.dart';
 import '../../shared/widgets/mobile_gold_button.dart';
@@ -295,20 +295,13 @@ class _MobileLoginPageState extends State<MobileLoginPage>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        MobileDevelopmentWarning(
-          tr(
-            'ATTENZIONE: applicazione attualmente in sviluppo. '
-                'Potrebbero verificarsi comportamenti inaspettati.',
-            'WARNING: this app is still in development. Unexpected behaviour may occur.',
-          ),
-        ),
-        const SizedBox(height: 12),
         Text(
-          '© ${DateTime.now().year} Nicolò Calore',
+          appCredits(DateTime.now().year),
           textAlign: TextAlign.center,
           style: GoogleFonts.plusJakartaSans(
             fontSize: 12.5,
             fontWeight: FontWeight.w600,
+            height: 1.6,
             color: Colors.white.withValues(alpha: 0.72),
           ),
         ),

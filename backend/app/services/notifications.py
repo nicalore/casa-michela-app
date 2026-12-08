@@ -16,7 +16,7 @@ from app.repositories.identity_repository import IdentityRepository
 from app.repositories.refresh_token_repository import live_session
 from app.services.bilingual import Bilingual
 from app.services.fcm import AppDismissal, AppPush
-from app.services.notification_kinds import wanting
+from app.services.notification_kinds import reaches, wanting
 from app.services.push import PushBatch, WebPush
 from app.services.role_service import RoleService
 
@@ -176,7 +176,11 @@ async def notify(
     by_account = {
         notification.account_tax_code: notification for notification in notifications
     }
-    devices = await _devices_of(db, list(by_account))
+    devices = [
+        device
+        for device in await _devices_of(db, list(by_account))
+        if reaches(kind, device.hidden_roles)
+    ]
 
     return PushBatch(
         web=[
@@ -230,6 +234,7 @@ async def dismissals(
             for notification in notifications
             for device in devices
             if device.account_tax_code == notification.account_tax_code
+            and reaches(notification.kind, device.hidden_roles)
             and device.platform == PushPlatformEnum.WEB
             and _accepts_silent_pushes(device)
         ],
@@ -238,6 +243,7 @@ async def dismissals(
             for notification in notifications
             for device in devices
             if device.account_tax_code == notification.account_tax_code
+            and reaches(notification.kind, device.hidden_roles)
             and device.platform == PushPlatformEnum.ANDROID
         ],
         ios=[
@@ -245,6 +251,7 @@ async def dismissals(
             for notification in notifications
             for device in devices
             if device.account_tax_code == notification.account_tax_code
+            and reaches(notification.kind, device.hidden_roles)
             and device.platform == PushPlatformEnum.IOS
         ],
     )

@@ -13,6 +13,7 @@ import '../../../features/auth/models/me_response.dart';
 import '../../../shared/widgets/holiday_lights.dart';
 import '../../layout/mobile_breakpoints.dart';
 import '../navigation/mobile_destinations.dart';
+import '../navigation/mobile_roles.dart';
 import 'mobile_avatar.dart';
 import 'mobile_glass_panel.dart';
 import 'mobile_pill.dart';
@@ -258,7 +259,7 @@ class _MobileNavSheetState extends State<MobileNavSheet> with SingleTickerProvid
   double _contentHeight(double inset)
   {
     final int userRows = _otherUserDestinations.length +
-        (widget.user.availableRoles.length > 1 ? 1 : 0) +
+        (mobileRolesOf(widget.user).length > 1 ? 1 : 0) +
         1;
 
     return _collapsedHeight +
@@ -467,7 +468,7 @@ class _MobileNavSheetState extends State<MobileNavSheet> with SingleTickerProvid
           ],
         ),
       ),
-      if (user.availableRoles.length > 1)
+      if (mobileRolesOf(user).length > 1)
         _SheetRow(
           icon: Icons.swap_horiz_rounded,
           label: tr('Cambia ruolo', 'Change role'),

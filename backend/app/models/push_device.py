@@ -3,6 +3,7 @@ from typing import Final
 
 from sqlalchemy import CheckConstraint, ForeignKey, Integer, String
 from sqlalchemy import Enum as SqlEnum
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -11,6 +12,7 @@ from app.models.mixins import CreatedAtMixin, UpdatedAtMixin
 
 PUSH_ADDRESS_LENGTH: Final[int] = 2048
 PUSH_KEY_LENGTH: Final[int] = 200
+ROLE_LENGTH: Final[int] = 20
 
 
 class PushPlatformEnum(StrEnum):
@@ -58,3 +60,7 @@ class PushDevice(CreatedAtMixin, UpdatedAtMixin, Base):
     p256dh: Mapped[str | None] = mapped_column(String(PUSH_KEY_LENGTH))
 
     auth: Mapped[str | None] = mapped_column(String(PUSH_KEY_LENGTH))
+
+    # The roles the app on it does not open, so it is not pushed what only they
+    # receive; None for browsers and apps from before it was told.
+    hidden_roles: Mapped[list[str] | None] = mapped_column(ARRAY(String(ROLE_LENGTH)))

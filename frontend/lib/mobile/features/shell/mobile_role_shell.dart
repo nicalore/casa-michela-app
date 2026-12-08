@@ -7,7 +7,9 @@ import 'package:flutter/services.dart';
 
 import '../../../core/language/app_language.dart';
 import '../../../core/utils/error_message.dart';
+import '../../../core/utils/role_label_mapper.dart';
 import '../../../features/auth/models/me_response.dart';
+import '../../../features/home/role_area_strings.dart';
 import '../../../features/reports/reports_board.dart';
 import '../../../services/account_colour_theme.dart';
 import '../../../services/api_service.dart';
@@ -16,6 +18,7 @@ import '../../layout/mobile_breakpoints.dart';
 import '../../shared/navigation/mobile_back_tabs.dart';
 import '../../shared/navigation/mobile_destinations.dart';
 import '../../shared/navigation/mobile_home_return.dart';
+import '../../shared/navigation/mobile_roles.dart';
 import '../../shared/widgets/mobile_birthday_confetti.dart';
 import '../../shared/widgets/mobile_christmas_sleigh.dart';
 import '../../shared/widgets/mobile_halloween_bats.dart';
@@ -67,6 +70,8 @@ const double _curtainDrop = 20;
 const Duration _holdCap = Duration(seconds: 3);
 
 const Duration _roleTurnDuration = Duration(milliseconds: 800);
+
+const Set<String> _userSlugs = {kMobileOwnPageSlug, kMobileSettingsSlug, kMobileReportsSlug};
 
 class MobileRoleShell extends StatefulWidget
 {
@@ -174,7 +179,12 @@ class _MobileRoleShellState extends State<MobileRoleShell> with TickerProviderSt
 
     final ({String role, String slug}) request = MobileShellRequests.take()!;
 
-    if (!user.availableRoles.contains(request.role))
+    // Another role only if this app offers it, and only a page the role has here.
+    final bool offered = user.availableRoles.contains(request.role) && offeredOnMobile(request.role);
+    final bool somewhere = _userSlugs.contains(request.slug) ||
+        _destinationsFor(user, request.role).any((d) => d.slug == request.slug);
+
+    if ((request.role != _role && !offered) || !somewhere)
     {
       return;
     }
@@ -346,9 +356,15 @@ class _MobileRoleShellState extends State<MobileRoleShell> with TickerProviderSt
     });
   }
 
+  // A role left to the web keeps only the home, which says so.
   List<MobileDestination> _destinationsFor(MeResponse user, String role)
   {
-    return mobileDestinationsFor(role, hasParentalResponsibility: user.hasParentalResponsibility);
+    final List<MobileDestination> all = mobileDestinationsFor(
+      role,
+      hasParentalResponsibility: user.hasParentalResponsibility,
+    );
+
+    return offeredOnMobile(role) ? all : [all.first];
   }
 
   Future<void> _onAction(MeResponse user, MobileNavAction action) async
@@ -370,7 +386,7 @@ class _MobileRoleShellState extends State<MobileRoleShell> with TickerProviderSt
     return showMobileRoleSheet(
       context: context,
       activeRole: user.activeRole,
-      availableRoles: user.availableRoles,
+      availableRoles: mobileRolesOf(user),
       feminine: user.gender == 'F',
       onChoose: _switchRole,
     );
@@ -462,6 +478,17 @@ class _MobileRoleShellState extends State<MobileRoleShell> with TickerProviderSt
   {
     if (slug == kMobileHomeSlug)
     {
+      if (!offeredOnMobile(role))
+      {
+        return MobileUnreadUpdatesTrigger(
+          child: MobilePlaceholderPage(
+            title: RoleLabelMapper.toLabel(role, feminine: user.gender == 'F'),
+            message: kRoleAreaUnavailable,
+            icon: Icons.info_outline_rounded,
+          ),
+        );
+      }
+
       if (role == _teacherRole)
       {
         return MobileTeacherHomePage(user: user);

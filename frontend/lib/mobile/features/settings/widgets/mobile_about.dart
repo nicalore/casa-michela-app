@@ -5,8 +5,6 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../features/settings/utils/association_documents.dart';
 import '../../../../features/settings/utils/settings_strings.dart';
 import '../../../../shared/widgets/association_logo.dart';
-import '../../../shared/widgets/mobile_development_warning.dart';
-import '../../../shared/widgets/mobile_nav_sheet.dart';
 import '../../profile/widgets/mobile_detail_card.dart';
 import 'mobile_glass_list.dart';
 
@@ -15,7 +13,6 @@ const double _rowLeft = 14;
 const double _rowGap = 13;
 
 const double _logoSize = 58;
-const double _warningGap = 16;
 
 class MobileDocumentsCard extends StatelessWidget
 {
@@ -83,11 +80,6 @@ class MobileAppCredits extends StatelessWidget
         const AssociationLogo(size: _logoSize),
         const SizedBox(height: 18),
         Text(appCredits(year), textAlign: TextAlign.center, style: style(0.88)),
-        const SizedBox(height: _warningGap),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: MobileNavSheet.tabletWidth),
-          child: MobileDevelopmentWarning(kDevelopmentWarning),
-        ),
       ],
     );
   }

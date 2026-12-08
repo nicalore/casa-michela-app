@@ -270,6 +270,22 @@ class ApiService
   // The role worn before the identity arrives: read from storage at start.
   String? _wornRole;
 
+  // The roles this client shows; null: all of them.
+  static bool Function(String role)? wearableRole;
+
+  // The roles this client does not open: its pushes and notification kinds leave out
+  // what only they receive. Null: none.
+  static Set<String> Function()? hiddenRoles;
+
+  static List<String> get _hidden => [...?hiddenRoles?.call()]..sort();
+
+  static Map<String, Object>? get _hiddenQuery
+  {
+    final List<String> hidden = _hidden;
+
+    return hidden.isEmpty ? null : {'hidden_roles': ListParam(hidden, ListFormat.multi)};
+  }
+
   final _ListMemo<PersonItem> _peopleMemo = _ListMemo();
   final _ListMemo<PersonItem> _teachersMemo = _ListMemo();
   final _ListMemo<SchoolItem> _schoolsMemo = _ListMemo();
@@ -400,7 +416,8 @@ class ApiService
           }
 
           // The role this app is showing: the server's stored one follows a switch on any device.
-          if (identity.value?.activeRole ?? _wornRole case final String role)
+          if ((identity.value?.activeRole ?? _wornRole) case final String role
+              when !options.headers.containsKey(_activeRoleHeader))
           {
             options.headers[_activeRoleHeader] = role;
           }
@@ -2434,13 +2451,50 @@ class ApiService
 
   Future<MeResponse> _fetchMe() async
   {
-    final response = await _dio.get('/auth/me');
-    final me = MeResponse.fromJson(Map<String, dynamic>.from(response.data));
+    MeResponse me = await _readMe();
+    final String? instead = _wearableInstead(me);
+
+    // Worn only here: the stored role stays the other devices' own.
+    if (instead != null)
+    {
+      me = await _readMe(wearing: instead);
+    }
 
     identity.value = me;
     identityFailure.value = null;
 
     return me;
+  }
+
+  Future<MeResponse> _readMe({String? wearing}) async
+  {
+    final response = await _dio.get(
+      '/auth/me',
+      options: wearing == null ? null : Options(headers: {_activeRoleHeader: wearing}),
+    );
+
+    return MeResponse.fromJson(Map<String, dynamic>.from(response.data));
+  }
+
+  // A role this client does not show, by someone holding one it does: the first of those.
+  String? _wearableInstead(MeResponse me)
+  {
+    final bool Function(String role)? wearable = wearableRole;
+
+    if (wearable == null || wearable(me.activeRole))
+    {
+      return null;
+    }
+
+    for (final String role in me.availableRoles)
+    {
+      if (wearable(role))
+      {
+        return role;
+      }
+    }
+
+    return null;
   }
 
   Future<MeResponse> completeOnboarding() async
@@ -4102,7 +4156,7 @@ class ApiService
   {
     try
     {
-      final response = await _dio.get('/notifications/kinds');
+      final response = await _dio.get('/notifications/kinds', queryParameters: _hiddenQuery);
 
       return parseList(response.data, NotificationKindChoice.fromJson);
     }
@@ -4119,6 +4173,7 @@ class ApiService
       final response = await _dio.put(
         '/notifications/kinds',
         data: [for (final choice in choices) choice.toJson()],
+        queryParameters: _hiddenQuery,
       );
 
       return parseList(response.data, NotificationKindChoice.fromJson);
@@ -4140,7 +4195,9 @@ class ApiService
 
   Future<void> registerPushAddress(PushAddress address) async
   {
-    await _dio.put('/push/devices', data: address.toJson());
+    final List<String> hidden = _hidden;
+
+    await _dio.put('/push/devices', data: {...address.toJson(), if (hidden.isNotEmpty) 'hidden_roles': hidden});
   }
 
   Future<void> forgetPushAddress(String address) async

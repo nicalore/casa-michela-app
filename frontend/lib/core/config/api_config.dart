@@ -15,12 +15,13 @@ abstract final class ApiConfig
 
   static const String _demoUsernamePrefix = 'demo.';
 
-  // Set while a demo account is signed in; the browser always talks to its own origin.
+  // Set while a demo account is signed in.
   static bool demo = false;
 
+  // The published site too sends them to the demo server; a local one keeps its own backend.
   static bool isDemoUsername(String username)
   {
-    return !kIsWeb && username.trim().toLowerCase().startsWith(_demoUsernamePrefix);
+    return !(kIsWeb && kDebugMode) && username.trim().toLowerCase().startsWith(_demoUsernamePrefix);
   }
 
   // The Android emulator reaches the host on 10.0.2.2; iOS simulator and browser share its loopback.

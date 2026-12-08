@@ -5,6 +5,7 @@ import '../../core/utils/role_label_mapper.dart';
 import '../../services/api_service.dart';
 import '../../shared/widgets/app_load_failed.dart';
 import '../auth/models/me_response.dart';
+import 'role_area_strings.dart';
 import 'section_placeholder_page.dart';
 
 // Landing page for roles whose area is not built yet, and for a kept session whose identity is unread.
@@ -42,7 +43,7 @@ class RoleUnavailablePage extends StatelessWidget
         return SectionPlaceholderPage(
           currentRoute: '',
           title: RoleLabelMapper.toLabel(role, feminine: user.gender == 'F'),
-          description: tr("L'area dedicata al tuo ruolo non è ancora disponibile.", "Your role's area isn't available yet."),
+          description: kRoleAreaUnavailable,
           showNavigation: false,
         );
       },

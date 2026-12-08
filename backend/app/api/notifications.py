@@ -19,7 +19,11 @@ from app.core.i18n import tr
 from app.core.time_band import TimeBandEnum
 from app.models.notice import Notice, NoticeRoleEnum
 from app.models.notification import Notification, NotificationKindEnum
-from app.schemas.notification import NotificationKindChoice, NotificationResponse
+from app.schemas.notification import (
+    AppRole,
+    NotificationKindChoice,
+    NotificationResponse,
+)
 from app.services import push
 from app.services.administrator_note_notifications import administrator_notes_seen
 from app.services.availability_notifications import availabilities_seen
@@ -205,14 +209,19 @@ async def delete_notification(
 
 
 # The kinds of the account's roles; the choice holds on every device.
+# The roles the asking app does not open: their own kinds are left out.
+HiddenRoles = Annotated[list[AppRole] | None, Query()]
+
+
 @router.get("/kinds")
 async def my_notification_kinds(
     current_account: CurrentAccount,
     db: DbSession,
+    hidden_roles: HiddenRoles = None,
 ) -> list[NotificationKindChoice]:
     return [
         NotificationKindChoice(kind=kind, enabled=enabled)
-        for kind, enabled in await choices_of(db, current_account)
+        for kind, enabled in await choices_of(db, current_account, hidden_roles)
     ]
 
 
@@ -221,6 +230,7 @@ async def choose_notification_kinds(
     choices: list[NotificationKindChoice],
     current_account: CurrentAccount,
     db: DbSession,
+    hidden_roles: HiddenRoles = None,
 ) -> list[NotificationKindChoice]:
     await choose(
         db,
@@ -229,7 +239,7 @@ async def choose_notification_kinds(
     )
     await db.commit()
 
-    return await my_notification_kinds(current_account, db)
+    return await my_notification_kinds(current_account, db, hidden_roles)
 
 
 # The calendar of that band on screen: what announced it has done its work.

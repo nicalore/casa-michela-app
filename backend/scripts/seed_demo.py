@@ -2,13 +2,15 @@
 # people, opening hours, bookings, published calendars, notes and notices, on the
 # catalogues (disciplines, subjects, programmes, schools) of a JSON export.
 #
-#     DEMO_PASSWORD=... python -m scripts.seed_demo --catalog catalog.json \
+#     DEMO_PASSWORD_APPLE=... DEMO_PASSWORD_GOOGLE=... \
+#         python -m scripts.seed_demo --catalog catalog.json \
 #         --keep nicolo.calore
 #
 # Every table is emptied first: only the accounts named with --keep stay, with
-# their roles and memberships. The one demo account, demo.utente, gets
-# DEMO_PASSWORD; every other account gets one nobody knows. Run it again every
-# few weeks: the calendar follows the day it runs on.
+# their roles and memberships. The demo accounts get DEMO_PASSWORD_APPLE and
+# DEMO_PASSWORD_GOOGLE; every other account gets one nobody knows.
+# Run it again every few weeks: the calendar follows the day it runs on.
+# Access lapses a month after the year's end: run it again in January.
 
 import argparse
 import asyncio
@@ -108,7 +110,11 @@ from app.services.room_occupancy import rooms_left_open, teachers_adrift
 from app.services.teacher_note_notifications import announce_teacher_note
 from app.services.teacher_occupancy import MAX_CONCURRENT_STUDENTS
 
-_PASSWORD_VARIABLE: Final[str] = "DEMO_PASSWORD"
+# A store's reviewers sign in as demo.<store>.<role>, with that store's password.
+_PASSWORD_VARIABLES: Final[dict[str, str]] = {
+    "apple": "DEMO_PASSWORD_APPLE",
+    "google": "DEMO_PASSWORD_GOOGLE",
+}
 
 # Resend's test inbox: accepted and counted, never delivered to anyone.
 _EMAIL: Final[str] = "delivered+{slug}@resend.dev"
@@ -897,6 +903,7 @@ class ParentSpec:
     birthplace: str = "Vicenza"
     account: bool = True
     pickup_restriction: str | None = None
+    username: str | None = None
 
 
 @dataclass(frozen=True)
@@ -911,9 +918,22 @@ _DSA: Final = CertificationTypeEnum.DSA
 _BES: Final = CertificationTypeEnum.BES
 _ADHD: Final = CertificationTypeEnum.ADHD
 
-# The demo account: a volunteer teacher for the middle school who is also the
-# mother of two pupils.
-_DEMO_USERNAME: Final[str] = "demo.utente"
+# One set of accounts per store, so neither store's reviewers get in the other's
+# way: a volunteer teacher who also sits in the office as an administrator, a
+# father of pupils, and an adult pupil who books and pays alone.
+_DEMO_TEACHERS: Final[dict[str, str]] = {
+    "campiverdi": "demo.apple.docente",
+    "cerdagno": "demo.google.docente",
+}
+_DEMO_PARENTS: Final[tuple[str, ...]] = ("demo.apple.genitore", "demo.google.genitore")
+_DEMO_STUDENTS: Final[dict[tuple[str, str], str]] = {
+    ("Mattia", "Tornavi"): "demo.apple.studente",
+    ("Giorgia", "Selvaggin"): "demo.google.studentessa",
+}
+_DEMO_USERNAMES: Final[frozenset[str]] = frozenset(
+    {*_DEMO_TEACHERS.values(), *_DEMO_PARENTS, *_DEMO_STUDENTS.values()},
+)
+
 _DEMO_TEACHER: Final = TeacherSpec(
     "campiverdi",
     "Elisa",
@@ -942,7 +962,16 @@ _DEMO_TEACHER: Final = TeacherSpec(
 _DEMO_FAMILY: Final = FamilySpec(
     "Ferragin",
     "Thiene",
-    (ParentSpec("Andrea", "Ferragin", "M", 1985, "Schio"),),
+    (
+        ParentSpec(
+            "Andrea",
+            "Ferragin",
+            "M",
+            1985,
+            "Schio",
+            username="demo.apple.genitore",
+        ),
+    ),
     (
         ChildSpec(
             "Pietro",
@@ -1075,7 +1104,14 @@ _FAMILIES: Final[tuple[FamilySpec, ...]] = (
         "Treviolin",
         "Schio",
         (
-            ParentSpec("Fabio", "Treviolin", "M", 1972, "Schio"),
+            ParentSpec(
+                "Fabio",
+                "Treviolin",
+                "M",
+                1972,
+                "Schio",
+                username="demo.google.genitore",
+            ),
             ParentSpec("Ivana", "Valdagnin", "F", 1974, "Schio"),
         ),
         (
@@ -1427,7 +1463,7 @@ class Seeder:
         self,
         session: AsyncSession,
         now: datetime,
-        password: str,
+        passwords: dict[str, str],
         kept: set[str],
         catalogue: dict,
     ) -> None:
@@ -1437,7 +1473,10 @@ class Seeder:
         self.today = now.date()
         self.rng = random.Random(20260914)
         self.kept = kept
-        self.demo_hash = hash_password(password)
+        self.demo_hashes = {
+            username: hash_password(passwords[username.split(".")[1]])
+            for username in _DEMO_USERNAMES
+        }
         self.locked_hash = hash_password(secrets.token_urlsafe(32))
         self.school_year = school_year_start(self.today)
         self.season_start = self._first_monday(date(self.school_year, 9, 14))
@@ -1574,9 +1613,7 @@ class Seeder:
             tax_code=person.tax_code,
             username=name,
             status=AccountStatusEnum.ACTIVE,
-            password_hash=(
-                self.demo_hash if name == _DEMO_USERNAME else self.locked_hash
-            ),
+            password_hash=self.demo_hashes.get(name, self.locked_hash),
             last_login=max(
                 created + timedelta(hours=1),
                 self.now - timedelta(hours=self.rng.randint(2, 200)),
@@ -1919,8 +1956,15 @@ class Seeder:
                 ),
             )
 
-            if spec is _DEMO_TEACHER:
-                self.account(person, _DEMO_USERNAME, role="PARENT")
+            if (username := _DEMO_TEACHERS.get(spec.key)) is not None:
+                self.session.add(
+                    Administrator(
+                        tax_code=person.tax_code,
+                        role=AdministratorRoleEnum.OTHER,
+                        other_role="Segreteria",
+                    ),
+                )
+                self.account(person, username, role="TEACHER")
             else:
                 self.account(person, None)
 
@@ -2156,7 +2200,7 @@ class Seeder:
         return slots
 
     async def families(self) -> None:
-        await self._family(_DEMO_FAMILY, existing=self.teachers[_DEMO_TEACHER.key])
+        await self._family(_DEMO_FAMILY)
 
         for family in _FAMILIES:
             await self._family(family)
@@ -2173,17 +2217,16 @@ class Seeder:
                 town,
             )
             await self._student(person, child, level, town=town)
-            self.account(person, None)
+
+            username = _DEMO_STUDENTS.get((first, last))
+            self.account(person, username, role="STUDENT" if username else None)
+
             await self._add_pupil(person, child, level, [person.tax_code])
 
         await self.session.flush()
 
-    async def _family(self, family: FamilySpec, existing: Person | None = None) -> None:
-        parents: list[tuple[Person, ParentSpec | None]] = []
-
-        if existing is not None:
-            self.session.add(Parent(tax_code=existing.tax_code))
-            parents.append((existing, None))
+    async def _family(self, family: FamilySpec) -> None:
+        parents: list[tuple[Person, ParentSpec]] = []
 
         for spec in family.parents:
             person = await self.person(
@@ -2197,7 +2240,11 @@ class Seeder:
             self.session.add(Parent(tax_code=person.tax_code))
 
             if spec.account:
-                self.account(person, None)
+                self.account(
+                    person,
+                    spec.username,
+                    role="PARENT" if spec.username else None,
+                )
 
             parents.append((person, spec))
 
@@ -2216,7 +2263,7 @@ class Seeder:
             await self._student(person, child, level, town=family.town)
 
             for parent, spec in parents:
-                restriction = spec.pickup_restriction if spec else None
+                restriction = spec.pickup_restriction
                 self.session.add(
                     ParentalResponsibility(
                         parent_tax_code=parent.tax_code,
@@ -2226,14 +2273,11 @@ class Seeder:
                     ),
                 )
 
-            # A parent who teaches here is never given their own child.
-            excluded = {_DEMO_TEACHER.key} if existing is not None else set()
             await self._add_pupil(
                 person,
                 child,
                 level,
                 [parent.tax_code for parent, _ in parents],
-                excluded=excluded,
             )
 
     async def _student(
@@ -2305,8 +2349,6 @@ class Seeder:
         child: ChildSpec,
         level: EducationLevelEnum,
         bookers: list[str],
-        *,
-        excluded: set[str] | None = None,
     ) -> None:
         needs = self._needs(child)
         slots = list(child.slots) or self._random_slots(child, needs)
@@ -2319,7 +2361,7 @@ class Seeder:
                 slots=slots,
                 needs=needs,
                 prefers=list(child.prefers),
-                avoids=set(child.avoids) | (excluded or set()),
+                avoids=set(child.avoids),
                 fixed=bool(child.slots),
             ),
         )
@@ -2503,7 +2545,8 @@ class Seeder:
                     ),
                 )
 
-            if self.rng.random() < 0.6:
+            # Not every discipline has topics to draw from.
+            if self.rng.random() < 0.6 and discipline in _TOPICS:
                 topic = self.rng.choice(_TOPICS[discipline])
 
             if self.rng.random() < 0.1:
@@ -2585,7 +2628,7 @@ class Seeder:
                 if closes is None or minutes_between(opens, closes) < 60:
                     continue
 
-                if self.rng.random() < (0.03 if spec is _DEMO_TEACHER else 0.08):
+                if self.rng.random() < (0.03 if key in _DEMO_TEACHERS else 0.08):
                     continue
 
                 row = Availability(
@@ -3107,7 +3150,11 @@ class Seeder:
             await self._dated(since, note.created_at)
 
         lessons = sorted(self.past_lessons, key=lambda row: row[0].date)
-        own = [row for row in lessons if row[2] == _DEMO_TEACHER.key][-2:]
+        own = [
+            row
+            for key in _DEMO_TEACHERS
+            for row in [row for row in lessons if row[2] == key][-2:]
+        ]
         picks = own + self.rng.sample(
             lessons,
             min(6, len(lessons)),
@@ -3396,17 +3443,25 @@ async def _wipe(session: AsyncSession, keep: Sequence[str]) -> set[str]:
 
 
 async def main(catalogue: str, keep: Sequence[str]) -> None:
-    password = os.environ.get(_PASSWORD_VARIABLE, "")
+    passwords = {
+        store: os.environ.get(variable, "")
+        for store, variable in _PASSWORD_VARIABLES.items()
+    }
+    missing = [
+        variable
+        for store, variable in _PASSWORD_VARIABLES.items()
+        if not passwords[store]
+    ]
 
-    if not password:
-        raise SystemExit(f"Manca {_PASSWORD_VARIABLE}: la password dell'account demo.")
+    if missing:
+        raise SystemExit(f"Manca {', '.join(missing)}: password degli account demo.")
 
     with open(catalogue, encoding="utf-8") as handle:
         rows = json.load(handle)
 
     async with AsyncSessionLocal() as session:
         kept = await _wipe(session, keep)
-        seeder = Seeder(session, now_in_rome(), password, kept, rows)
+        seeder = Seeder(session, now_in_rome(), passwords, kept, rows)
         await seeder.catalogues()
         await seeder.opening_hours()
         await seeder.board()
@@ -3433,7 +3488,7 @@ async def main(catalogue: str, keep: Sequence[str]) -> None:
             print(f"{label}: {total}")
 
     print(f"richieste senza docente, tolte: {seeder.dropped}")
-    print(f"Account demo: {_DEMO_USERNAME}")
+    print(f"Account demo: {', '.join(sorted(_DEMO_USERNAMES))}")
 
 
 def _parse() -> argparse.Namespace:

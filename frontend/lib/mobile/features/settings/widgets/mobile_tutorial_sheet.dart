@@ -10,6 +10,7 @@ import '../../../../features/settings/utils/settings_strings.dart';
 import '../../../../shared/widgets/whole_words.dart';
 import '../../../shared/mobile_line_breaks.dart';
 import '../../../shared/navigation/mobile_destinations.dart';
+import '../../../shared/navigation/mobile_roles.dart';
 import '../../../shared/widgets/mobile_choice_sheet.dart';
 import '../../../shared/widgets/mobile_gold_button.dart';
 import '../../../shared/widgets/mobile_notice.dart';
@@ -160,7 +161,7 @@ List<MobileDestination> _sectionsOf(MeResponse user)
   final Map<String, MobileDestination> sections = {};
 
   for (final MobileDestination destination in [
-    for (final String role in user.availableRoles)
+    for (final String role in mobileRolesOf(user))
       ...mobileDestinationsFor(role, hasParentalResponsibility: user.hasParentalResponsibility),
     ...mobileUserDestinationsFor(user.firstName),
   ])

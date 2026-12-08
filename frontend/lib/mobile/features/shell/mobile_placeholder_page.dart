@@ -12,7 +12,16 @@ class MobilePlaceholderPage extends StatelessWidget
 {
   final String title;
 
-  const MobilePlaceholderPage({super.key, required this.title});
+  // Null: «In arrivo».
+  final String? message;
+  final IconData icon;
+
+  const MobilePlaceholderPage({
+    super.key,
+    required this.title,
+    this.message,
+    this.icon = Icons.construction_rounded,
+  });
 
   @override
   Widget build(BuildContext context)
@@ -36,8 +45,8 @@ class MobilePlaceholderPage extends StatelessWidget
             Expanded(
               child: Center(
                 child: MobileEmptyCard(
-                  icon: Icons.construction_rounded,
-                  message: tr('In arrivo', 'Coming soon'),
+                  icon: icon,
+                  message: message ?? tr('In arrivo', 'Coming soon'),
                   tablet: MobileBreakpoints.of(context).isTablet,
                 ),
               ),
