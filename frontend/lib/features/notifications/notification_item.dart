@@ -148,6 +148,9 @@ class NotificationItem
   // The teacher's note it announces.
   final int? teacherNoteId;
 
+  // A payment of the annual fees alone, which «Iscrizioni» shows, not «Pagamenti».
+  final bool aboutFees;
+
   const NotificationItem({
     required this.id,
     required this.kind,
@@ -165,6 +168,7 @@ class NotificationItem
     this.reportId,
     this.teacherTaxCode,
     this.teacherNoteId,
+    this.aboutFees = false,
   });
 
   String get desktopBody => webBody ?? body;
@@ -190,6 +194,7 @@ class NotificationItem
       reportId: json['report_id'] as int?,
       teacherTaxCode: json['teacher_tax_code'] as String?,
       teacherNoteId: json['teacher_note_id'] as int?,
+      aboutFees: json['about_fees'] == true,
     );
   }
 
@@ -212,6 +217,7 @@ class NotificationItem
         reportId: reportId,
         teacherTaxCode: teacherTaxCode,
         teacherNoteId: teacherNoteId,
+        aboutFees: aboutFees,
       );
 }
 

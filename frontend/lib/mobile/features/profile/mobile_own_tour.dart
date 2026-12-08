@@ -1,18 +1,21 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/language/app_language.dart';
+import '../../../features/people/models/person_item.dart';
 import '../../shared/widgets/mobile_info_button.dart';
 import '../../shared/widgets/mobile_nav_sheet.dart';
 import '../../shared/widgets/mobile_tour.dart';
+import '../payments/mobile_fees_source.dart';
+import 'mobile_memberships_tour.dart';
 import 'widgets/mobile_detail_card.dart';
 
-// Bump a version on every change to that tour.
+// Bump a version on every change to that tour; 13, 3, 6: «Iscrizioni» with their fees, in place of «Quote annuali».
 const String _slug = 'profile.teacher';
-const int _version = 11;
+const int _version = 13;
 const String _parentSlug = 'profile.parent';
-const int _parentVersion = 1;
+const int _parentVersion = 3;
 const String _studentSlug = 'profile.student';
-const int _studentVersion = 4;
+const int _studentVersion = 6;
 
 String ownTourTab(String section) => 'profile.tab.$section';
 
@@ -114,18 +117,42 @@ List<MobileTourStep> _statsSteps({
   ];
 }
 
+// «Iscrizioni» touched, then [person]'s years; [fees]: theirs, loaded with the page, null where the family answers
+// for a pupil.
+List<MobileTourStep> _membershipsSteps({
+  required PageController pages,
+  required List<String> sections,
+  required PersonItem person,
+  required MobileFeesSource? fees,
+})
+{
+  return mobileMembershipsSteps(
+    pages: pages,
+    index: sections.indexOf('memberships'),
+    back: 0,
+    tab: ownTourTab('memberships'),
+    own: true,
+    person: person,
+    fees: fees,
+  );
+}
+
 // [title]: the page's name in the menu. [sections]: the strip's tabs, by name, in order.
 // [noted]: the Osservazioni hold a card, whose head has the (i); else it floats above the empty card.
+// [fees]: the annual fees, loaded with the page, shown on «Iscrizioni».
 MobileTour ownTour({
   required PageController pages,
   required String title,
   required List<String> sections,
+  required PersonItem person,
   bool noted = false,
+  MobileFeesSource? fees,
 })
 {
   final int other = sections.indexOf('other');
   final int stats = sections.indexOf('stats');
   final int observations = sections.indexOf('observations');
+  final int afterFees = mobileAfterMemberships(0, sections.indexOf('memberships'), fees);
 
   bool onPage(int index) => pages.hasClients && ((pages.page ?? 0) - index).abs() < _settled;
 
@@ -148,6 +175,7 @@ MobileTour ownTour({
       MobileTourStep(text: _report, shown: const [kOwnTourReport]),
       // Read only: its sheet would hide the page the next steps light.
       MobileTourStep(text: _face, shown: const [kOwnTourFace], reveal: kOwnTourFace),
+      ..._membershipsSteps(pages: pages, sections: sections, person: person, fees: fees),
       if (other >= 0) ...[
         MobileTourStep(
           text: _toOther,
@@ -155,7 +183,7 @@ MobileTour ownTour({
           reveal: ownTourTab('other'),
           watch: pages,
           reached: () => onPage(other),
-          undo: () => backTo(0),
+          undo: () => backTo(afterFees),
         ),
         MobileTourStep(
           text: _studies,
@@ -169,7 +197,7 @@ MobileTour ownTour({
         ..._statsSteps(
           pages: pages,
           index: stats,
-          back: other >= 0 ? other : 0,
+          back: other >= 0 ? other : afterFees,
           tab: ownTourTab('stats'),
           stats: kOwnTourStats,
           filters: kOwnTourFilters,
@@ -182,7 +210,7 @@ MobileTour ownTour({
           reveal: ownTourTab('observations'),
           watch: pages,
           reached: () => onPage(observations),
-          undo: () => backTo(stats >= 0 ? stats : 0),
+          undo: () => backTo(stats >= 0 ? stats : (other >= 0 ? other : afterFees)),
         ),
         MobileTourStep(
           text: _observations,
@@ -207,11 +235,15 @@ MobileTour ownTour({
   );
 }
 
-// Only to ask whether the tour was seen: its steps do not matter there.
-MobileTour ownMainTour(PageController pages) => ownTour(pages: pages, title: '', sections: const []);
-
-// A student who is no teacher: the page, the report, the face, then their statistics.
-MobileTour studentOwnTour({required PageController pages, required String title, required List<String> sections})
+// A student who is no teacher: the page, the report, the face, their years (with the fees unless the family answers
+// for them), then their statistics.
+MobileTour studentOwnTour({
+  required PageController pages,
+  required String title,
+  required List<String> sections,
+  required PersonItem person,
+  MobileFeesSource? fees,
+})
 {
   final int stats = sections.indexOf('stats');
 
@@ -224,11 +256,12 @@ MobileTour studentOwnTour({required PageController pages, required String title,
       MobileTourStep(text: _about, lightsAll: true),
       MobileTourStep(text: _report, shown: const [kOwnTourReport]),
       MobileTourStep(text: _faceEdit, shown: const [kOwnTourFace], reveal: kOwnTourFace),
+      ..._membershipsSteps(pages: pages, sections: sections, person: person, fees: fees),
       if (stats >= 0)
         ..._statsSteps(
           pages: pages,
           index: stats,
-          back: 0,
+          back: mobileAfterMemberships(0, sections.indexOf('memberships'), fees),
           tab: ownTourTab('stats'),
           stats: kOwnTourStats,
           filters: kOwnTourFilters,
@@ -240,24 +273,41 @@ MobileTour studentOwnTour({required PageController pages, required String title,
   );
 }
 
-// A parent who is neither teacher nor student: the page, the report, the face.
-MobileTour parentOwnTour({required String title})
+// A parent who is neither teacher nor student: the page, the report, the face, then a member's years and fees.
+MobileTour parentOwnTour({
+  required PageController pages,
+  required String title,
+  required List<String> sections,
+  required PersonItem person,
+  MobileFeesSource? fees,
+})
 {
   return MobileTour(
     slug: _parentSlug,
     title: title,
     version: _parentVersion,
+    prepare: () => turnMobileTourPages(pages, 0),
     steps: [
       MobileTourStep(text: _about, lightsAll: true),
       MobileTourStep(text: _report, shown: const [kOwnTourReport]),
       MobileTourStep(text: _faceEdit, shown: const [kOwnTourFace], reveal: kOwnTourFace),
+      ..._membershipsSteps(pages: pages, sections: sections, person: person, fees: fees),
     ],
   );
 }
 
-// Parents' "Figli" page: the page, the report, then the statistics of the child shown.
+// Only to ask whether the person's page tour was seen: its steps do not matter there.
+MobileTour ownSeenTour({required bool teacher, required bool student}) => MobileTour(
+  slug: teacher ? _slug : (student ? _studentSlug : _parentSlug),
+  title: '',
+  version: teacher ? _version : (student ? _studentVersion : _parentVersion),
+  steps: const [],
+);
+
+// Parents' "Figli" page: the page, the report, the years of the child shown and their fees, then their statistics.
+// 6: «Iscrizioni».
 const String _childrenSlug = 'children';
-const int _childrenVersion = 5;
+const int _childrenVersion = 6;
 
 String get _childrenTitle => tr('Figli', 'Children');
 
@@ -269,16 +319,19 @@ const String kChildrenTourFilters = 'children.filters';
 
 bool _daughter(String? gender) => gender == 'F';
 
-// [genders]: every child's; [shown]: the gender of the child shown.
+// [genders]: every child's; [child]: the child shown, [fees] theirs, loaded with the page.
 // [pupil]: the child shown has statistics.
 MobileTour childrenTour({
   required PageController pages,
   required List<String> sections,
   required List<String?> genders,
-  required String? shown,
+  required PersonItem child,
+  required MobileFeesSource? fees,
   required bool pupil,
 })
 {
+  final String? shown = child.gender;
+  final int memberships = sections.indexOf('memberships');
   final int stats = sections.indexOf('stats');
 
   final String whom = genders.length > 1
@@ -301,11 +354,20 @@ MobileTour childrenTour({
         lightsAll: true,
       ),
       MobileTourStep(text: _report, shown: const [kChildrenTourReport]),
+      ...mobileMembershipsSteps(
+        pages: pages,
+        index: memberships,
+        back: 0,
+        tab: childrenTourTab('memberships'),
+        own: false,
+        person: child,
+        fees: fees,
+      ),
       if (stats >= 0 && pupil)
         ..._statsSteps(
           pages: pages,
           index: stats,
-          back: 0,
+          back: mobileAfterMemberships(0, memberships, fees),
           tab: childrenTourTab('stats'),
           stats: kChildrenTourStats,
           filters: kChildrenTourFilters,

@@ -3,7 +3,15 @@ from datetime import UTC, date, datetime
 from typing import Annotated, Final, Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Path,
+    Query,
+    status,
+)
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -471,12 +479,22 @@ async def _annual_renewal(
     )
 
 
-async def _response(db: AsyncSession, member: Member) -> StudentPaymentsResponse:
+# Without the fees: the family's «Pagamenti», whose fees are on «Iscrizioni».
+async def _response(
+    db: AsyncSession,
+    member: Member,
+    *,
+    with_fees: bool = True,
+) -> StudentPaymentsResponse:
     student = await db.get(Student, member.tax_code) is not None
     blocked = await bookings_block.blocked_at(db, member.tax_code) if student else None
     paying = await online_payments.paying(db, member.tax_code, now_in_rome())
-    fees = await member_fees(db, member.tax_code)
-    balances = await member_balances(db, member.tax_code)
+    fees = await member_fees(db, member.tax_code) if with_fees else []
+    balances = [
+        balance
+        for balance in await member_balances(db, member.tax_code)
+        if with_fees or balance.fee_id is None
+    ]
     owed = owed_cents(fees, balances)
     part_months = await part_paid_months(db, balances)
     found = (
@@ -534,7 +552,12 @@ async def _response(db: AsyncSession, member: Member) -> StudentPaymentsResponse
     opening = found.opening if found is not None else None
     opening_day = found.opening_day if found is not None else None
     weekend_rate = found.rates.weekend_online_cents if found is not None else None
-    renewal = await _annual_renewal(db, member)
+    renewal = await _annual_renewal(db, member) if with_fees else None
+    bookable = bookings_block.lessons_in_order(
+        payment,
+        balances,
+        to_agree=agree is not None,
+    )
 
     if payment is None:
         return StudentPaymentsResponse(
@@ -558,6 +581,7 @@ async def _response(db: AsyncSession, member: Member) -> StudentPaymentsResponse
             queued_starts_on=None,
             history=history,
             bookings_blocked_at=blocked,
+            bookings_in_order=bookable,
             tariff_to_agree_since=agree,
             annual_renewal=renewal,
         )
@@ -659,6 +683,7 @@ async def _response(db: AsyncSession, member: Member) -> StudentPaymentsResponse
         ),
         history=history,
         bookings_blocked_at=blocked,
+        bookings_in_order=bookable,
         tariff_to_agree_since=agree,
         annual_renewal=renewal,
     )
@@ -670,7 +695,12 @@ async def _fees_response(
     member: Member,
 ) -> StudentPaymentsResponse:
     fees = await member_fees(db, member.tax_code)
-    balances = await member_balances(db, member.tax_code)
+    # The fees' own balances: a pupil's lessons stay on «Pagamenti».
+    balances = [
+        balance
+        for balance in await member_balances(db, member.tax_code)
+        if balance.fee_id is not None
+    ]
     owed = owed_cents(fees, balances)
     last = max(
         (fee for fee in fees if fee.paid_on is not None),
@@ -749,17 +779,22 @@ async def student_payments(
     tax_code: str,
     db: DbSession,
     identity: Reader,
+    fees: Annotated[bool, Query()] = False,
+    without_fees: Annotated[bool, Query()] = False,
 ) -> StudentPaymentsResponse:
     code = tax_code.upper()
     view = _view_of(identity, code)
     member = await _member_or_404(db, code)
+    family = _family(identity, code) and not identity.reads_everything
+    # «Iscrizioni»: the annual fees alone, a member's own or a child's for the
+    # family; «Pagamenti»: everything else. An administrator's window keeps both.
+    only_fees = fees and (_renews_own(identity, code) or family)
 
-    if view == "FEES":
+    if view == "FEES" or only_fees:
         response = await _fees_response(db, member)
     else:
-        response = await _response(db, member)
+        response = await _response(db, member, with_fees=not without_fees)
 
-    family = _family(identity, code) and not identity.reads_everything
     # Their own January renewal anyone pays in the app, administrators too.
     renews = _renews_own(identity, code) and response.annual_renewal is not None
 

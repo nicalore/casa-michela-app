@@ -308,8 +308,11 @@ class _PersonDetailPageState extends State<PersonDetailPage>
         view: PersonInfoTab(
           person: person,
           onEdit: _openEditDialog,
-          // Someone on file who is no member joins here, never through an edit.
-          onEnroll: roles.contains('ASSOCIATO') || _isOwnProfile ? null : _openEnrollDialog,
+          // Someone on file who is no member joins here, never through an edit; so does
+          // a member with no year at all.
+          onEnroll: _isOwnProfile || (roles.contains('ASSOCIATO') && person.latestMembership != null)
+              ? null
+              : _openEnrollDialog,
           // Whoever is no longer enrolled gets the form of their last enrolment, dated then.
           onGenerateForm:
               roles.contains('ASSOCIATO') && person.latestMembership != null ? _generateEnrollmentForm : null,
@@ -620,10 +623,13 @@ class _PersonDetailPageState extends State<PersonDetailPage>
       return;
     }
 
+    // A member with no year has roles and consents on file: only the year in course.
+    final bool member = person.shownRoles.any((role) => role.toUpperCase() == 'ASSOCIATO');
+
     final String? saved = await showBlurredDialog<String>(
       context: context,
       barrierLabel: 'EnrollPerson',
-      builder: (context) => PersonEditDialog.enroll(person: person),
+      builder: (context) => member ? PersonEditDialog.reEnroll(person: person) : PersonEditDialog.enroll(person: person),
     );
 
     if (saved == null || !mounted)

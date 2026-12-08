@@ -17,10 +17,6 @@ const String kFamilyTourPay = 'payments.pay';
 const String kFamilyTourHistory = 'payments.history';
 const String kFamilyTourEmpty = 'payments.empty';
 const String kFamilyTourRow = 'payments.row';
-const String kFamilyTourOwnHistory = 'payments.own.history';
-
-// «Figli» and «Personali».
-String familyTourTab(int page) => 'payments.tab.$page';
 
 // A payment's sheet: its card, its strip, its lessons.
 const String kFamilyTourFacts = 'payments.sheet.facts';
@@ -34,14 +30,10 @@ const String kFamilyPayTourOthers = 'payments.pay.others';
 const String kFamilyPayTourProceed = 'payments.pay.proceed';
 const String kFamilyPayTourButton = 'payments.pay.button';
 
-const int _ownPage = 1;
-const double _settled = 0.001;
-const Duration _pageBack = Duration(milliseconds: 320);
-
-// Bump a version on every change to that tour.
+// Bump a version on every change to that tour; 6: the lessons' payments alone, the fees on «Iscrizioni».
 const String _parentSlug = 'payments.parent';
 const String _studentSlug = 'payments.student';
-const int _version = 4;
+const int _version = 6;
 
 // The page's parts that may show later: told in the page's tour, or alone the first time they show.
 enum FamilyPageMark { tariff, status, pay, history, empty }
@@ -242,21 +234,18 @@ List<(FamilyPageMark, MobileTourStep)> _pageParts({
 }
 
 // [self]: a pupil reading their own. [genders]: every child's; [gender]: the child shown.
-// [pages]: the «Figli» / «Personali» strip, a member parent's; [sheet]: the payment sheet the touch opens.
+// [sheet]: the payment sheet the touch opens.
 // [row]: the child's payment the tour opens, [openRow] opens its sheet again when the tour steps back into it.
 MobileTour familyPaymentsTour({
   required bool self,
   required List<String?> genders,
   required String? gender,
   required StudentTariffItem? tariff,
-  required bool member,
-  required PageController pages,
   required PaymentSheetTourLink sheet,
   required PaymentHistoryRow? row,
   required VoidCallback openRow,
 })
 {
-  bool onOwn() => pages.hasClients && ((pages.page ?? 0) - _ownPage).abs() < _settled;
   bool shown(String id) => isMobileTourTargetShown(id);
 
   void reopen()
@@ -271,7 +260,6 @@ MobileTour familyPaymentsTour({
     slug: self ? _studentSlug : _parentSlug,
     title: kPaymentsTourTitle,
     version: _version,
-    prepare: () => turnMobileTourPages(pages, 0),
     steps: [
       MobileTourStep(text: kPaymentsTourIntro, lightsAll: true, high: true),
       // One frame round every child's tile, as in Prenotazioni and Calendario.
@@ -305,30 +293,6 @@ MobileTour familyPaymentsTour({
           reached: () => !sheet.open,
           undo: reopen,
           present: () => sheet.open,
-          coming: () => true,
-        ),
-      ],
-      if (member) ...[
-        // The page scrolled down by the steps before: the strip comes back in sight.
-        MobileTourStep(
-          text: kPaymentsTourToOwnTap,
-          touched: [familyTourTab(_ownPage)],
-          reveal: familyTourTab(_ownPage),
-          watch: pages,
-          reached: onOwn,
-          undo: ()
-          {
-            if (pages.hasClients)
-            {
-              pages.animateToPage(0, duration: _pageBack, curve: Curves.easeInOutCubic);
-            }
-          },
-        ),
-        MobileTourStep(
-          text: kPaymentsTourOwn,
-          shown: const [kFamilyTourOwnHistory],
-          reveal: kFamilyTourOwnHistory,
-          present: () => onOwn() && shown(kFamilyTourOwnHistory),
           coming: () => true,
         ),
       ],
@@ -413,46 +377,50 @@ Future<void> startFamilySheetTour({required String taxCode, required PaymentShee
 
 // The «PAGA» sheet's parts never told, the first time it has risen; closed under it, it stops.
 // [days]: the first line of several days unfolded, by the touch Avanti makes too; [fold] puts it back.
-// [weekend]: online hours at the weekend can be paid ahead in the sheet.
+// [weekend]: online hours at the weekend can be paid ahead in the sheet. [onlyProceed]: from «Iscrizioni», only where
+// «PROCEDI AL PAGAMENTO» leads and the other ways, the button lit; the same marks, so told once, there or here.
 Future<void> startFamilyPayTour({
   required String taxCode,
   required StudentTariffItem? tariff,
   required ValueNotifier<bool> days,
   required VoidCallback fold,
   bool weekend = false,
+  bool onlyProceed = false,
 }) async
 {
   bool shown(String id) => isMobileTourTargetShown(id);
 
   final List<(FamilyPayMark, MobileTourStep)> parts = [
-    (
-      FamilyPayMark.owed,
-      MobileTourStep(
-        text: kPayTourOwed,
-        shown: const [kFamilyPayTourOwed],
-        reveal: kFamilyPayTourOwed,
-        high: true,
-        scrolls: false,
-        present: () => shown(kFamilyPayTourOwed),
-        seen: _paySeen(FamilyPayMark.owed),
+    if (!onlyProceed)
+      (
+        FamilyPayMark.owed,
+        MobileTourStep(
+          text: kPayTourOwed,
+          shown: const [kFamilyPayTourOwed],
+          reveal: kFamilyPayTourOwed,
+          high: true,
+          scrolls: false,
+          present: () => shown(kFamilyPayTourOwed),
+          seen: _paySeen(FamilyPayMark.owed),
+        ),
       ),
-    ),
-    (
-      FamilyPayMark.days,
-      MobileTourStep(
-        text: kPayTourDaysTap,
-        touched: const [kFamilyPayTourDays],
-        reveal: kFamilyPayTourDays,
-        high: true,
-        scrolls: false,
-        watch: days,
-        reached: () => days.value,
-        undo: fold,
-        present: () => shown(kFamilyPayTourDays),
-        seen: _paySeen(FamilyPayMark.days),
+    if (!onlyProceed)
+      (
+        FamilyPayMark.days,
+        MobileTourStep(
+          text: kPayTourDaysTap,
+          touched: const [kFamilyPayTourDays],
+          reveal: kFamilyPayTourDays,
+          high: true,
+          scrolls: false,
+          watch: days,
+          reached: () => days.value,
+          undo: fold,
+          present: () => shown(kFamilyPayTourDays),
+          seen: _paySeen(FamilyPayMark.days),
+        ),
       ),
-    ),
-    if (tariff != null)
+    if (tariff != null && !onlyProceed)
       (
         FamilyPayMark.others,
         MobileTourStep(
@@ -469,10 +437,11 @@ Future<void> startFamilyPayTour({
       FamilyPayMark.proceed,
       MobileTourStep(
         text: kPayTourProceed,
-        shown: const [kFamilyPayTourProceed],
+        // The total too on «Pagamenti»; from «Iscrizioni» the button alone.
+        shown: [onlyProceed ? kFamilyPayTourButton : kFamilyPayTourProceed],
         high: true,
         scrolls: false,
-        present: () => shown(kFamilyPayTourProceed),
+        present: () => shown(onlyProceed ? kFamilyPayTourButton : kFamilyPayTourProceed),
         seen: _paySeen(FamilyPayMark.proceed),
       ),
     ),

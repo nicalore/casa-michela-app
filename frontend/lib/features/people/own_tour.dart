@@ -3,9 +3,12 @@ import 'package:flutter/widgets.dart';
 import '../../core/language/app_language.dart';
 import '../../services/api_service.dart';
 import '../../shared/widgets/desktop_tour.dart';
+import 'memberships_tour.dart';
+import 'memberships_tour_texts.dart';
 
 const String kTourOwnFace = 'profile.face';
 const String kTourOwnReport = 'profile.report';
+const String kTourOwnToMemberships = 'profile.tab.memberships';
 const String kTourOwnToOther = 'profile.tab.other';
 const String kTourOwnStudies = 'profile.studies';
 const String kTourOwnStudiesEdit = 'profile.studies.edit';
@@ -26,10 +29,10 @@ final ValueNotifier<String?> ownPageSection = ValueNotifier(null);
 final ValueNotifier<bool> ownCriteriaShown = ValueNotifier(false);
 
 // Bump a version on every change to that tour.
-const int _teacherVersion = 7;
-const int _studentVersion = 2;
-const int _parentVersion = 1;
-const int _psychologistVersion = 1;
+const int _teacherVersion = 9;
+const int _studentVersion = 3;
+const int _parentVersion = 3;
+const int _psychologistVersion = 3;
 
 String get _about => tr(
   'In questo menù puoi consultare tutte le tue informazioni personali.',
@@ -124,7 +127,7 @@ List<DesktopTourStep> _pageSteps({required String face})
 }
 
 // A click on a rail entry, done once its section is on show.
-DesktopTourStep _click(String target, String text, String section)
+DesktopTourStep _click(String target, String text, String section, {bool Function()? when})
 {
   return DesktopTourStep(
     targets: [target],
@@ -135,11 +138,46 @@ DesktopTourStep _click(String target, String text, String section)
     radius: 12,
     listen: ownPageSection,
     reached: () => _on(section),
-    present: () => _shown(target),
+    present: () => _shown(target) && (when?.call() ?? true),
   );
 }
 
-DesktopTour studentOwnTour({required String title, required ValueChanged<String> show})
+// «Iscrizioni» load with the page, their fees with them: their parts are known before the click that shows them.
+const List<String> _membershipsTargets = [kTourMembershipsRenewal, kTourMembershipsCurrent, kTourMembershipsPast];
+
+bool get _membershipsTold => _shown(kTourOwnToMemberships) && _membershipsTargets.any(_shown);
+
+// The section on show before «Iscrizioni», or before what follows it when they were told.
+String _afterMemberships(String before) => _membershipsTold ? 'memberships' : before;
+
+// «Iscrizioni» clicked, then its parts; a step back returns to [before]. [fees]: none for a pupil the family answers
+// for; [current]: a running year, the row the tour opens.
+List<DesktopTourStep> _membershipsSteps({
+  required ValueChanged<String> show,
+  required String before,
+  required bool fees,
+  required bool current,
+})
+{
+  return [
+    _click(kTourOwnToMemberships, kMembershipsTourClick, 'memberships', when: () => _membershipsTold),
+    ...membershipsTourSteps(own: true, fees: fees, current: current, back: () => show(before)),
+  ];
+}
+
+// January's «PAGA» first shown after the page's tour, told alone; null before that tour was seen.
+Future<DesktopTour?> ownMembershipsLateTour(DesktopTour pageTour) async
+{
+  return await ownTourSeen(pageTour) ? membershipsLateTour(title: pageTour.title, own: true) : null;
+}
+
+// [fees]: false where the family answers for the pupil.
+DesktopTour studentOwnTour({
+  required String title,
+  required ValueChanged<String> show,
+  required bool fees,
+  required bool current,
+})
 {
   return DesktopTour(
     slug: 'profile.student',
@@ -147,6 +185,7 @@ DesktopTour studentOwnTour({required String title, required ValueChanged<String>
     version: _studentVersion,
     steps: [
       ..._pageSteps(face: _faceEdit),
+      ..._membershipsSteps(show: show, before: 'info', fees: fees, current: current),
       _click(kTourOwnToStats, tr('Clicca «Statistiche personali».', 'Click “Personal statistics”.'), 'stats'),
       DesktopTourStep(
         targets: const [kTourOwnStats],
@@ -159,7 +198,7 @@ DesktopTour studentOwnTour({required String title, required ValueChanged<String>
         sides: _below,
         pad: 6,
         radius: 43,
-        undo: () => show('info'),
+        undo: () => show(_afterMemberships('info')),
         // The statistics are read once their section opens: the hole waits for them.
         present: () => _on('stats'),
         coming: () => _shown(kTourOwnToStats),
@@ -178,28 +217,39 @@ DesktopTour studentOwnTour({required String title, required ValueChanged<String>
   );
 }
 
-DesktopTour parentOwnTour({required String title})
+DesktopTour parentOwnTour({required String title, required ValueChanged<String> show, required bool current})
 {
   return DesktopTour(
     slug: 'profile.parent',
     title: title,
     version: _parentVersion,
-    steps: _pageSteps(face: _faceEdit),
+    steps: [
+      ..._pageSteps(face: _faceEdit),
+      ..._membershipsSteps(show: show, before: 'info', fees: true, current: current),
+    ],
   );
 }
 
-DesktopTour psychologistOwnTour({required String title})
+DesktopTour psychologistOwnTour({required String title, required ValueChanged<String> show, required bool current})
 {
   return DesktopTour(
     slug: 'profile.psychologist',
     title: title,
     version: _psychologistVersion,
-    steps: _pageSteps(face: _faceEdit),
+    steps: [
+      ..._pageSteps(face: _faceEdit),
+      ..._membershipsSteps(show: show, before: 'info', fees: true, current: current),
+    ],
   );
 }
 
 // [noted]: the Osservazioni hold a card of notes, not the empty one.
-DesktopTour teacherOwnTour({required String title, required ValueChanged<String> show, required bool noted})
+DesktopTour teacherOwnTour({
+  required String title,
+  required ValueChanged<String> show,
+  required bool noted,
+  required bool current,
+})
 {
   return DesktopTour(
     slug: 'profile.teacher',
@@ -214,6 +264,7 @@ DesktopTour teacherOwnTour({required String title, required ValueChanged<String>
               'visible.',
         ),
       ),
+      ..._membershipsSteps(show: show, before: 'info', fees: true, current: current),
       _click(kTourOwnToOther, tr('Clicca «Altre informazioni».', 'Click “Other information”.'), 'other'),
       DesktopTourStep(
         targets: const [kTourOwnStudies, kTourOwnStudiesEdit],
@@ -231,7 +282,7 @@ DesktopTour teacherOwnTour({required String title, required ValueChanged<String>
         radii: [43, 17],
         reveal: true,
         revealing: kTourOwnStudiesEdit,
-        undo: () => show('info'),
+        undo: () => show(_afterMemberships('info')),
         present: () => _on('other') && _shown(kTourOwnStudies),
         coming: () => true,
       ),

@@ -470,6 +470,10 @@ _NO_MEMBERSHIP_TO_REVOKE_ERROR: Final[tuple[str, str]] = (
     "Nessuna iscrizione trovata da revocare.",
     "No enrolment found to revoke.",
 )
+_MEMBERSHIP_NOT_STARTED_ERROR: Final[tuple[str, str]] = (
+    "L'iscrizione non è ancora iniziata: si potrà revocare dal giorno in cui inizia.",
+    "The enrolment has not started yet: it can be revoked from the day it starts.",
+)
 _MEMBERSHIP_ALREADY_REVOKED_ERROR: Final[tuple[str, str]] = (
     "L'iscrizione per l'anno corrente risulta già revocata.",
     "This year's enrolment has already been revoked.",
@@ -3605,6 +3609,14 @@ async def revoke_person_membership(
         )
 
     today = today_in_rome()
+
+    # Revoked from its first day on, ending that day; before it, nothing runs yet.
+    if latest_membership.start_date > today:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=tr(*_MEMBERSHIP_NOT_STARTED_ERROR),
+        )
+
     details = revocation_details(person, latest_membership, payload, today=today)
 
     latest_membership.end_date = today

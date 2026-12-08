@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -7,7 +9,6 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_message.dart';
 import '../../../features/auth/models/me_response.dart';
 import '../../../features/people/children_page.dart' show childReportEyebrow, childReportableFields;
-import '../../../features/people/models/annual_renewal_item.dart';
 import '../../../features/people/models/child_item.dart';
 import '../../../features/people/models/person_face.dart';
 import '../../../features/people/models/person_item.dart';
@@ -27,6 +28,8 @@ import '../../shared/widgets/mobile_nav_sheet.dart';
 import '../../shared/widgets/mobile_page_strip.dart';
 import '../../shared/widgets/mobile_swipe_page.dart';
 import '../../shared/widgets/mobile_tour.dart';
+import '../payments/mobile_fees_source.dart';
+import '../profile/mobile_memberships_tour.dart';
 import '../profile/mobile_own_tour.dart';
 import '../profile/widgets/mobile_card_grid.dart';
 import '../profile/widgets/mobile_detail_card.dart';
@@ -108,11 +111,20 @@ class _MobileChildrenPageState extends State<MobileChildrenPage>
   // Asked by a figure of the home: the child's statistics, once the children are read.
   bool _statsAsked = false;
 
+  // Asked by the renewal's notification: the child's enrolments, once the children are read.
+  bool _membershipsAsked = false;
+
+  // Each child's annual fees on «Iscrizioni», read the first time they show.
+  final Map<String, MobileFeesSource> _fees = {};
+
   // On the month the figure speaks of.
   String _statsPeriod = defaultStatsPeriod;
 
   // Set once the page is in place; from then on every load and closed sheet looks for the tour.
   bool _settledIn = false;
+
+  // The page last come to rest: January's «PAGA» never told is told on «Iscrizioni».
+  int _restingPage = 0;
 
   @override
   void initState()
@@ -125,11 +137,72 @@ class _MobileChildrenPageState extends State<MobileChildrenPage>
       _statsAsked = true;
       _statsPeriod = kThisMonthStatsPeriod;
     }
+    else if (ChildMembershipsJumps.take() case final String pupil)
+    {
+      _shown = pupil;
+      _membershipsAsked = true;
+    }
 
     _load().whenComplete(MobileHoldScope.hold(context));
     mobileTourChanges.addListener(_tourLater);
     MobileNavSheet.hidden.addListener(_tourLater);
     ChildStatsJumps.asked.addListener(_onStatsAsked);
+    ChildMembershipsJumps.asked.addListener(_onMembershipsAsked);
+    _pages.addListener(_onPages);
+  }
+
+  void _onPages()
+  {
+    if (!_pages.hasClients)
+    {
+      return;
+    }
+
+    final double page = _pages.page ?? 0;
+    final int near = page.round();
+
+    if ((page - near).abs() < 0.001 && near != _restingPage)
+    {
+      _restingPage = near;
+      _tourLater();
+    }
+  }
+
+  // Already open: straight to the child's enrolments, their fees read again.
+  void _onMembershipsAsked()
+  {
+    final String? pupil = ChildMembershipsJumps.take();
+
+    if (pupil == null || !mounted)
+    {
+      return;
+    }
+
+    if (_children.where((child) => child.fiscalCode == pupil).firstOrNull case final PersonItem child)
+    {
+      _show(child);
+      _fees[pupil]?.load(quiet: true);
+      _showMemberships();
+
+      return;
+    }
+
+    // The children still loading, or this one new to the page: shown once read.
+    _shown = pupil;
+    _membershipsAsked = true;
+
+    if (!_loading)
+    {
+      unawaited(_load(quiet: true));
+    }
+  }
+
+  void _showMemberships()
+  {
+    if (_pages.hasClients)
+    {
+      _pages.jumpToPage(_sections.indexOf(OwnPageSection.memberships));
+    }
   }
 
   // A second touch on the home's figure while this page rises: spent, or it would wait for the next visit.
@@ -176,8 +249,15 @@ class _MobileChildrenPageState extends State<MobileChildrenPage>
     mobileTourChanges.removeListener(_tourLater);
     MobileNavSheet.hidden.removeListener(_tourLater);
     ChildStatsJumps.asked.removeListener(_onStatsAsked);
+    ChildMembershipsJumps.asked.removeListener(_onMembershipsAsked);
     _pages.dispose();
     _stats?.dispose();
+
+    for (final MobileFeesSource fees in _fees.values)
+    {
+      fees.dispose();
+    }
+
     super.dispose();
   }
 
@@ -189,7 +269,8 @@ class _MobileChildrenPageState extends State<MobileChildrenPage>
       ..scheduleFrame();
   }
 
-  // On the first page, once a child shows.
+  // On the first page, once a child shows and their fees are read; on «Iscrizioni» at rest, after it, January's
+  // «PAGA» never told.
   Future<void> _tourCheck() async
   {
     final PersonItem? child = _failed ? null : _child;
@@ -199,22 +280,44 @@ class _MobileChildrenPageState extends State<MobileChildrenPage>
         child == null ||
         isMobileTourShown ||
         MobileNavSheet.hidden.value ||
-        !_pages.hasClients ||
-        (_pages.page ?? 0) != 0)
+        !_pages.hasClients)
     {
       return;
     }
 
-    await startMobileTourOnce(
-      taxCode: widget.user.taxCode,
-      tour: childrenTour(
-        pages: _pages,
-        sections: [for (final section in _sections) section.name],
-        genders: [for (final PersonItem each in _children) each.gender],
-        shown: child.gender,
-        pupil: _isPupil(child),
-      ),
+    // The tour counts the fees' parts: it waits for them too.
+    final MobileFeesSource fees = _feesOf(child);
+
+    if (fees.loading)
+    {
+      return;
+    }
+
+    final MobileTour tour = childrenTour(
+      pages: _pages,
+      sections: [for (final section in _sections) section.name],
+      genders: [for (final PersonItem each in _children) each.gender],
+      child: child,
+      fees: fees,
+      pupil: _isPupil(child),
     );
+    final double page = _pages.page ?? 0;
+
+    if (page == 0)
+    {
+      await startMobileTourOnce(taxCode: widget.user.taxCode, tour: tour);
+    }
+    else if (page == _sections.indexOf(OwnPageSection.memberships) &&
+        await isMobileTourSeen(taxCode: widget.user.taxCode, tour: tour) &&
+        mounted)
+    {
+      await startMembershipsLateTour(
+        taxCode: widget.user.taxCode,
+        title: tour.title,
+        own: false,
+        gender: child.gender,
+      );
+    }
   }
 
   Future<void> _load({bool quiet = false}) async
@@ -262,6 +365,17 @@ class _MobileChildrenPageState extends State<MobileChildrenPage>
           if (mounted)
           {
             _showStats();
+          }
+        });
+      }
+      else if (_membershipsAsked)
+      {
+        _membershipsAsked = false;
+        SchedulerBinding.instance.addPostFrameCallback((_)
+        {
+          if (mounted)
+          {
+            _showMemberships();
           }
         });
       }
@@ -318,8 +432,17 @@ class _MobileChildrenPageState extends State<MobileChildrenPage>
   Future<void> _refresh()
   {
     _stats?.load();
+    _fees[_shown]?.load(quiet: true);
 
     return _load(quiet: true);
+  }
+
+  MobileFeesSource _feesOf(PersonItem child)
+  {
+    // The tour waits for them.
+    return _fees[child.fiscalCode] ??= (MobileFeesSource(child.fiscalCode, feesOnly: true)
+      ..addListener(_tourLater)
+      ..load());
   }
 
   MobilePupilStatsController _statsOf(PersonItem child)
@@ -597,23 +720,16 @@ class _MobileChildrenPageState extends State<MobileChildrenPage>
           )),
         ];
 
-      // Stacked on tablets too, as on the own page.
       case OwnPageSection.memberships:
         return [
-          inset(MobileCardGrid(
-            tablet: false,
-            cards: [
-              MobileMembershipStatusCard(person: child),
-              if (renewalYearOf(child) != null) MobileMembershipRenewal(person: child, own: false),
-              MobileMembershipYearsCard(person: child),
-            ],
+          inset(MobileMembershipYears(
+            person: child,
+            own: false,
+            tablet: tablet,
+            fees: _feesOf(child),
+            onPaid: () => _load(quiet: true),
           )),
-          if (renewalYearOf(child) != null) inset(MobileMembershipRenewButton(person: child, own: false, tablet: tablet)),
         ];
-
-      // A child's payments are on the family's «Pagamenti».
-      case OwnPageSection.payments:
-        return const [];
 
       case OwnPageSection.other:
         final List<PersonDetailCard> cards = _otherCards(child);

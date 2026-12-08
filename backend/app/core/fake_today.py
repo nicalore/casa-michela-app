@@ -46,5 +46,7 @@ def real(moment: datetime) -> datetime:
     return moment - _SHIFT
 
 
+# Rome's day, whatever the machine's zone: at 00:30 on 1 January in Rome it is
+# already the new year, still 31 December in UTC.
 def server_today() -> date:
-    return date.today() + _SHIFT
+    return (datetime.now(_ROME) + _SHIFT).date()

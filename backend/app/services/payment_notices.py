@@ -236,6 +236,17 @@ def _known_items(row: Notification) -> set[Item]:
     return {(str(kind), int(item_id)) for kind, item_id in stored}
 
 
+# Of the annual fees alone: «Iscrizioni» shows them, the family's «Pagamenti» not.
+def about_fees(row: Notification) -> bool:
+    items = _known_items(row)
+
+    return (
+        row.kind in (_RECORDED, _REVOKED)
+        and bool(items)
+        and all(kind == _FEE for kind, _ in items)
+    )
+
+
 async def _recorded(
     db: AsyncSession,
     pupil: str,
@@ -370,6 +381,7 @@ async def _revoked_told(
         kind=_REVOKED,
         titles=_REVOKED_TITLES,
         bodies=(_joined(reason, _TO_DETAILS[0]), _joined(reason, _TO_DETAILS[1])),
+        known=_known(list(revoked.items)),
         amount=revoked.cents,
     )
 

@@ -10,12 +10,13 @@ import stripe
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.core.fake_today import real
 from app.core.i18n import ENGLISH, request_language
 from app.core.labels import ENGLISH_MONTH_NAMES, MONTH_NAMES
-from app.models.member import PaymentMethodEnum
+from app.models.member import Member, PaymentMethodEnum
 from app.models.membership_fee import MembershipFee, MembershipFeeKindEnum
 from app.models.online_payment import OnlinePayment, OnlinePaymentStateEnum
 from app.models.payment_balance import PaymentBalance
@@ -46,6 +47,7 @@ from app.services.accounting_lock import lock_account
 from app.services.bilingual import Bilingual
 from app.services.membership_fees import settle_fee
 from app.services.payment_balances import balance_origin, balance_title, settle_balance
+from app.services.role_service import RoleService
 from app.services.student_payments import PaymentStatus, student_payment_status
 
 logger = logging.getLogger(__name__)
@@ -206,6 +208,22 @@ async def _current(
     return (await student_payment_status(db, tax_code, now)).status
 
 
+# Paid after its page opened: whoever is no longer enrolled, or collaborating, buys
+# nothing new, as the checkout already refuses; the payment goes back.
+async def _refuse_lapsed(db: AsyncSession, tax_code: str) -> None:
+    member = await db.scalar(
+        select(Member)
+        .options(selectinload(Member.memberships))
+        .where(Member.tax_code == tax_code)
+        .execution_options(populate_existing=True),
+    )
+
+    if not RoleService.is_enrolled(member) or (
+        member is not None and not member.collaborating_active
+    ):
+        raise _NotAsPaid
+
+
 # The line's own rate keeps each lesson's price, as the family saw it.
 async def _line_rate(
     db: AsyncSession,
@@ -277,6 +295,10 @@ async def _record(
         recorded.append(fee)
 
     buys = choice.renewal or choice.ahead_minutes or choice.weekend_ahead_minutes
+
+    if buys and link is not None:
+        await _refuse_lapsed(db, tax_code)
+
     # Refused without a tariff, as an administrator's purchase is.
     current = await payments_service.running(db, tax_code, now) if buys else None
 
@@ -671,6 +693,8 @@ async def close_open(db: AsyncSession, tax_code: str, now: datetime) -> None:
 
     if recorded:
         await db.commit()
+        # Its pushes leave now: a write refused afterwards would never send them.
+        await push.deliver(push.queued(db))
         await lock_account(db, tax_code)
 
 

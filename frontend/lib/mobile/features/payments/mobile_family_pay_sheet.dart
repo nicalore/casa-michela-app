@@ -51,11 +51,22 @@ Future<void> showMobileFamilyPaySheet({
   required String name,
   // Opened by the year's card: its fees ticked, nothing else.
   bool renewing = false,
+  // From «Iscrizioni», by the family: fees owed offered too.
+  bool owedFees = false,
+  // From «Iscrizioni»: its tour tells only where «PROCEDI AL PAGAMENTO» leads.
+  bool fromMemberships = false,
 })
 {
   return showMobileSheet<void>(
     context: context,
-    builder: (context) => _PaySheet(taxCode: taxCode, payments: payments, name: name, renewing: renewing),
+    builder: (context) => _PaySheet(
+      taxCode: taxCode,
+      payments: payments,
+      name: name,
+      renewing: renewing,
+      owedFees: owedFees,
+      fromMemberships: fromMemberships,
+    ),
   );
 }
 
@@ -203,8 +214,17 @@ class _PaySheet extends StatefulWidget
   final StudentPaymentsItem payments;
   final String name;
   final bool renewing;
+  final bool owedFees;
+  final bool fromMemberships;
 
-  const _PaySheet({required this.taxCode, required this.payments, required this.name, this.renewing = false});
+  const _PaySheet({
+    required this.taxCode,
+    required this.payments,
+    required this.name,
+    this.renewing = false,
+    this.owedFees = false,
+    this.fromMemberships = false,
+  });
 
   @override
   State<_PaySheet> createState() => _PaySheetState();
@@ -212,7 +232,11 @@ class _PaySheet extends StatefulWidget
 
 class _PaySheetState extends State<_PaySheet>
 {
-  late final FamilyPayChoice _choice = FamilyPayChoice(widget.payments, renewing: widget.renewing);
+  late final FamilyPayChoice _choice = FamilyPayChoice(
+    widget.payments,
+    renewing: widget.renewing,
+    owedFees: widget.owedFees,
+  );
 
   // Lines whose days are unfolded.
   final Set<int> _open = {};
@@ -310,8 +334,9 @@ class _PaySheetState extends State<_PaySheet>
   {
     final String? taxCode = ApiService().lastKnownIdentity?.taxCode;
 
-    // The pupils' tour: a member renewing their own year has only the one line.
-    if (taxCode == null || !widget.payments.student)
+    // From «Iscrizioni» anyone is told Stripe and the other ways; on «Pagamenti» the pupils' whole tour (a member
+    // renewing their own year has only the one line).
+    if (taxCode == null || !(widget.fromMemberships || widget.payments.student))
     {
       return;
     }
@@ -322,6 +347,7 @@ class _PaySheetState extends State<_PaySheet>
       days: _daysOpen,
       fold: () => _unfold(_firstDays, false),
       weekend: _choice.weekendAhead,
+      onlyProceed: widget.fromMemberships,
     );
   }
 

@@ -339,7 +339,15 @@ class PaymentHistoryRow
   bool get isPaid => paidOn != null;
   // The year's fees are part of the enrolment: never revoked.
   bool get canCancel => isPaid &&
-      (isFee ? feeId != null && year != romeNow().year : (isBalance ? balanceId != null : paymentId != null));
+      (isFee ? feeId != null && !_feesInForce : (isBalance ? balanceId != null : paymentId != null));
+
+  // The year's fees stay paid, and so do last year's while January can still renew it.
+  bool get _feesInForce
+  {
+    final DateTime now = romeNow();
+
+    return year == now.year || (now.month == 1 && year == now.year - 1);
+  }
   bool get isFee => kind == 'MEMBERSHIP_FEE' || kind == 'INSURANCE_FEE';
   bool get isBalance => kind == 'BALANCE';
   // Paid in part: the rest is a balance.
@@ -513,6 +521,9 @@ class StudentPaymentsItem
   // Since when an administrator blocked the pupil's bookings; null while they may book.
   final DateTime? bookingsBlockedSince;
 
+  // What blocking the bookings looks at: the lessons in order, the annual fees apart.
+  final bool bookingsInOrder;
+
   // January: the new year's fees, while the year before is enrolled and this one is not yet.
   final AnnualRenewalItem? renewal;
 
@@ -541,6 +552,7 @@ class StudentPaymentsItem
     this.paysInApp = false,
     this.payingInApp = false,
     this.bookingsBlockedSince,
+    this.bookingsInOrder = true,
     this.renewal,
   });
 
@@ -647,6 +659,7 @@ class StudentPaymentsItem
       paysInApp: json['pays_in_app'] as bool? ?? false,
       payingInApp: json['paying_in_app'] as bool? ?? false,
       bookingsBlockedSince: parseInstant(json['bookings_blocked_at'])?.toLocal(),
+      bookingsInOrder: json['bookings_in_order'] as bool? ?? true,
       renewal: json['annual_renewal'] == null
           ? null
           : AnnualRenewalItem.fromJson(json['annual_renewal'] as Map<String, dynamic>),

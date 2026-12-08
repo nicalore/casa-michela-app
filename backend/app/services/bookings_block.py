@@ -9,17 +9,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.account import Account
 from app.models.bookings_block import BookingsBlock
 from app.models.notification import Notification, NotificationKindEnum
+from app.models.payment_balance import PaymentBalance
 from app.models.person import Person
 from app.repositories.identity_repository import IdentityRepository
 from app.services.bilingual import Bilingual
 from app.services.booking_notifications import family_readers
 from app.services.collaboration import count_bookings_ahead, drop_hours_ahead
-from app.services.membership_fees import member_fees
 from app.services.notifications import dismissals, notify, reachable_administrators
 from app.services.payment_balances import member_balances, owed_cents
 from app.services.push import PushBatch, joined
 from app.services.role_service import RoleService
-from app.services.student_payments import shown_state, student_payment_status
+from app.services.student_payments import PaymentStatus, student_payment_status
 
 Booker = Literal["PARENTS", "AUTONOMOUS", "ALONE"]
 
@@ -147,22 +147,32 @@ async def lessons_to_cancel(db: AsyncSession, tax_code: str) -> int:
     return await count_bookings_ahead(db, tax_code)
 
 
-# «In regola» as the payments tab shows it; a rate still to agree is not.
+# «In regola» for the bookings: the lessons alone, a rate still to agree is not.
+# The annual fees never block: paid on enrolling and on renewing, they lapse with
+# the membership itself.
+def lessons_in_order(
+    status: PaymentStatus | None,
+    balances: Sequence[PaymentBalance],
+    *,
+    to_agree: bool,
+) -> bool:
+    lessons = [balance for balance in balances if balance.fee_id is None]
+
+    return (
+        not to_agree
+        and (status is None or status.state == "OK")
+        and owed_cents([], lessons) == 0
+    )
+
+
 async def in_order(db: AsyncSession, tax_code: str, now: datetime) -> bool:
     found = await student_payment_status(db, tax_code, now)
 
-    if found.agree_from is not None:
-        return False
-
-    fees = await member_fees(db, tax_code)
-    balances = await member_balances(db, tax_code)
-    state = shown_state(
+    return lessons_in_order(
         found.status,
-        owed_cents=owed_cents(fees, balances),
-        has_fees=bool(fees),
+        await member_balances(db, tax_code),
+        to_agree=found.agree_from is not None,
     )
-
-    return state in ("OK", None)
 
 
 async def _withdraw(

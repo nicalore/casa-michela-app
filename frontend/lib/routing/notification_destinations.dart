@@ -27,6 +27,7 @@ const String _availabilitySlug = 'availability';
 const String _bookingsSlug = 'bookings';
 const String _compensationSlug = 'compensation';
 const String _paymentsSlug = 'payments';
+const String _childrenSlug = 'children';
 
 // Where a notification leads on the desktop; kinds with nowhere to go stay put.
 void followNotification(NotificationItem item)
@@ -81,14 +82,16 @@ void followNotification(NotificationItem item)
       unawaited(_openPupilBookings(item));
     case NotificationKind.bookingsReopened:
       unawaited(_openPupilPayments(item));
-    case NotificationKind.renewalReminder:
-    case NotificationKind.paymentReminder:
+    // The annual fees are on «Iscrizioni», whatever else on «Pagamenti».
     case NotificationKind.paymentRecorded:
     case NotificationKind.paymentRevoked:
+      unawaited(item.aboutFees ? openRenewalMemberships(child: item.pupilTaxCode) : _openFamilyPayments(item));
+    case NotificationKind.renewalReminder:
+    case NotificationKind.paymentReminder:
     case NotificationKind.tariffChanged:
       unawaited(_openFamilyPayments(item));
     case NotificationKind.annualRenewal:
-      unawaited(openRenewalPayments(child: item.pupilTaxCode));
+      unawaited(openRenewalMemberships(child: item.pupilTaxCode));
     case NotificationKind.inAppPayment:
       unawaited(_openMemberPayments(item));
     case NotificationKind.test:
@@ -229,9 +232,9 @@ Future<void> _openFamilyPaymentsOf(String? pupil) async
   );
 }
 
-// January's renewal, from its notification or «Iscrizioni»: a child's on the family's Pagamenti; a pupil's own on
-// theirs; anyone else's on their own page's, in the role worn.
-Future<void> openRenewalPayments({String? child}) async
+// «Iscrizioni», where the annual fees are paid and listed (January's renewal, a payment of the fees alone): a child's on
+// «Figli», anyone's own on their own page, in the role worn.
+Future<void> openRenewalMemberships({String? child}) async
 {
   final MeResponse? me = apiService.identity.value;
 
@@ -240,21 +243,18 @@ Future<void> openRenewalPayments({String? child}) async
     return;
   }
 
-  if (child != null)
+  if (child != null && child != me.taxCode)
   {
-    await _openFamilyPaymentsOf(child);
+    await _openAs(
+      const [_parentRole],
+      jump: (_) => ChildMembershipsJumps.request(child),
+      route: (role) => '${homeForRole(role)}/$_childrenSlug',
+    );
 
     return;
   }
 
-  if (me.availableRoles.contains(_studentRole) && !me.hasParentalResponsibility)
-  {
-    await _openAs(const [_studentRole], jump: (_) {}, route: (role) => '${homeForRole(role)}/$_paymentsSlug');
-
-    return;
-  }
-
-  OwnPageJumps.requestPayments();
+  OwnPageJumps.requestMemberships();
   appRouter.go(ownPageForRole(me.activeRole));
 }
 

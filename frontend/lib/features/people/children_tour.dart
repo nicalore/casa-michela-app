@@ -3,8 +3,11 @@ import 'package:flutter/widgets.dart';
 import '../../core/language/app_language.dart';
 import '../../services/api_service.dart';
 import '../../shared/widgets/desktop_tour.dart';
+import 'memberships_tour.dart';
+import 'memberships_tour_texts.dart';
 
 const String kTourChildrenReport = 'children.report';
+const String kTourChildrenToMemberships = 'children.tab.memberships';
 const String kTourChildrenToStats = 'children.tab.stats';
 const String kTourChildrenStats = 'children.stats';
 const String kTourChildrenMode = 'children.mode';
@@ -17,8 +20,8 @@ String get _title => tr('Figli', 'Children');
 
 const String _parentRole = 'PARENT';
 
-// Bump the version on every change to the tour.
-const (String, int) _seen = ('children', 3);
+// Bump the version on every change to the tour; 4: «Iscrizioni» with their fees.
+const (String, int) _seen = ('children', 4);
 
 const List<DesktopTourSide> _over = [DesktopTourSide.above, DesktopTourSide.below];
 const List<DesktopTourSide> _below = [DesktopTourSide.below, DesktopTourSide.above, DesktopTourSide.right];
@@ -34,6 +37,13 @@ bool _shown(String id) => isDesktopTourTargetShown(id);
 bool _on(String section) => childrenPageSection.value == section;
 
 bool _daughter(String? gender) => gender == 'F';
+
+// «Iscrizioni» load with the page, their fees with them: their parts are known before the click that shows them.
+const List<String> _membershipsTargets = [kTourMembershipsRenewal, kTourMembershipsCurrent, kTourMembershipsPast];
+
+bool get _membershipsTold =>
+    _shown(kTourChildrenToMemberships) &&
+    _membershipsTargets.any((id) => _shown(membershipsTourTarget(id, own: false)));
 
 String? get _parent
 {
@@ -70,12 +80,20 @@ Future<bool> childrenTourSeen(DesktopTour tour) async
   return taxCode == null || await isDesktopTourSeen(taxCode: taxCode, tour: tour);
 }
 
-// [followed]: gender of the child whose sections are lit; [pupil]: that child has statistics.
+// January's «PAGA» first shown on the followed child after the page's tour, told alone; null before that tour.
+Future<DesktopTour?> childrenMembershipsLateTour(DesktopTour pageTour, {required String? gender}) async
+{
+  return await childrenTourSeen(pageTour) ? membershipsLateTour(title: _title, own: false, gender: gender) : null;
+}
+
+// [followed]: gender of the child whose sections are lit; [pupil]: that child has statistics; [current]: a running
+// year, the row the tour opens.
 // Radius = the part's corner + half the pad; the hole adds the other half, so it is concentric.
 DesktopTour childrenTour({
   required List<String?> genders,
   required String? followed,
   required bool pupil,
+  required bool current,
   required ValueChanged<String> show,
 })
 {
@@ -107,6 +125,18 @@ DesktopTour childrenTour({
         reveal: true,
         present: () => _shown(kTourChildrenReport),
       ),
+      DesktopTourStep(
+        targets: const [kTourChildrenToMemberships],
+        text: kMembershipsTourClick,
+        sides: _beside,
+        // The entry spans the rail: the hole keeps inside its edges.
+        pad: 0,
+        radius: 12,
+        listen: childrenPageSection,
+        reached: () => _on('memberships'),
+        present: () => _membershipsTold,
+      ),
+      ...membershipsTourSteps(own: false, gender: followed, fees: true, current: current, back: () => show('info')),
       if (pupil) ...[
         DesktopTourStep(
           targets: const [kTourChildrenToStats],
@@ -130,7 +160,7 @@ DesktopTour childrenTour({
           sides: _below,
           pad: 6,
           radius: 43,
-          undo: () => show('info'),
+          undo: () => show(_membershipsTold ? 'memberships' : 'info'),
           // The statistics are read once their section opens: the hole waits for them.
           present: () => _on('stats'),
           coming: () => _shown(kTourChildrenToStats),

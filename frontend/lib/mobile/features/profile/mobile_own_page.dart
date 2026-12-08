@@ -12,7 +12,6 @@ import '../../../core/utils/word_lists.dart';
 import '../../../features/association/notices/notice_message_view.dart' show noticeTextStyle;
 import '../../../features/auth/models/me_response.dart';
 import '../../../features/notifications/administrator_notes_seen.dart';
-import '../../../features/people/models/annual_renewal_item.dart';
 import '../../../features/people/models/person_item.dart';
 import '../../../features/people/models/student_note_item.dart';
 import '../../../features/people/own_page.dart'
@@ -36,8 +35,9 @@ import '../../shared/widgets/mobile_nav_sheet.dart';
 import '../../shared/widgets/mobile_page_strip.dart';
 import '../../shared/widgets/mobile_swipe_page.dart';
 import '../../shared/widgets/mobile_tour.dart';
-import '../compensation/mobile_fees_tab.dart';
+import '../payments/mobile_fees_source.dart';
 import 'mobile_face_editor.dart';
+import 'mobile_memberships_tour.dart';
 import 'mobile_own_tour.dart';
 import 'widgets/mobile_card_grid.dart';
 import 'widgets/mobile_criteria_sheet.dart';
@@ -123,11 +123,14 @@ class _MobileOwnPageState extends State<MobileOwnPage>
   // Asked by a figure of the home: the statistics, once the record is read.
   bool _statsAsked = false;
 
-  // Asked by the renewal's notification: the payments, once the record is read.
-  bool _paymentsAsked = false;
+  // Asked by the renewal's notification: the enrolments, once the record is read.
+  bool _membershipsAsked = false;
 
-  // A member's own fees, read with the record; they outlive the page that shows them.
+  // A member's own annual fees on «Iscrizioni», read with the record; they outlive the page that shows them.
   MobileFeesSource? _fees;
+
+  // The page last come to rest: January's «PAGA» never told is told on «Iscrizioni».
+  int _restingPage = 0;
 
   // On the month the figure speaks of.
   String _statsPeriod = defaultStatsPeriod;
@@ -138,7 +141,7 @@ class _MobileOwnPageState extends State<MobileOwnPage>
     super.initState();
     _observationsAsked = OwnPageJumps.takeObservations();
     _statsAsked = OwnPageJumps.takeStats();
-    _paymentsAsked = OwnPageJumps.takePayments();
+    _membershipsAsked = OwnPageJumps.takeMemberships();
 
     if (_statsAsked)
     {
@@ -150,24 +153,42 @@ class _MobileOwnPageState extends State<MobileOwnPage>
     MobileNavSheet.hidden.addListener(_tourLater);
     OwnPageJumps.asked.addListener(_onObservationsAsked);
     OwnPageJumps.asked.addListener(_onStatsAsked);
-    OwnPageJumps.asked.addListener(_onPaymentsAsked);
+    OwnPageJumps.asked.addListener(_onMembershipsAsked);
+    _pages.addListener(_onPages);
   }
 
-  void _onPaymentsAsked()
+  void _onPages()
   {
-    if (mounted && OwnPageJumps.takePayments())
+    if (!_pages.hasClients)
+    {
+      return;
+    }
+
+    final double page = _pages.page ?? 0;
+    final int near = page.round();
+
+    if ((page - near).abs() < 0.001 && near != _restingPage)
+    {
+      _restingPage = near;
+      _tourLater();
+    }
+  }
+
+  void _onMembershipsAsked()
+  {
+    if (mounted && OwnPageJumps.takeMemberships())
     {
       if (_person case final PersonItem person)
       {
         _fees?.load(quiet: true);
-        _showPayments(person);
+        _showMemberships(person);
       }
     }
   }
 
-  void _showPayments(PersonItem person)
+  void _showMemberships(PersonItem person)
   {
-    final int index = ownPageSectionsOf(person).indexOf(OwnPageSection.payments);
+    final int index = ownPageSectionsOf(person).indexOf(OwnPageSection.memberships);
 
     if (index >= 0 && _pages.hasClients)
     {
@@ -259,7 +280,7 @@ class _MobileOwnPageState extends State<MobileOwnPage>
     MobileNavSheet.hidden.removeListener(_tourLater);
     OwnPageJumps.asked.removeListener(_onObservationsAsked);
     OwnPageJumps.asked.removeListener(_onStatsAsked);
-    OwnPageJumps.asked.removeListener(_onPaymentsAsked);
+    OwnPageJumps.asked.removeListener(_onMembershipsAsked);
     _pages.dispose();
     _fees?.dispose();
     _teacherStats?.dispose();
@@ -287,9 +308,12 @@ class _MobileOwnPageState extends State<MobileOwnPage>
         _failed = false;
       });
 
-      if (ownPageSectionsOf(person).contains(OwnPageSection.payments))
+      // A pupil the family answers for reads their years without the fees.
+      if (ownPageSectionsOf(person).contains(OwnPageSection.memberships) && !widget.user.hasParentalResponsibility)
       {
-        final MobileFeesSource fees = _fees ??= MobileFeesSource(person.fiscalCode);
+        // The tour counts the fees' parts: it waits for them too.
+        final MobileFeesSource fees = _fees ??= (MobileFeesSource(person.fiscalCode, feesOnly: true)
+          ..addListener(_tourLater));
         unawaited(fees.load(quiet: quiet));
       }
 
@@ -315,14 +339,14 @@ class _MobileOwnPageState extends State<MobileOwnPage>
           }
         });
       }
-      else if (_paymentsAsked)
+      else if (_membershipsAsked)
       {
-        _paymentsAsked = false;
+        _membershipsAsked = false;
         SchedulerBinding.instance.addPostFrameCallback((_)
         {
           if (mounted)
           {
-            _showPayments(person);
+            _showMemberships(person);
           }
         });
       }
@@ -369,25 +393,50 @@ class _MobileOwnPageState extends State<MobileOwnPage>
         isMobileTourShown ||
         MobileNavSheet.hidden.value ||
         !_pages.hasClients ||
-        (_pages.page ?? 0) != 0)
+        (_fees?.loading ?? false))
     {
       return;
     }
 
     final List<String> sections = [for (final section in ownPageSectionsOf(person)) section.name];
+    final bool teacher = _isTeacher(person);
+    final bool student = roles.contains(_studentAccountRole);
+    final MobileFeesSource? fees = _fees;
+    final double page = _pages.page ?? 0;
+
+    // On «Iscrizioni» at rest, after the page's tour: January's «PAGA» never told.
+    if (page == sections.indexOf(OwnPageSection.memberships.name))
+    {
+      if (fees != null &&
+          await isMobileTourSeen(taxCode: widget.user.taxCode, tour: ownSeenTour(teacher: teacher, student: student)) &&
+          mounted)
+      {
+        await startMembershipsLateTour(taxCode: widget.user.taxCode, title: widget.user.firstName, own: true);
+      }
+
+      return;
+    }
+
+    // Away from the start: the tour waits for the next visit.
+    if (page != 0)
+    {
+      return;
+    }
 
     await startMobileTourOnce(
       taxCode: widget.user.taxCode,
-      tour: _isTeacher(person)
+      tour: teacher
           ? ownTour(
               pages: _pages,
               title: widget.user.firstName,
               sections: sections,
+              person: person,
               noted: person.administratorNotes?.isNotEmpty ?? false,
+              fees: fees,
             )
-          : roles.contains(_studentAccountRole)
-              ? studentOwnTour(pages: _pages, title: widget.user.firstName, sections: sections)
-              : parentOwnTour(title: widget.user.firstName),
+          : student
+              ? studentOwnTour(pages: _pages, title: widget.user.firstName, sections: sections, person: person, fees: fees)
+              : parentOwnTour(pages: _pages, title: widget.user.firstName, sections: sections, person: person, fees: fees),
     );
   }
 
@@ -723,26 +772,15 @@ class _MobileOwnPageState extends State<MobileOwnPage>
           )),
         ];
 
-      // Stacked on tablets too: paired, the status card stretched tall and empty.
       case OwnPageSection.memberships:
         return [
-          inset(MobileCardGrid(
-            tablet: false,
-            cards: [
-              MobileMembershipStatusCard(person: person),
-              if (renewalYearOf(person) != null) MobileMembershipRenewal(person: person, own: true),
-              MobileMembershipYearsCard(person: person),
-            ],
+          inset(MobileMembershipYears(
+            person: person,
+            own: true,
+            tablet: tablet,
+            fees: _fees,
+            onPaid: () => _load(quiet: true),
           )),
-          if (renewalYearOf(person) != null) inset(MobileMembershipRenewButton(person: person, own: true, tablet: tablet)),
-        ];
-
-      case OwnPageSection.payments:
-        final MobileFeesSource? fees = _fees;
-
-        return [
-          if (fees != null)
-            inset(MobileFeesBody(source: fees, tablet: tablet, name: '${person.firstName} ${person.lastName}')),
         ];
 
       case OwnPageSection.other:

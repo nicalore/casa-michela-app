@@ -8,26 +8,18 @@ import '../../routing/app_router.dart';
 import '../../services/api_service.dart';
 import '../../shared/widgets/app_load_failed.dart';
 import '../../shared/widgets/app_page_container.dart';
-import '../../shared/widgets/app_section_rail.dart';
-import '../../shared/widgets/app_section_tabs.dart';
 import '../../shared/widgets/app_top_bar.dart';
 import '../../shared/widgets/corner_glow.dart';
 import '../../shared/widgets/page_transition.dart';
 import '../../shared/widgets/page_watermark.dart';
 import 'models/person_item.dart';
-import 'compensation_tour.dart';
 import 'person_jump.dart';
 import 'tabs/person_compensation_tab.dart';
-import 'tabs/person_payments_tab.dart';
 import 'utils/compensation_strings.dart';
-import 'utils/payments_strings.dart';
 
 const String _teacherRole = 'TEACHER';
 
-const int _pay = kWalletPay;
-const int _fees = kWalletFees;
-
-// The teacher's Portafoglio: their pay month by month and their fees, read only.
+// The teacher's Compensi: their pay month by month, read only.
 class TeacherCompensationPage extends StatefulWidget
 {
   const TeacherCompensationPage({super.key});
@@ -36,7 +28,7 @@ class TeacherCompensationPage extends StatefulWidget
   State<TeacherCompensationPage> createState() => _TeacherCompensationPageState();
 }
 
-class _TeacherCompensationPageState extends State<TeacherCompensationPage> with DestinationRefresh, SectionVisits
+class _TeacherCompensationPageState extends State<TeacherCompensationPage> with DestinationRefresh
 {
   final ApiService _apiService = ApiService();
 
@@ -49,16 +41,10 @@ class _TeacherCompensationPageState extends State<TeacherCompensationPage> with 
   // Sent here by a notification about that month.
   DateTime? _month = CompensationJumps.take();
 
-  int _section = _pay;
-
   @override
   void initState()
   {
     super.initState();
-    // The fees load from the start, ready when the tour or a click brings them in.
-    visitedSections.addAll(const {_pay, _fees});
-    walletSection.value = _section;
-    walletSection.addListener(_onTourTurn);
     CompensationJumps.asked.addListener(_onJump);
     _load();
   }
@@ -67,7 +53,6 @@ class _TeacherCompensationPageState extends State<TeacherCompensationPage> with 
   void dispose()
   {
     CompensationJumps.asked.removeListener(_onJump);
-    walletSection.removeListener(_onTourTurn);
     super.dispose();
   }
 
@@ -84,34 +69,6 @@ class _TeacherCompensationPageState extends State<TeacherCompensationPage> with 
     if (month != null)
     {
       setState(() => _month = month);
-    }
-
-    if (_section != _pay)
-    {
-      _select(_pay);
-    }
-  }
-
-  void _select(int index)
-  {
-    openSection(index, () => _section = index);
-
-    // After the frame: a waiting tour redraws itself, which a build in progress forbids.
-    WidgetsBinding.instance.addPostFrameCallback((_)
-    {
-      if (mounted)
-      {
-        walletSection.value = _section;
-      }
-    });
-  }
-
-  // A step back in the tour turns back to the pay.
-  void _onTourTurn()
-  {
-    if (mounted && walletSection.value != _section)
-    {
-      _select(walletSection.value);
     }
   }
 
@@ -159,17 +116,8 @@ class _TeacherCompensationPageState extends State<TeacherCompensationPage> with 
     }
   }
 
-  List<RailGroup> get _groups => [RailGroup(entries: [kCompensationSection, kPaymentsSection])];
-
-  static const Map<int, String> _tours = {_fees: kTourWalletToFees};
-
-  Widget _buildSection(int index)
+  Widget _buildBody()
   {
-    if (!visitedSections.contains(index))
-    {
-      return const SizedBox.shrink();
-    }
-
     if (_isLoading)
     {
       return Center(child: CircularProgressIndicator(color: AppTheme.trialTurquoise));
@@ -179,25 +127,10 @@ class _TeacherCompensationPageState extends State<TeacherCompensationPage> with 
 
     if (_failed || person == null)
     {
-      return AppLoadFailedRoom(
-        error: _loadFailure,
-        message: index == _pay ? kCompensationLoadFailed : kPaymentsLoadFailed,
-        onRetry: _load,
-      );
+      return AppLoadFailedRoom(error: _loadFailure, message: kCompensationLoadFailed, onRetry: _load);
     }
 
-    if (index == _fees)
-    {
-      return PersonPaymentsTab(person: person, ownPage: true, shown: _section == _fees);
-    }
-
-    return PersonCompensationTab(
-      person: person,
-      month: _month,
-      readOnly: true,
-      shown: _section == _pay,
-      onUpdate: () => _load(quiet: true),
-    );
+    return PersonCompensationTab(person: person, month: _month, readOnly: true, onUpdate: () => _load(quiet: true));
   }
 
   @override
@@ -239,53 +172,7 @@ class _TeacherCompensationPageState extends State<TeacherCompensationPage> with 
                       top: AppTopBar.contentTopInsetFor(size),
                       bottom: 28,
                     ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (size.hasRail) ...[
-                          Align(
-                            alignment: Alignment.topLeft,
-                            child: PageTransitionItem(
-                              slot: PageTransitionItem.frame,
-                              child: AppSectionRail(
-                                title: kWalletSection,
-                                groups: _groups,
-                                selectedIndex: _section,
-                                onSelected: _select,
-                                tours: _tours,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: AppSectionRail.gap),
-                        ],
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              if (!size.hasRail) ...[
-                                PageTransitionItem(
-                                  slot: PageTransitionItem.frame,
-                                  child: AppSectionTabs(
-                                    title: kWalletSection,
-                                    groups: _groups,
-                                    selectedIndex: _section,
-                                    onSelected: _select,
-                                    tours: _tours,
-                                  ),
-                                ),
-                                const SizedBox(height: kSectionTabsGap),
-                              ],
-                              Expanded(
-                                child: PageSections(
-                                  index: _section,
-                                  children: [_buildSection(_pay), _buildSection(_fees)],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+                    child: _buildBody(),
                   ),
                 ),
                 // Last in the stack so the bar and its menu stay above the page.

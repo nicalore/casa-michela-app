@@ -511,6 +511,8 @@ class StudentPaymentsResponse(BaseModel):
     paying_in_app: bool = False
     # Since when an administrator blocked the pupil's bookings; null while free.
     bookings_blocked_at: datetime | None = None
+    # What blocking the bookings looks at: the lessons, the annual fees apart.
+    bookings_in_order: bool = True
     # Back by a booking: the rate is to be agreed, and the hours from this day on
     # have no price until an administrator sets it.
     tariff_to_agree_since: date | None = None

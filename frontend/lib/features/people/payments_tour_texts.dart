@@ -94,11 +94,14 @@ String paymentsTourPay(StudentTariffItem? tariff)
 }
 
 // [phone]: its tiles show no method: the sentence leaves it out.
+// The lessons' payments: the annual fees are on «Iscrizioni».
 String paymentsTourHistory({required bool self, String? gender, bool phone = false})
 {
   final String made = self
-      ? tr("tutti i pagamenti che hai effettuato verso l'associazione", 'all the payments you have made to the Association')
-      : (isEnglish ? 'all the payments made for ${_yours(gender)}' : 'tutti i pagamenti effettuati per ${_yours(gender)}');
+      ? tr('tutti i pagamenti delle tue lezioni', 'all the payments for your lessons')
+      : (isEnglish
+          ? 'all the payments for ${_yoursOf(gender)} lessons'
+          : 'tutti i pagamenti delle lezioni ${_yoursOf(gender)}');
   final String how = phone ? '' : tr(', con la data e la modalità di pagamento', ', with the date and method of payment');
 
   return isEnglish
@@ -111,26 +114,17 @@ String paymentsTourEmpty({required bool self, String? gender})
   if (self)
   {
     return tr(
-      "Qui troverai, anno per anno, tutti i pagamenti che hai effettuato verso l'associazione, con la data e la "
-          'modalità di pagamento.',
-      "Here you'll find, year by year, all the payments you have made to the Association, with the date and method of "
-          'payment.',
+      'Qui troverai, anno per anno, tutti i pagamenti delle tue lezioni, con la data e la modalità di pagamento.',
+      "Here you'll find, year by year, all the payments for your lessons, with the date and method of payment.",
     );
   }
 
   return isEnglish
-      ? "Here you'll find, year by year, all the payments made for ${_yours(gender)}, with the date and method of payment."
-      : 'Qui troverai, anno per anno, tutti i pagamenti effettuati per ${_yours(gender)}, con la data e la '
+      ? "Here you'll find, year by year, all the payments for ${_yoursOf(gender)} lessons, with the date and method "
+          'of payment.'
+      : 'Qui troverai, anno per anno, tutti i pagamenti delle lezioni ${_yoursOf(gender)}, con la data e la '
           'modalità di pagamento.';
 }
-
-String get kPaymentsTourToOwnClick => tr('Clicca «Personali».', 'Click “Personal”.');
-String get kPaymentsTourToOwnTap => tr('Tocca «Personali».', 'Tap “Personal”.');
-
-String get kPaymentsTourOwn => tr(
-  'Qui trovi le tue quote annuali, con la data e la modalità di pagamento, e puoi saldare quelle ancora da pagare.',
-  'Here you find your annual fees, with the date and method of payment, and you can pay those still due.',
-);
 
 String get kPaymentsTourOpenClick =>
     tr('Clicca su un pagamento per vederne i dettagli.', 'Click a payment to see its details.');

@@ -88,18 +88,18 @@ abstract final class OwnPageJumps
   }
 
   // By the January renewal's notification.
-  static bool _payments = false;
+  static bool _memberships = false;
 
-  static void requestPayments()
+  static void requestMemberships()
   {
-    _payments = true;
+    _memberships = true;
     asked.value++;
   }
 
-  static bool takePayments()
+  static bool takeMemberships()
   {
-    final bool pending = _payments;
-    _payments = false;
+    final bool pending = _memberships;
+    _memberships = false;
 
     return pending;
   }
@@ -107,6 +107,30 @@ abstract final class OwnPageJumps
 
 // A child's statistics asked for by the home: a page not built yet takes them on start, a shown one listens.
 abstract final class ChildStatsJumps
+{
+  static String? _pupil;
+
+  // Bumped on every request.
+  static final ValueNotifier<int> asked = ValueNotifier<int>(0);
+
+  static void request(String taxCode)
+  {
+    _pupil = taxCode;
+    asked.value++;
+  }
+
+  static String? take()
+  {
+    final String? pupil = _pupil;
+    _pupil = null;
+
+    return pupil;
+  }
+}
+
+// A child's enrolments asked for by the renewal's notification, or back from paying them: a page not built yet takes
+// them on start, a shown one listens.
+abstract final class ChildMembershipsJumps
 {
   static String? _pupil;
 

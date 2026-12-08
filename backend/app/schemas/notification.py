@@ -74,6 +74,8 @@ class NotificationResponse(BaseModel):
     teacher_note_id: int | None
     # Of a notice announced: the account's roles it reached, whose pages list it.
     notice_roles: list[str] = []
+    # A payment of the annual fees alone, told on «Iscrizioni».
+    about_fees: bool = False
 
 
 # A kind the account may turn on or off, and whether it is on.

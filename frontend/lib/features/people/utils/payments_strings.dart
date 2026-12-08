@@ -1047,10 +1047,6 @@ String get kContinueLabel => tr('CONTINUA', 'CONTINUE');
 // A payment's window and sheet: the lessons it covers.
 String get kLessonsCard => tr('Lezioni', 'Lessons');
 
-// A member parent's two tabs in Pagamenti.
-String get kChildrenPaymentsTab => tr('Figli', 'Children');
-String get kOwnPaymentsTab => tr('Personali', 'Personal');
-
 // The PDF.
 String get kPaymentsEyebrow => tr('Pagamenti', 'Payments');
 String get kExportTitle => tr('Esporta PDF', 'Export PDF');

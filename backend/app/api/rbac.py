@@ -11,7 +11,6 @@ from app.core.audit import AUDIT_ACTOR_KEY, AuditActor
 from app.core.i18n import tr
 from app.core.person_refs import KEPT_TAX_CODES_STATE_KEY, keep_for_reader
 from app.models.bookings_block import BookingsBlock
-from app.models.parental_responsibility import ParentalResponsibility
 from app.models.person import GenderEnum, Person
 from app.services.role_service import RoleService
 
@@ -37,16 +36,6 @@ _PARENTS_BOOK_ERROR: Final[tuple[str, str]] = (
     "Le prenotazioni sono gestite dai tuoi genitori",
     "Bookings are managed by your parents",
 )
-_PARENT_BOOKS_ERRORS: Final[dict[GenderEnum, tuple[str, str]]] = {
-    GenderEnum.M: (
-        "Le prenotazioni sono gestite dai tuoi genitori",
-        "Bookings are managed by your father",
-    ),
-    GenderEnum.F: (
-        "Le prenotazioni sono gestite dai tuoi genitori",
-        "Bookings are managed by your mother",
-    ),
-}
 
 _ADMIN_ROLE: Final[str] = "ADMIN"
 _ACTIVE_ROLE_HEADER: Final[str] = "X-Active-Role"
@@ -209,7 +198,7 @@ async def assert_may_book_for(
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
         detail=(
-            await _who_books_for(session, student_tax_code)
+            tr(*_PARENTS_BOOK_ERROR)
             if themself
             else tr(*_FORBIDDEN_PUPIL_ERROR)
         ),
@@ -244,24 +233,6 @@ async def assert_not_blocked(
         detail = tr(*_BOOKINGS_BLOCKED_ERROR).format(name=name)
 
     raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
-
-
-async def _who_books_for(session: AsyncSession, student_tax_code: str) -> str:
-    genders = list(
-        await session.scalars(
-            select(Person.gender)
-            .join(
-                ParentalResponsibility,
-                ParentalResponsibility.parent_tax_code == Person.tax_code,
-            )
-            .where(ParentalResponsibility.child_tax_code == student_tax_code)
-        )
-    )
-
-    if len(genders) != 1:
-        return tr(*_PARENTS_BOOK_ERROR)
-
-    return tr(*_PARENT_BOOKS_ERRORS[genders[0] or GenderEnum.M])
 
 
 # For sentences about a pupil: no name when the reader is the pupil, else the

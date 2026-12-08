@@ -15,9 +15,6 @@ const String kTourFamilyPay = 'payments.pay';
 const String kTourFamilyHistory = 'payments.history';
 const String kTourFamilyEmpty = 'payments.empty';
 const String kTourFamilyRow = 'payments.row';
-const String kTourFamilyToOwn = 'payments.tab.own';
-const String kTourFamilyOwnHistory = 'payments.own.history';
-const String kTourFamilyOwnEmpty = 'payments.own.empty';
 const String kTourPaymentFacts = 'payments.window.facts';
 const String kTourPaymentLessons = 'payments.window.lessons';
 const String kTourPaymentClose = 'payments.window.close';
@@ -27,9 +24,6 @@ const String kTourPayOthers = 'payments.paying.others';
 const String kTourPayTotal = 'payments.paying.total';
 const String kTourPayButton = 'payments.paying.button';
 
-// The member parent's «Personali» on show: the tour's click waits for it.
-final ValueNotifier<bool> familyOwnShown = ValueNotifier(false);
-
 // A payment's window open (its row), and the way to close it when the tour steps back.
 final ValueNotifier<PaymentHistoryRow?> familyPaymentWindow = ValueNotifier(null);
 VoidCallback? familyPaymentWindowCloser;
@@ -37,9 +31,9 @@ VoidCallback? familyPaymentWindowCloser;
 const String _parentRole = 'PARENT';
 const String _studentRole = 'STUDENT';
 
-// Bump a version on every change to that tour.
-const (String, int) _parentSeen = ('payments.parent', 3);
-const (String, int) _studentSeen = ('payments.student', 3);
+// Bump a version on every change to that tour; 5: the lessons' payments alone, the fees on «Iscrizioni».
+const (String, int) _parentSeen = ('payments.parent', 5);
+const (String, int) _studentSeen = ('payments.student', 5);
 
 // Parts told the first time they show, in the page's tour or alone later.
 const (String, int) _tariffSeen = ('payments.mark.tariff', 2);
@@ -205,16 +199,12 @@ DesktopTourStep _lessonsStep(PaymentHistoryRow row, {bool Function()? coming}) =
 );
 
 // [genders]: every child's; [gender]: the child shown; [tariff]: theirs.
-// [row]: the payment the tour opens, [openRow] opens it again when the tour steps back into its window.
-// [member]: the parent's own fees in «Personali», after the window; [showChild] turns the page back.
+// [row]: the payment the tour opens.
 Future<DesktopTour?> familyPaymentsPageTour({
   required List<String?> genders,
   required String? gender,
   required StudentTariffItem? tariff,
   required PaymentHistoryRow? row,
-  required VoidCallback openRow,
-  required bool member,
-  required VoidCallback showChild,
 }) async
 {
   final String? taxCode = _reader;
@@ -230,15 +220,6 @@ Future<DesktopTour?> familyPaymentsPageTour({
   if (await _seen(taxCode, (slug, version)))
   {
     return null;
-  }
-
-  // Stepping back into the window closed by its ×: it opens again.
-  void reopen()
-  {
-    if (familyPaymentWindow.value == null)
-    {
-      openRow();
-    }
   }
 
   return DesktopTour(
@@ -286,31 +267,6 @@ Future<DesktopTour?> familyPaymentsPageTour({
           listen: familyPaymentWindow,
           reached: () => familyPaymentWindow.value == null,
           present: () => familyPaymentWindow.value != null && _shown(kTourPaymentClose),
-          coming: () => true,
-        ),
-      ],
-      if (member) ...[
-        DesktopTourStep(
-          targets: const [kTourFamilyToOwn],
-          text: kPaymentsTourToOwnClick,
-          sides: _beside,
-          // The entry spans the rail: the hole keeps inside its edges.
-          pad: 0,
-          radius: 12,
-          listen: familyOwnShown,
-          reached: () => familyOwnShown.value,
-          undo: row == null ? null : reopen,
-          present: () => _shown(kTourFamilyToOwn),
-        ),
-        DesktopTourStep(
-          targets: const [kTourFamilyOwnHistory, kTourFamilyOwnEmpty],
-          text: kPaymentsTourOwn,
-          sides: _over,
-          pad: 8,
-          radius: 36,
-          reveal: true,
-          undo: showChild,
-          present: () => familyOwnShown.value,
           coming: () => true,
         ),
       ],
@@ -363,6 +319,59 @@ Future<DesktopTour?> familyPaymentWindowTour(PaymentHistoryRow row) async
     title: kPaymentsTourTitle,
     steps: [_factsStep(), if (row.lessons.isNotEmpty) _lessonsStep(row)],
   );
+}
+
+// «PAGA» from «Iscrizioni», whatever the role worn: only where «PROCEDI AL PAGAMENTO» leads and the other ways to pay.
+// The same parts as the window's on «Pagamenti»: told once, there or here.
+Future<void> startMembershipsPayWindowTour(BuildContext context) async
+{
+  final String? taxCode = ApiService().lastKnownIdentity?.taxCode;
+
+  if (taxCode == null)
+  {
+    return;
+  }
+
+  final DesktopTour? tour = await dueDesktopTour(
+    taxCode: taxCode,
+    title: kPaymentsTourTitle,
+    steps: [
+      DesktopTourStep(
+        targets: const [kTourPayButton],
+        text: kPayTourProceed,
+        sides: _leftFirst,
+        pad: 6,
+        radius: 17,
+        present: () => _shown(kTourPayButton),
+        seen: _proceedSeen,
+      ),
+      DesktopTourStep(
+        targets: const [kTourPayButton],
+        text: kPayTourMethods,
+        sides: _leftFirst,
+        pad: 6,
+        radius: 17,
+        present: () => _shown(kTourPayButton),
+        seen: _methodsSeen,
+      ),
+    ],
+  );
+
+  if (tour == null || !context.mounted)
+  {
+    return;
+  }
+
+  WidgetsBinding.instance.addPostFrameCallback((_)
+  {
+    if (context.mounted)
+    {
+      startDesktopTourOnce(context, taxCode: taxCode, tour: tour);
+    }
+  });
+
+  // Asked from another frame's callback, it still needs a frame to come.
+  WidgetsBinding.instance.scheduleFrame();
 }
 
 // The «PAGA» window's parts, each told the first time it shows; [weekend] while online hours at the weekend can be

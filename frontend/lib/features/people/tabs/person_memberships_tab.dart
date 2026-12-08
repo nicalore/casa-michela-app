@@ -1,4 +1,8 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
@@ -6,9 +10,9 @@ import '../../../core/language/app_language.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_colours.dart';
 import '../../../core/utils/error_message.dart';
+import '../../../core/utils/money.dart';
 import '../../../core/utils/rome_clock.dart';
 import '../../../core/utils/week_range.dart' show addDays;
-import '../../../routing/notification_destinations.dart' show openRenewalPayments;
 import '../../../services/api_service.dart';
 import '../../../shared/widgets/app_field_label.dart';
 import '../../../shared/widgets/page_density.dart';
@@ -18,6 +22,9 @@ import '../../../shared/widgets/app_dialog_footer.dart';
 import '../../../shared/widgets/app_dialog_stack.dart';
 import '../../../shared/widgets/app_tooltip.dart';
 import '../../../shared/widgets/app_gradient_button.dart';
+import '../../../shared/widgets/app_load_failed.dart';
+import '../../../shared/widgets/desktop_tour.dart';
+import '../../../shared/widgets/hover_gold_frame.dart';
 import '../../../shared/widgets/dialog_components.dart';
 import '../../../shared/widgets/scroll_edge_fade.dart';
 import '../../../shared/widgets/snackbar.dart';
@@ -26,10 +33,16 @@ import '../../../shared/widgets/whole_words.dart';
 import '../../association/tabs/opening_hours/hours_grid.dart' show TodayFrame;
 import '../../association/tabs/opening_hours/lost_calendars.dart';
 import '../models/annual_renewal_item.dart';
+import '../in_app_payments.dart';
+import '../memberships_tour.dart';
 import '../models/membership_item.dart';
+import '../models/membership_year_fees.dart';
 import '../models/student_payments_item.dart';
+import '../utils/payments_strings.dart' show kPayLabel, kToPayLabel;
 import '../utils/renewal_strings.dart';
 import '../widgets/annual_renewal_dialog.dart';
+import '../widgets/family_pay_dialog.dart';
+import '../widgets/membership_year_window.dart';
 import '../widgets/student_payment_dialogs.dart' show confirmOverInAppPayment;
 import '../models/person_item.dart';
 import '../edit/person_edit_dialog.dart';
@@ -136,6 +149,16 @@ class PersonMembershipsTab extends StatelessWidget
   // The reader's own record (own page): January's notice speaks to them.
   final bool readsOwn;
 
+  // A reader's payment ended in the phone app: the record is read again, a renewal adds its year.
+  final VoidCallback? onPaid;
+
+  // A reader's parts are marked for the page's tour; on «Figli», the toured child's only.
+  final bool toured;
+
+  // The section on show: [lateTour] then tells January's «PAGA» shown for the first time after the page's tour.
+  final bool shown;
+  final Future<DesktopTour?> Function()? lateTour;
+
   const PersonMembershipsTab({
     super.key,
     required this.person,
@@ -144,23 +167,20 @@ class PersonMembershipsTab extends StatelessWidget
     this.isOwnProfile = false,
     this.footer,
     this.readsOwn = false,
+    this.onPaid,
+    this.toured = false,
+    this.shown = false,
+    this.lateTour,
   });
 
-  // A pupil answered for reads their own renewal, the family pays it.
-  bool get _paysHere =>
-      onUpdate != null || !readsOwn || !(ApiService().lastKnownIdentity?.hasParentalResponsibility ?? false);
+  String? _tourId(String id) => toured && onUpdate == null ? membershipsTourTarget(id, own: readsOwn) : null;
 
-  // January: the new year's fees, by the administrator in their window; the family or the member on the person's
-  // «Pagamenti», whose «RINNOVA» pays them.
+  // A pupil answered for reads their own years without the fees: the family pays them.
+  bool get _answeredFor => readsOwn && (ApiService().lastKnownIdentity?.hasParentalResponsibility ?? false);
+
+  // January: the new year's fees, by the administrator in their window; a reader pays them on top of the tab.
   Future<void> _renewYear(BuildContext context) async
   {
-    if (onUpdate == null)
-    {
-      await openRenewalPayments(child: readsOwn ? null : person.fiscalCode);
-
-      return;
-    }
-
     final StudentPaymentsItem payments;
 
     try
@@ -267,9 +287,19 @@ class PersonMembershipsTab extends StatelessWidget
       return _CessationFormButton(person: person);
     }
 
-    if (onUpdate == null || isRevoked || !hasAny)
+    if (onUpdate == null || isRevoked)
     {
       return null;
+    }
+
+    // A member with no year at all, as older records may be, enrols like one who lapsed.
+    if (!hasAny)
+    {
+      return AppGradientButton(
+        label: tr('ISCRIVI', 'ENROL'),
+        icon: Icons.how_to_reg_rounded,
+        onPressed: () => _showReEnrollDialog(context),
+      );
     }
 
     final Widget edit = AppGradientButton(
@@ -437,12 +467,9 @@ class PersonMembershipsTab extends StatelessWidget
     );
   }
 
-  // January, the year not renewed yet: what to do, and for the family or the member the way to pay.
-  Widget _buildRenewalNotice(BuildContext context, int year, bool dense)
+  // January, the year not renewed yet, under the administrator's current row: they renew by the button on top.
+  Widget _buildRenewalNotice(int year, bool dense)
   {
-    final RenewalReader reader = onUpdate != null
-        ? RenewalReader.admin
-        : (isOwnProfile || readsOwn ? RenewalReader.own : RenewalReader.child);
     final double size = dense ? 13.5 : 15;
 
     final Widget words = Row(
@@ -452,7 +479,7 @@ class PersonMembershipsTab extends StatelessWidget
         const SizedBox(width: 10),
         Expanded(
           child: Text(
-            renewalNotice(year, reader, name: person.firstName),
+            renewalNotice(year, RenewalReader.admin),
             style: GoogleFonts.plusJakartaSans(
               fontSize: size,
               fontWeight: FontWeight.w700,
@@ -471,67 +498,230 @@ class PersonMembershipsTab extends StatelessWidget
         color: AppTheme.trialGoldSurface,
         borderRadius: BorderRadius.circular(dense ? 14 : 18),
       ),
-      // The administrator renews by the button under the card.
-      child: reader == RenewalReader.admin || !_paysHere
-          ? words
-          : Row(
-              children: [
-                Expanded(child: words),
-                const SizedBox(width: 18),
-                SelectionContainer.disabled(
-                  child: AppGradientButton(
-                    label: kRenewEnrolmentLabel,
-                    icon: Icons.autorenew_rounded,
-                    onPressed: () => _renewYear(context),
-                  ),
-                ),
-              ],
-            ),
+      child: words,
     );
   }
 
-  Widget _buildCurrent(MembershipItem membership, bool dense)
+  // On top of a reader's years: January's renewal, or fees the secretary left to pay; with «PAGA» where they are
+  // paid here.
+  Widget? _buildReaderBox(_FeesView? fees, bool dense)
   {
-    final deadline = membership.renewalDeadline;
-    final bool renewing = renewalYearOf(person) != null;
+    final int? renewing = renewalYearOf(person);
+    final AnnualRenewalItem? renewal = fees?.payments.renewal;
+    final MembershipYearFees? owed = fees?.owed;
+    final VoidCallback? onPay = fees?.onPay;
 
-    final List<(String, String, bool)> facts = [
-      (tr('Anno', 'Year'), '${membership.year}', true),
-      (tr('Data inizio', 'Start date'), _dateFormat.format(membership.startDate), false),
-      (tr('Data fine', 'End date'), _dateFormat.format(membership.endDate), false),
-      (tr('Rinnovo entro', 'Renew by'), _dateFormat.format(deadline), false),
+    final String title;
+    String? line;
+
+    if (renewing != null)
+    {
+      if (onPay != null && renewal != null)
+      {
+        title = renewalCardTitle(renewal.year);
+        line = renewalCardLine(renewal.membershipCents, renewal.insuranceCents);
+      }
+      else
+      {
+        title = renewalNotice(renewing, readsOwn ? RenewalReader.own : RenewalReader.child, name: person.firstName);
+      }
+    }
+    else if (owed != null)
+    {
+      title = feesToPayTitle(owed.year);
+      line = renewalAmounts(owed.membershipCents, owed.insuranceCents);
+    }
+    else
+    {
+      return null;
+    }
+
+    final double badge = dense ? 38 : 46;
+
+    final Widget words = Row(
+      children: [
+        Container(
+          width: badge,
+          height: badge,
+          decoration: BoxDecoration(shape: BoxShape.circle, gradient: AppTheme.goldGradient),
+          child: Icon(Icons.autorenew_rounded, size: dense ? 21 : 25, color: Colors.white),
+        ),
+        SizedBox(width: dense ? 12 : 16),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: dense ? 16.5 : 19,
+                  fontWeight: FontWeight.w800,
+                  color: AppTheme.modifiedAccent,
+                ),
+              ),
+              if (line != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  line,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: dense ? 13 : 14,
+                    fontWeight: FontWeight.w500,
+                    color: AppTheme.trialMutedText,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+
+    final Widget? pay = onPay == null
+        ? null
+        : SelectionContainer.disabled(
+            child: AppGradientButton(
+              label: kPayLabel,
+              icon: Icons.payments_outlined,
+              height: dense ? 42 : 48,
+              fontSize: dense ? 13.5 : 14.5,
+              busy: fees?.paying ?? false,
+              onPressed: onPay,
+            ),
+          );
+
+    final double paddingH = dense ? 16 : 20;
+    final double paddingV = (dense ? 12 : 16) + (line == null ? 2 : 0);
+
+    final Widget box = Container(
+      padding: EdgeInsets.fromLTRB(paddingH, paddingV, paddingH, paddingV),
+      decoration: BoxDecoration(
+        color: AppTheme.trialGoldSurface,
+        borderRadius: BorderRadius.circular(dense ? 14 : 18),
+      ),
+      child: pay == null
+          ? words
+          : LayoutBuilder(
+              builder: (context, constraints)
+              {
+                // Narrow: «PAGA» under the words, on the right.
+                if (constraints.maxWidth < 560)
+                {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [words, SizedBox(height: dense ? 10 : 14), pay],
+                  );
+                }
+
+                return Row(children: [Expanded(child: words), const SizedBox(width: 18), pay]);
+              },
+            ),
+    );
+
+    // Told only where January's renewal is paid here.
+    return Padding(
+      padding: EdgeInsets.only(bottom: dense ? 18 : 24),
+      child: DesktopTourTarget(
+        id: renewing != null && pay != null && renewal != null ? _tourId(kTourMembershipsRenewal) : null,
+        child: box,
+      ),
+    );
+  }
+
+  // A year's fees in its column: paid in teal, owed in gold, a dash for a year without them on record.
+  (String, Color?) _feesCell(MembershipYearFees? fees)
+  {
+    if (fees == null)
+    {
+      return ('—', AppTheme.trialMutedText);
+    }
+
+    if (fees.owed)
+    {
+      return (kToPayLabel, AppTheme.modifiedAccent);
+    }
+
+    return (formatAmount(fees.cents), AppTheme.trialTealDeepText);
+  }
+
+  Widget _rowArrow(bool shown) => SizedBox(
+        width: 26,
+        child: shown ? Icon(Icons.chevron_right_rounded, size: 26, color: AppTheme.trialTealDeepText) : null,
+      );
+
+  void _openYear(BuildContext context, MembershipItem membership, MembershipYearFees fees, {required bool running})
+  {
+    unawaited(
+      showMembershipYearWindow(
+        context: context,
+        membership: membership,
+        fees: fees,
+        running: running,
+        renewing: renewalYearOf(person) != null,
+      ),
+    );
+  }
+
+  // [fees]: a reader's, the year's in a column and the row opening its window; [opens]: the one the tour clicks.
+  Widget _buildCurrent(
+    BuildContext context,
+    MembershipItem membership,
+    bool dense, {
+    _FeesView? fees,
+    bool opens = false,
+  })
+  {
+    final bool renewing = renewalYearOf(person) != null;
+    final MembershipYearFees? yearFees = fees?.years[membership.year];
+    final (String, Color?)? feesCell = fees == null ? null : _feesCell(yearFees);
+
+    // Name, value, strong, colour.
+    final List<(String, String, bool, Color?)> facts = [
+      (tr('Anno', 'Year'), '${membership.year}', true, null),
+      (tr('Data inizio', 'Start date'), _dateFormat.format(membership.startDate), false, null),
+      (tr('Data fine', 'End date'), _dateFormat.format(membership.endDate), false, null),
+      // In January the deadline is the one that matters.
+      (
+        tr('Rinnovo entro', 'Renew by'),
+        _dateFormat.format(membership.renewalDeadline),
+        false,
+        renewing ? AppTheme.modifiedAccent : null,
+      ),
+      if (feesCell case (final String text, final Color? colour)) (kMembershipFeesColumn, text, false, colour),
     ];
 
     TextStyle label() => _labelStyle(dense ? 12.5 : 14);
-    TextStyle value(bool strong) => _valueStyle(dense ? (strong ? 17 : 15.5) : (strong ? 20 : 18), strong: strong);
 
-    Widget fact((String, String, bool) item)
+    TextStyle value(bool strong, Color? colour)
     {
-      final (String name, String text, bool strong) = item;
+      final TextStyle style = _valueStyle(dense ? (strong ? 17 : 15.5) : (strong ? 20 : 18), strong: strong);
 
-      // In January the deadline is the one that matters.
-      final bool gold = renewing && name == facts.last.$1;
+      if (colour == null)
+      {
+        return style;
+      }
+
+      return style.copyWith(
+        color: colour,
+        fontWeight: colour == AppTheme.trialMutedText ? null : FontWeight.w800,
+      );
+    }
+
+    Widget fact((String, String, bool, Color?) item)
+    {
+      final (String name, String text, bool strong, Color? colour) = item;
 
       return Expanded(
         child: Column(
           children: [
             WholeWords(child: Text(name, textAlign: TextAlign.center, style: label())),
             SizedBox(height: dense ? 3 : 5),
-            WholeWords(
-              child: Text(
-                text,
-                textAlign: TextAlign.center,
-                style: gold
-                    ? value(strong).copyWith(color: AppTheme.modifiedAccent, fontWeight: FontWeight.w800)
-                    : value(strong),
-              ),
-            ),
+            WholeWords(child: Text(text, textAlign: TextAlign.center, style: value(strong, colour))),
           ],
         ),
       );
     }
 
-    Widget row(List<(String, String, bool)> items)
+    Widget row(List<(String, String, bool, Color?)> items)
     {
       return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [for (final item in items) fact(item)]);
     }
@@ -539,41 +729,70 @@ class PersonMembershipsTab extends StatelessWidget
     final double paddingH = dense ? _denseCurrentPaddingH : _currentPaddingH;
     final double paddingV = dense ? _denseCurrentPaddingV : _currentPaddingV;
 
-    return TodayFrame(
-      radius: dense ? _denseRowRadius : _rowRadius,
+    final Widget content = !dense
+        ? row(facts)
+        : LayoutBuilder(
+            builder: (context, constraints)
+            {
+              // In two rows where a date would break in its share of the row.
+              double widest = 0;
+
+              for (final (name, text, strong, colour) in facts)
+              {
+                widest = [
+                  widest,
+                  _textWidth(context, name, label()),
+                  _textWidth(context, text, value(strong, colour)),
+                ].reduce((a, b) => a > b ? a : b);
+              }
+
+              if (constraints.maxWidth >= facts.length * (widest + _denseCurrentPaddingH))
+              {
+                return row(facts);
+              }
+
+              final int half = (facts.length + 1) ~/ 2;
+
+              return Column(
+                children: [
+                  row(facts.sublist(0, half)),
+                  const SizedBox(height: _denseGridGap),
+                  row(facts.sublist(half)),
+                ],
+              );
+            },
+          );
+
+    final VoidCallback? open =
+        yearFees == null ? null : () => _openYear(context, membership, yearFees, running: true);
+    final double radius = dense ? _denseRowRadius : _rowRadius;
+
+    final Widget frame = TodayFrame(
+      radius: radius,
       child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: paddingH - TodayFrame.rim,
-          vertical: paddingV - TodayFrame.rim,
+        padding: EdgeInsets.fromLTRB(
+          paddingH - TodayFrame.rim,
+          paddingV - TodayFrame.rim,
+          // The arrow brings its own room; never below none, on a dense row.
+          math.max(0, paddingH - TodayFrame.rim - (fees == null ? 0 : 12)),
+          paddingV - TodayFrame.rim,
         ),
-        child: !dense
-            ? row(facts)
-            : LayoutBuilder(
-                builder: (context, constraints)
-                {
-                  // Two by two where a date would break in a quarter of the row.
-                  double widest = 0;
+        child: fees == null ? content : Row(children: [Expanded(child: content), _rowArrow(open != null)]),
+      ),
+    );
 
-                  for (final (name, text, strong) in facts)
-                  {
-                    widest = [widest, _textWidth(context, name, label()), _textWidth(context, text, value(strong))]
-                        .reduce((a, b) => a > b ? a : b);
-                  }
+    if (open == null)
+    {
+      return DesktopTourTarget(id: _tourId(kTourMembershipsCurrent), child: frame);
+    }
 
-                  if (constraints.maxWidth >= 4 * (widest + _denseCurrentPaddingH))
-                  {
-                    return row(facts);
-                  }
-
-                  return Column(
-                    children: [
-                      row(facts.sublist(0, 2)),
-                      const SizedBox(height: _denseGridGap),
-                      row(facts.sublist(2)),
-                    ],
-                  );
-                },
-              ),
+    return DesktopTourTarget(
+      id: _tourId(kTourMembershipsCurrent),
+      child: DesktopTourTarget(
+        id: opens ? _tourId(kTourMembershipsOpen) : null,
+        child: SelectionContainer.disabled(
+          child: HoverGoldFrame(cardRadius: radius, atTop: true, atBottom: true, onTap: open, child: frame),
+        ),
       ),
     );
   }
@@ -593,24 +812,36 @@ class PersonMembershipsTab extends StatelessWidget
     return width;
   }
 
-  Widget _buildPastTable(List<MembershipItem> past, bool dense)
+  // [fees]: a reader's, each year's in a column and each row with fees opening its window; [opens]: the year the
+  // tour clicks.
+  Widget _buildPastTable(BuildContext context, List<MembershipItem> past, bool dense, {_FeesView? fees, int? opens})
   {
     final double radius = dense ? _denseRowRadius : _rowRadius;
     final double paddingH = dense ? _denseTablePaddingH : _tablePaddingH;
     final double value = dense ? 14.5 : 17;
     final TextStyle head = _labelStyle(dense ? 12 : 13);
 
+    // The arrow brings its own room; never below none, on a dense row.
+    final EdgeInsets padding = EdgeInsets.only(
+      left: paddingH - _tableBorder,
+      right: math.max(0, paddingH - _tableBorder - (fees == null ? 0 : 12)),
+    );
+
     Widget cell(Widget child) => Expanded(child: Center(child: child));
 
-    Widget row(MembershipItem membership, {required bool first})
+    Widget row(MembershipItem membership, {required bool first, required bool last})
     {
       final bool revoked = membership.isRevoked;
       final Color? tint = revoked ? AppTheme.trialDangerText : null;
+      final MembershipYearFees? yearFees = fees?.years[membership.year];
+      final VoidCallback? open =
+          yearFees == null ? null : () => _openYear(context, membership, yearFees, running: false);
+      final (String feesText, Color? feesColour) = _feesCell(yearFees);
 
-      return Container(
+      final Widget line = Container(
         height: dense ? _denseTableRowHeight : _tableRowHeight,
         color: revoked ? _revokedRowSurface : null,
-        padding: EdgeInsets.symmetric(horizontal: paddingH - _tableBorder),
+        padding: padding,
         child: Stack(
           children: [
             if (!first)
@@ -641,14 +872,34 @@ class PersonMembershipsTab extends StatelessWidget
                 ),
                 cell(WholeWords(child: Text(_dateFormat.format(membership.startDate), style: _valueStyle(value, color: tint)))),
                 cell(WholeWords(child: Text(_dateFormat.format(membership.endDate), style: _valueStyle(value, color: tint)))),
+                if (fees != null) ...[
+                  cell(
+                    WholeWords(
+                      child: Text(feesText, style: _valueStyle(value, strong: yearFees != null, color: feesColour)),
+                    ),
+                  ),
+                  _rowArrow(open != null),
+                ],
               ],
             ),
           ],
         ),
       );
+
+      if (open == null)
+      {
+        return line;
+      }
+
+      return DesktopTourTarget(
+        id: membership.year == opens ? _tourId(kTourMembershipsOpen) : null,
+        child: SelectionContainer.disabled(
+          child: HoverGoldFrame(cardRadius: radius - _tableBorder, atBottom: last, onTap: open, child: line),
+        ),
+      );
     }
 
-    return Container(
+    final Widget table = Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(radius),
         border: Border.all(color: AppTheme.trialLine, width: _tableBorder),
@@ -660,7 +911,7 @@ class PersonMembershipsTab extends StatelessWidget
           children: [
             Container(
               height: dense ? _denseTableHeadHeight : _tableHeadHeight,
-              padding: EdgeInsets.symmetric(horizontal: paddingH - _tableBorder),
+              padding: padding,
               decoration: BoxDecoration(
                 color: _tableHeadSurface,
                 border: Border(bottom: BorderSide(color: AppTheme.trialLine)),
@@ -670,18 +921,35 @@ class PersonMembershipsTab extends StatelessWidget
                   cell(Text(tr('Anno', 'Year'), style: head)),
                   cell(Text(tr('Data inizio', 'Start date'), style: head)),
                   cell(Text(tr('Data fine', 'End date'), style: head)),
+                  if (fees != null) ...[
+                    cell(Text(kMembershipFeesColumn, style: head)),
+                    _rowArrow(false),
+                  ],
                 ],
               ),
             ),
-            for (var i = 0; i < past.length; i++) row(past[i], first: i == 0),
+            for (var i = 0; i < past.length; i++) row(past[i], first: i == 0, last: i == past.length - 1),
           ],
         ),
       ),
     );
+
+    return DesktopTourTarget(id: _tourId(kTourMembershipsPast), child: table);
   }
 
   @override
   Widget build(BuildContext context)
+  {
+    // A reader reads each year's fees with it, unless the family answers for them.
+    if (onUpdate == null && !_answeredFor)
+    {
+      return _ReaderMemberships(tab: this);
+    }
+
+    return _buildPage(context);
+  }
+
+  Widget _buildPage(BuildContext context, {_FeesView? fees})
   {
     final memberships = [...?person.memberships];
     memberships.sort((a, b) => b.year.compareTo(a.year));
@@ -693,6 +961,15 @@ class PersonMembershipsTab extends StatelessWidget
     final pastMemberships = person.isEnrolled ? memberships.skip(1).toList() : memberships;
 
     final bool dense = AppPageDensity.of(context);
+    final bool reader = onUpdate == null;
+
+    // The tour opens the newest year with its fees on record.
+    final int? opens = fees == null
+        ? null
+        : [
+            ?currentMembership,
+            ...pastMemberships,
+          ].where((membership) => fees.years[membership.year] != null).firstOrNull?.year;
 
     final Widget card = Container(
       padding: dense ? _denseCardPadding : const EdgeInsets.all(_cardPadding),
@@ -712,15 +989,17 @@ class PersonMembershipsTab extends StatelessWidget
               padding: EdgeInsets.symmetric(vertical: dense ? _denseRuleSpace : 20),
               child: Divider(height: 1, thickness: 1, color: AppTheme.trialLine),
             ),
+            if (reader && latest != null) ?_buildReaderBox(fees, dense),
             if (currentMembership != null) ...[
               _buildEyebrow(tr('Iscrizione attuale', 'Current enrolment'), dense),
-              _buildCurrent(currentMembership, dense),
-              if (renewalYearOf(person) case final int year) _buildRenewalNotice(context, year, dense),
+              _buildCurrent(context, currentMembership, dense, fees: fees, opens: opens == currentMembership.year),
+              if (!reader)
+                if (renewalYearOf(person) case final int year) _buildRenewalNotice(year, dense),
               if (pastMemberships.isNotEmpty) SizedBox(height: dense ? 18 : 24),
             ],
             if (pastMemberships.isNotEmpty) ...[
               _buildEyebrow(tr('Iscrizioni passate', 'Past enrolments'), dense),
-              _buildPastTable(pastMemberships, dense),
+              _buildPastTable(context, pastMemberships, dense, fees: fees, opens: opens),
             ],
             if (latest == null) PersonEmptyState(message: kNoMembershipsMessage),
           ],
@@ -746,6 +1025,262 @@ class PersonMembershipsTab extends StatelessWidget
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+// What a reader's «Iscrizioni» knows of the fees: each year's, and the way to pay what is due here.
+class _FeesView
+{
+  final StudentPaymentsItem payments;
+  final Map<int, MembershipYearFees> years;
+
+  // Null where nothing is paid here.
+  final VoidCallback? onPay;
+  final bool paying;
+
+  const _FeesView({required this.payments, required this.years, this.onPay, this.paying = false});
+
+  MembershipYearFees? get owed => owedMembershipYear(years);
+}
+
+// A reader's «Iscrizioni»: the fees read with the years; January's renewal, and fees the secretary left to pay, paid
+// from here.
+class _ReaderMemberships extends StatefulWidget
+{
+  final PersonMembershipsTab tab;
+
+  const _ReaderMemberships({required this.tab});
+
+  @override
+  State<_ReaderMemberships> createState() => _ReaderMembershipsState();
+}
+
+class _ReaderMembershipsState extends State<_ReaderMemberships>
+{
+  StudentPaymentsItem? _payments;
+  Object? _error;
+  bool _paying = false;
+
+  // The latest reading asked: an older answer, or another person's, is dropped.
+  int _asked = 0;
+
+  PersonItem get _person => widget.tab.person;
+
+  bool get _family => membershipFeesFamily(own: widget.tab.readsOwn);
+
+  @override
+  void initState()
+  {
+    super.initState();
+
+    InAppPayments.ended.addListener(_onEnded);
+    _load();
+  }
+
+  @override
+  void dispose()
+  {
+    InAppPayments.ended.removeListener(_onEnded);
+    super.dispose();
+  }
+
+  // The page reads its person again after a change: the fees follow.
+  @override
+  void didUpdateWidget(_ReaderMemberships oldWidget)
+  {
+    super.didUpdateWidget(oldWidget);
+
+    if (!identical(widget.tab.person, oldWidget.tab.person))
+    {
+      // Another child on this place of the page: never the fees of the one before.
+      if (widget.tab.person.fiscalCode != oldWidget.tab.person.fiscalCode)
+      {
+        _payments = null;
+        _error = null;
+      }
+
+      unawaited(_load());
+    }
+
+    if (widget.tab.shown && !oldWidget.tab.shown)
+    {
+      unawaited(_startLateTour());
+    }
+  }
+
+  // January's «PAGA» on show for the first time after the page's tour: told alone.
+  Future<void> _startLateTour() async
+  {
+    await WidgetsBinding.instance.endOfFrame;
+
+    final Future<DesktopTour?> Function()? lateTour = widget.tab.lateTour;
+
+    if (!mounted || lateTour == null || !widget.tab.shown || isDesktopTourShown || _payments?.renewal == null)
+    {
+      return;
+    }
+
+    final DesktopTour? tour = await lateTour();
+
+    if (tour != null && mounted && widget.tab.shown)
+    {
+      startMembershipsTour(context, tour);
+    }
+  }
+
+  Future<void> _load() async
+  {
+    final int asked = ++_asked;
+
+    try
+    {
+      final StudentPaymentsItem payments = await ApiService().getStudentPayments(_person.fiscalCode, feesOnly: true);
+
+      if (mounted && asked == _asked)
+      {
+        setState(()
+        {
+          _payments = payments;
+          _error = null;
+        });
+
+        unawaited(_startLateTour());
+      }
+    }
+    catch (error)
+    {
+      if (mounted && asked == _asked)
+      {
+        setState(() => _error = error);
+      }
+    }
+  }
+
+  // A payment followed in the phone app ended: told, and the record and its fees read again.
+  void _onEnded()
+  {
+    final InAppOutcome? outcome = InAppPayments.ended.value;
+
+    if (outcome == null || outcome.taxCode != _person.fiscalCode || !mounted)
+    {
+      return;
+    }
+
+    final String? message = inAppOutcomeMessage(outcome, people: [_person]);
+
+    if (message != null)
+    {
+      CustomSnackBar.show(context: context, message: message, isError: outcome.state == 'REFUNDED');
+    }
+
+    widget.tab.onPaid?.call();
+    unawaited(_load());
+  }
+
+  bool _canPay(StudentPaymentsItem payments) => membershipFeesPayable(payments, family: _family);
+
+  // The page this tab is on, for Stripe to come back to; only plain paths are taken.
+  String? get _returnPath
+  {
+    final String path = GoRouterState.of(context).uri.path;
+
+    return RegExp(r'^(/[a-z]+){1,2}$').hasMatch(path) ? path : null;
+  }
+
+  // Read again first: paid meanwhile elsewhere, there is nothing left to pay.
+  Future<void> _pay() async
+  {
+    if (_paying)
+    {
+      return;
+    }
+
+    setState(() => _paying = true);
+
+    // Older readings give way to this one.
+    _asked++;
+
+    final String code = _person.fiscalCode;
+
+    try
+    {
+      final StudentPaymentsItem fresh = await ApiService().getStudentPayments(code, feesOnly: true);
+
+      if (!mounted)
+      {
+        return;
+      }
+
+      // Another child shown meanwhile: nothing opens over it.
+      if (code != _person.fiscalCode)
+      {
+        setState(() => _paying = false);
+
+        return;
+      }
+
+      setState(()
+      {
+        _payments = fresh;
+        _paying = false;
+      });
+
+      if (!_canPay(fresh))
+      {
+        return;
+      }
+
+      await showFamilyPayDialog(
+        context: context,
+        person: _person,
+        payments: fresh,
+        returnPath: _returnPath,
+        renewing: fresh.renewal != null,
+        owedFees: _family,
+        fromMemberships: true,
+      );
+    }
+    catch (error)
+    {
+      if (mounted)
+      {
+        setState(() => _paying = false);
+        CustomSnackBar.show(context: context, message: readableApiError(error), isError: true);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context)
+  {
+    final StudentPaymentsItem? payments = _payments;
+    final Object? error = _error;
+
+    if (payments == null && error != null)
+    {
+      return AppLoadFailedRoom(error: error, message: readableApiError(error), onRetry: _load);
+    }
+
+    if (payments == null)
+    {
+      return Padding(
+        padding: const EdgeInsets.only(top: 60),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: CircularProgressIndicator(color: AppTheme.trialTurquoise),
+        ),
+      );
+    }
+
+    return widget.tab._buildPage(
+      context,
+      fees: _FeesView(
+        payments: payments,
+        years: membershipFeesByYear(payments),
+        onPay: _canPay(payments) ? _pay : null,
+        paying: _paying,
       ),
     );
   }

@@ -4,9 +4,6 @@ import '../../accounting/models/volunteering_rule.dart';
 
 String get kCompensationSection => tr('Compensi', 'Pay');
 
-// The teacher's section holding their pay and their fees.
-String get kWalletSection => tr('Portafoglio', 'Wallet');
-
 String get kEditCompensationLabel => tr('MODIFICA COMPENSO', 'EDIT PAY');
 String get kCompensationEyebrow => tr('Compenso', 'Pay');
 String get kEditCompensationTitle => tr('Modifica compenso', 'Edit pay');

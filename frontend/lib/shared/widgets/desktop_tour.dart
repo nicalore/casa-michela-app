@@ -706,6 +706,10 @@ class _TourLayerState extends State<_TourLayer> with TickerProviderStateMixin, W
   double _clickFrom = 0;
   double _clickNow = 0;
 
+  // Each hole's corner as drawn, and where it began its move: a circle rounds off into a card's corner on the way.
+  List<double> _corners = const [];
+  List<double> _cornersFrom = const [];
+
   late final TourBreath _breath = TourBreath(this);
   late final AnimationController _nudge = AnimationController(vsync: this, duration: kTourNudgeDuration, value: 1);
 
@@ -890,6 +894,17 @@ class _TourLayerState extends State<_TourLayer> with TickerProviderStateMixin, W
     ];
   }
 
+  // Each hole's corner where it stands still, no rounder than its shortest side allows.
+  List<double> _cornersOf(DesktopTourStep step, List<Rect> rects)
+  {
+    final List<double> radii = _radiiOf(step);
+
+    return [
+      for (final (int index, Rect rect) in rects.indexed)
+        math.min(radii.length == rects.length ? radii[index] : step.radius + step.pad / 2, rect.shortestSide / 2),
+    ];
+  }
+
   void _enter(int index, {bool back = false})
   {
     _listening?.removeListener(_onListened);
@@ -932,6 +947,7 @@ class _TourLayerState extends State<_TourLayer> with TickerProviderStateMixin, W
     _drawnVisit = visit;
     _from = _holes;
     _clickFrom = _clickNow;
+    _cornersFrom = _corners;
     _cardFresh?.cancel();
     _cardFresh = Timer(_doubleClick, () {});
     _bubbleFrom = _track.position;
@@ -1017,7 +1033,16 @@ class _TourLayerState extends State<_TourLayer> with TickerProviderStateMixin, W
 
     _holes = _from.isEmpty ? _aim : [for (var i = 0; i < _aim.length; i++) Rect.lerp(start(i), _aim[i], t)!];
 
-    final bool clickable = widget.run.steps[_drawn].takesClicks;
+    final DesktopTourStep drawn = widget.run.steps[_drawn];
+    final List<double> aims = _cornersOf(drawn, _aim);
+
+    double cornerFrom(int index) => _cornersFrom.length == aims.length ? _cornersFrom[index] : _cornersFrom.first;
+
+    _corners = _from.isEmpty || _cornersFrom.isEmpty
+        ? aims
+        : [for (var i = 0; i < aims.length; i++) cornerFrom(i) + (aims[i] - cornerFrom(i)) * t];
+
+    final bool clickable = drawn.takesClicks;
 
     _clickNow = _from.isEmpty ? (clickable ? 1 : 0) : _clickFrom + ((clickable ? 1 : 0) - _clickFrom) * t;
 
@@ -1290,8 +1315,11 @@ class _TourLayerState extends State<_TourLayer> with TickerProviderStateMixin, W
 
     // Until the step entered sets off, the last one stays drawn, its buttons inert.
     final DesktopTourStep step = widget.run.steps[_drawn];
+    final bool cornered = _corners.length == _holes.length;
     final List<Rect> holes = _holes.where((hole) => !hole.isEmpty).toList();
-    final List<double> stepRadii = _radiiOf(step);
+    final List<double> stepRadii = cornered
+        ? [for (var i = 0; i < _holes.length; i++) if (!_holes[i].isEmpty) _corners[i]]
+        : _radiiOf(step);
     final List<double> radii = stepRadii.length == holes.length ? stepRadii : const [];
     final Rect? place = step.targets.isEmpty ? null : _bounds(_aim);
 

@@ -46,7 +46,11 @@ class Membership(CreatedAtMixin, UpdatedAtMixin, Base):
             "start_date >= DATE '1900-01-01'",
             name="membership_start_date_min",
         ),
-        CheckConstraint("end_date > start_date", name="membership_end_after_start"),
+        # Revoked on the day it starts, it ends that same day.
+        CheckConstraint(
+            "end_date >= start_date",
+            name="membership_end_not_before_start",
+        ),
         CheckConstraint(
             "(revocation = 'NO' AND renewal_period_days > 0) "
             "OR (revocation IN ('EXPULSION', 'RESIGNATION') "

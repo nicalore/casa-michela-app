@@ -105,6 +105,13 @@ _NO_FEES_ERROR: Final[Bilingual] = Bilingual(
     "The fees are missing.",
 )
 
+# The edit's own refusal of an empty history.
+_NO_MEMBERSHIPS_ERROR: Final[Bilingual] = Bilingual(
+    "Impossibile salvare lo storico iscrizioni vuoto. È necessaria almeno "
+    "un'iscrizione.",
+    "Can't save an empty enrolment history. At least one enrolment is needed.",
+)
+
 _NO_TARIFF_ERROR: Final[Bilingual] = Bilingual(
     "Manca la tariffa.",
     "The rate is missing.",
@@ -278,6 +285,10 @@ async def create_person_from_wizard(
     # part, its rest a balance.
     fees: list[MembershipFee] = []
     first: StudentPayment | None = None
+
+    # A member comes with their enrolment, like an edit keeps at least one year.
+    if needs_member and (member_data is None or not member_data.memberships):
+        raise _bad_request(_NO_MEMBERSHIPS_ERROR.for_request())
 
     if needs_member:
         member = Member(tax_code=person.tax_code)

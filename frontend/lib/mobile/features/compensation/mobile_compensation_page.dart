@@ -21,7 +21,6 @@ import '../../../features/people/models/compensation_items.dart';
 import '../../../features/people/models/person_item.dart';
 import '../../../features/people/person_jump.dart';
 import '../../../features/people/utils/compensation_strings.dart';
-import '../../../features/people/utils/payments_strings.dart' show kPaymentsSection;
 import '../../../features/people/widgets/person_detail_widgets.dart' show DetailRowData;
 import '../../../services/api_service.dart';
 import '../../../shared/widgets/whole_words.dart';
@@ -40,28 +39,21 @@ import '../../shared/widgets/mobile_load_failed.dart';
 import '../../shared/widgets/mobile_load_switcher.dart';
 import '../../shared/widgets/mobile_nav_sheet.dart';
 import '../../shared/widgets/mobile_notice.dart';
-import '../../shared/widgets/mobile_page_strip.dart';
 import '../../shared/widgets/mobile_sheet.dart';
-import '../../shared/widgets/mobile_swipe_page.dart';
 import '../../shared/widgets/mobile_tour.dart';
 import '../home/widgets/mobile_link.dart';
 import '../profile/widgets/mobile_detail_card.dart';
 import '../profile/widgets/mobile_report_sheet.dart';
 import 'mobile_compensation_tour.dart';
-import 'mobile_fees_tab.dart';
 
-String get _title => kWalletSection;
+String get _title => kCompensationSection;
 
 const double _phoneMargin = 20;
 const double _tabletMargin = 44;
 const double _handleClearance = 16;
 const double _headerGap = 14;
-const double _stripGap = 14;
+const double _titleGap = 20;
 const double _topRoom = 16;
-
-const Duration _pageTurn = Duration(milliseconds: 320);
-
-const int _payPage = 0;
 
 // A month that takes longer than this to arrive shows the wait.
 const Duration _slowMonth = Duration(milliseconds: 400);
@@ -141,7 +133,7 @@ TextStyle _cellStyle({bool strong = false, double size = 15, Color? color}) => G
       fontFeatures: const [FontFeature.tabularFigures()],
     );
 
-// A teacher's Portafoglio, read only: their pay month by month, and their fees on the next tab.
+// A teacher's Compensi, read only: their pay month by month.
 class MobileCompensationPage extends StatefulWidget
 {
   final MeResponse user;
@@ -185,23 +177,13 @@ class _MobileCompensationPageState extends State<MobileCompensationPage>
   // Only the last month asked for may land: the arrows can outrun the answers.
   int _asked = 0;
 
-  // Loaded with the pay, so the fees are there when their tab comes in.
-  late final MobileFeesSource _fees = MobileFeesSource(_taxCode);
-
-  final PageController _pages = PageController();
-  int _page = _payPage;
-  int _restingPage = _payPage;
-
   String get _taxCode => widget.user.taxCode;
 
   @override
   void initState()
   {
     super.initState();
-    Future.wait([_load(), _fees.load()]).whenComplete(MobileHoldScope.hold(context));
-    _pages.addListener(_onPages);
-    // The tour counts the fees' parts: it waits for them too.
-    _fees.addListener(_tourLater);
+    _load().whenComplete(MobileHoldScope.hold(context));
     _loadPerson();
     _loadWorked();
     CompensationJumps.asked.addListener(_jump);
@@ -229,8 +211,6 @@ class _MobileCompensationPageState extends State<MobileCompensationPage>
     mobileTourChanges.removeListener(_tourLater);
     MobileNavSheet.hidden.removeListener(_onSheets);
     _sheetLink.dispose();
-    _pages.dispose();
-    _fees.dispose();
     super.dispose();
   }
 
@@ -267,7 +247,6 @@ class _MobileCompensationPageState extends State<MobileCompensationPage>
   {
     if (!mounted ||
         !_toured ||
-        _fees.loading ||
         _loading ||
         _shown == null ||
         isMobileTourShown ||
@@ -288,8 +267,6 @@ class _MobileCompensationPageState extends State<MobileCompensationPage>
             tablet: tablet,
             sheet: _sheetLink,
             openDay: _openFirstDay,
-            pages: _pages,
-            fees: _fees,
           ),
         );
       }
@@ -304,8 +281,6 @@ class _MobileCompensationPageState extends State<MobileCompensationPage>
         tablet: tablet,
         sheet: _sheetLink,
         openDay: _openFirstDay,
-        pages: _pages,
-        fees: _fees,
       );
     }
   }
@@ -332,40 +307,11 @@ class _MobileCompensationPageState extends State<MobileCompensationPage>
       return;
     }
 
-    if (_page != _payPage && _pages.hasClients)
-    {
-      _pages.animateToPage(_payPage, duration: _pageTurn, curve: Curves.easeInOutCubic);
-    }
-
     if (month != null)
     {
       _go(month);
     }
   }
-
-  void _onPageChanged(int page)
-  {
-    _page = page;
-  }
-
-  // A tab come to rest: the parts on it never told are told now.
-  void _onPages()
-  {
-    if (!_pages.hasClients)
-    {
-      return;
-    }
-
-    final double page = _pages.page ?? 0;
-    final int near = page.round();
-
-    if ((page - near).abs() < 0.001 && near != _restingPage)
-    {
-      _restingPage = near;
-      _tourLater();
-    }
-  }
-
 
   // [quiet]: a refresh of the month on show, which keeps it if the refresh fails.
   Future<void> _load({bool quiet = false}) async
@@ -667,6 +613,8 @@ class _MobileCompensationPageState extends State<MobileCompensationPage>
       child: MobileEmptyScroll(
         padding: padding,
         head: [
+          _buildTitle(tablet),
+          const SizedBox(height: _titleGap),
           if (iban != null) ...[
             _tourCard(kPayTourIban, _IbanCard(iban: iban, tablet: tablet)),
             const SizedBox(height: _headerGap),
@@ -700,42 +648,9 @@ class _MobileCompensationPageState extends State<MobileCompensationPage>
     final bool tablet = MobileBreakpoints.of(context).isTablet;
     final double margin = tablet ? _tabletMargin : _phoneMargin;
     final double bottom = MobileNavSheet.collapsedHeightFor(context) + _handleClearance;
-    final EdgeInsets padding = EdgeInsets.fromLTRB(margin, _topRoom, margin, bottom);
+    final EdgeInsets padding = EdgeInsets.fromLTRB(margin, 4, margin, bottom);
 
-    final Widget header = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(margin, 4, margin, 0),
-          child: _buildTitle(tablet),
-        ),
-        const SizedBox(height: _stripGap),
-        MobilePageStrip(
-          labels: [kCompensationSection, kPaymentsSection],
-          controller: _pages,
-          scrollMargin: margin,
-          tourTargets: [compensationTourTab(0), compensationTourTab(1)],
-        ),
-      ],
-    );
-
-    return SafeArea(
-      bottom: false,
-      child: NestedScrollView(
-        headerSliverBuilder: (context, _) => [SliverToBoxAdapter(child: header)],
-        body: PageView(
-          controller: _pages,
-          onPageChanged: _onPageChanged,
-          // Not kept alive: a mounted, scrolled page stalls the shared header.
-          children: [
-            MobileSwipePage(child: _buildPay(tablet: tablet, padding: padding)),
-            MobileSwipePage(
-              child: MobileFeesTab(source: _fees, padding: padding, tablet: tablet, name: widget.user.fullName),
-            ),
-          ],
-        ),
-      ),
-    );
+    return SafeArea(bottom: false, child: _buildPay(tablet: tablet, padding: padding));
   }
 }
 

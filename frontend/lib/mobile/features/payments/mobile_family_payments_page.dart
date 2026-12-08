@@ -9,7 +9,6 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_colours.dart';
 import '../../../core/utils/error_message.dart';
 import '../../../core/utils/money.dart';
-import '../../../core/utils/role_label_mapper.dart';
 import '../../../core/utils/rome_clock.dart';
 import '../../../core/utils/week_range.dart';
 import '../../../features/auth/models/me_response.dart';
@@ -39,11 +38,10 @@ import '../../shared/widgets/mobile_load_switcher.dart';
 import '../../shared/widgets/mobile_nav_sheet.dart';
 import '../../shared/widgets/mobile_notice.dart';
 import '../../shared/widgets/mobile_page_strip.dart';
-import '../../shared/widgets/mobile_swipe_page.dart';
 import '../../shared/widgets/mobile_sheet.dart';
 import '../../shared/widgets/mobile_tour.dart';
 import '../children/widgets/mobile_child_tiles.dart';
-import '../compensation/mobile_fees_tab.dart' show MobileFeesSource;
+import 'mobile_fees_source.dart';
 import '../home/widgets/mobile_link.dart';
 import '../profile/widgets/mobile_detail_card.dart' show MobileDetailRows, mobileFactLabelStyle, mobileFactValueStyle;
 import 'mobile_family_pay_sheet.dart';
@@ -55,7 +53,6 @@ const double _handleClearance = 16;
 const double _chipsGap = 12;
 const double _tilesGap = 18;
 const double _topRoom = 16;
-const double _stripGap = 14;
 
 const double _cardRadius = 22;
 const double _tileRadius = 14;
@@ -178,8 +175,7 @@ Color _lineTone(PaymentHistoryRow row)
   };
 }
 
-// A parent's children's payments (and their own fees, when a member), or a pupil's own when nobody answers
-// for them: read only.
+// A parent's children's payments, or a pupil's own when nobody answers for them: read only.
 class MobileFamilyPaymentsPage extends StatefulWidget
 {
   final MeResponse user;
@@ -202,11 +198,6 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
 
   // One per child, read when first shown.
   final Map<String, MobileFeesSource> _sources = {};
-
-  // The parent, when a member: their own fees on a page of their own.
-  PersonItem? _self;
-
-  final PageController _pages = PageController();
 
   // The tour waits for the page to have come in; a payment's sheet tells it when it is up.
   bool _toured = false;
@@ -283,11 +274,6 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
     if (_people.where((person) => person.fiscalCode == pupil).firstOrNull case final PersonItem child)
     {
       _show(child);
-
-      if (_pages.hasClients)
-      {
-        _pages.jumpToPage(0);
-      }
     }
     else if (_loading)
     {
@@ -322,7 +308,6 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
     }
 
     _sheetLink.dispose();
-    _pages.dispose();
     super.dispose();
   }
 
@@ -347,7 +332,6 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
   Future<void> _tourCheck() async
   {
     final PersonItem? child = _child;
-    final PersonItem? self = _self;
     final StudentPaymentsItem? payments = child == null ? null : _sourceOf(child.fiscalCode).payments;
 
     if (!mounted ||
@@ -355,7 +339,6 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
         !_toured ||
         _loading ||
         payments == null ||
-        (self != null && _sourceOf(self.fiscalCode).loading) ||
         isMobileTourShown ||
         MobileNavSheet.hidden.value)
     {
@@ -366,10 +349,8 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
 
     if (await isMobileTourSeen(taxCode: _taxCode, tour: familyPaymentsMainTour(self: pupil)))
     {
-      // Told already: only the parts shown since, on the child's page.
-      final bool onOwn = self != null && _pages.hasClients && (_pages.page ?? 0) > 0.5;
-
-      if (mounted && !onOwn && !isMobileTourShown)
+      // Told already: only the parts shown since.
+      if (mounted && !isMobileTourShown)
       {
         await startFamilyPageLateTour(taxCode: _taxCode, self: pupil, gender: child?.gender, tariff: payments.tariff);
       }
@@ -391,8 +372,6 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
         genders: [for (final PersonItem person in _people) person.gender],
         gender: child?.gender,
         tariff: payments.tariff,
-        member: self != null,
-        pages: _pages,
         sheet: _sheetLink,
         row: toured,
         openRow: ()
@@ -425,7 +404,7 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
       ..scheduleFrame();
   }
 
-  // The children, then the first one's payments and a member's own fees, all inside the shell's hold.
+  // The children, then the first one's payments, all inside the shell's hold.
   Future<void> _load() async
   {
     try
@@ -453,12 +432,10 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
           ? _shown
           : people.firstOrNull?.fiscalCode;
 
-      final bool member = _parent && self.roles.contains(RoleLabelMapper.memberLabel);
-
-      await Future.wait([
-        if (shown != null) _sourceOf(shown).load(),
-        if (member) _sourceOf(self.fiscalCode).load(),
-      ]);
+      if (shown != null)
+      {
+        await _sourceOf(shown).load();
+      }
 
       if (!mounted)
       {
@@ -468,7 +445,6 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
       setState(()
       {
         _people = people;
-        _self = member ? self : null;
         _shown = shown;
         _loading = false;
         _failure = null;
@@ -510,7 +486,7 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
   // The tour counts what the payments hold: it waits for them too.
   MobileFeesSource _sourceOf(String taxCode)
   {
-    return _sources[taxCode] ??= (MobileFeesSource(taxCode)..addListener(_tourLater));
+    return _sources[taxCode] ??= (MobileFeesSource(taxCode, withoutFees: true)..addListener(_tourLater));
   }
 
   void _show(PersonItem child)
@@ -605,7 +581,7 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
       );
     }
 
-    final PersonItem? person = [?_self, ..._people].where((each) => each.fiscalCode == source.taxCode).firstOrNull;
+    final PersonItem? person = _people.where((each) => each.fiscalCode == source.taxCode).firstOrNull;
     final String name = person == null ? '' : '${person.firstName} ${person.lastName}';
 
     return (
@@ -615,7 +591,6 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
         payments: payments,
         tablet: tablet,
         name: name,
-        own: person != null && identical(person, _self),
         sheet: _sheetLink,
       ),
       false,
@@ -649,76 +624,17 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
     final bool tablet = MobileBreakpoints.of(context).isTablet;
     final double margin = tablet ? _tabletMargin : _phoneMargin;
     final double bottom = MobileNavSheet.collapsedHeightFor(context) + _handleClearance;
-    final PersonItem? self = _self;
 
     final Widget title = Padding(
       padding: EdgeInsets.fromLTRB(margin, 4, margin, 0),
       child: _buildTitle(tablet),
     );
 
-    if (self == null)
-    {
-      return SafeArea(bottom: false, child: _buildChildren(tablet: tablet, margin: margin, bottom: bottom, title: title));
-    }
-
-    final Widget header = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        title,
-        const SizedBox(height: _stripGap),
-        MobilePageStrip(
-          labels: [kChildrenPaymentsTab, kOwnPaymentsTab],
-          controller: _pages,
-          scrollMargin: margin,
-          tourTargets: [familyTourTab(0), familyTourTab(1)],
-        ),
-      ],
-    );
-
-    return SafeArea(
-      bottom: false,
-      child: NestedScrollView(
-        headerSliverBuilder: (context, _) => [SliverToBoxAdapter(child: header)],
-        body: PageView(
-          controller: _pages,
-          children: [
-            MobileSwipePage(child: _buildChildren(tablet: tablet, margin: margin, bottom: bottom)),
-            MobileSwipePage(child: _buildOwn(self, tablet: tablet, margin: margin, bottom: bottom)),
-          ],
-        ),
-      ),
-    );
+    return SafeArea(bottom: false, child: _buildChildren(tablet: tablet, margin: margin, bottom: bottom, title: title));
   }
 
-  // The parent's own fees.
-  Widget _buildOwn(PersonItem self, {required bool tablet, required double margin, required double bottom})
-  {
-    final MobileFeesSource source = _sourceOf(self.fiscalCode);
-
-    return ListenableBuilder(
-      listenable: source,
-      builder: (context, _)
-      {
-        final (Widget content, bool alone) = _sourceBody(source, tablet);
-
-        return RefreshIndicator(
-          color: AppTheme.trialGold,
-          backgroundColor: AppTheme.trialDeepWater,
-          onRefresh: () => source.load(quiet: true),
-          child: MobileEmptyScroll(
-            padding: EdgeInsets.fromLTRB(margin, _topRoom, margin, bottom),
-            body: MobileLoadSwitcher(child: alone ? Center(child: content) : content),
-            fill: alone,
-            tail: const [MobileTourRunway()],
-          ),
-        );
-      },
-    );
-  }
-
-  // The children's payments: chips or tiles over the shown child's, or the rail beside them; [title] above
-  // when the page has no tabs.
-  Widget _buildChildren({required bool tablet, required double margin, required double bottom, Widget? title})
+  // The children's payments under [title]: chips or tiles over the shown child's, or the rail beside them.
+  Widget _buildChildren({required bool tablet, required double margin, required double bottom, required Widget title})
   {
     final Size size = MediaQuery.sizeOf(context);
     final bool lying = tablet && size.width > size.height;
@@ -739,7 +655,7 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
           Positioned.fill(
             child: _refreshable(
               MobileEmptyScroll(
-                padding: EdgeInsets.fromLTRB(railRoom + margin, title == null ? _topRoom : 0, margin, bottom),
+                padding: EdgeInsets.fromLTRB(railRoom + margin, 0, margin, bottom),
                 body: body,
                 fill: alone,
                 tail: const [MobileTourRunway()],
@@ -748,7 +664,7 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
           ),
           Positioned(
             left: margin,
-            top: title == null ? _topRoom : 0,
+            top: 0,
             bottom: 0,
             width: MobileChildRail.width,
             child: MobileChildRail(
@@ -761,11 +677,6 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
           ),
         ],
       );
-
-      if (title == null)
-      {
-        return beside;
-      }
 
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -781,10 +692,10 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
       MobileEmptyScroll(
         padding: EdgeInsets.only(bottom: bottom),
         head: [
-          ?title,
+          title,
           if (several)
             Padding(
-              padding: EdgeInsets.only(top: title == null ? _topRoom : (tablet ? _tilesGap : _chipsGap)),
+              padding: EdgeInsets.only(top: tablet ? _tilesGap : _chipsGap),
               child: tablet
                   ? MobileChildTiles(
                       children: _people,
@@ -807,7 +718,7 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
             ),
         ],
         body: Padding(
-          padding: EdgeInsets.fromLTRB(margin, _topRoom + (several || title == null ? 0 : 4), margin, 0),
+          padding: EdgeInsets.fromLTRB(margin, _topRoom + (several ? 0 : 4), margin, 0),
           child: body,
         ),
         fill: alone,
@@ -828,9 +739,6 @@ class _PaymentsView extends StatelessWidget
   // Whose payments: the pay sheet's title.
   final String name;
 
-  // A member parent's own fees, on «Personali».
-  final bool own;
-
   final PaymentSheetTourLink sheet;
 
   const _PaymentsView({
@@ -839,7 +747,6 @@ class _PaymentsView extends StatelessWidget
     required this.payments,
     required this.tablet,
     required this.name,
-    required this.own,
     required this.sheet,
   });
 
@@ -848,12 +755,11 @@ class _PaymentsView extends StatelessWidget
   {
     final Map<int, List<PaymentHistoryRow>> years = paymentsByYear(payments.history, romeNow().year);
     final PaymentHistoryRow? toured = familyTouredRow(payments);
-    final String history = own ? kFamilyTourOwnHistory : kFamilyTourHistory;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (payments.student) _tourCard(own ? null : kFamilyTourTariff, _SummaryCard(payments: payments, tablet: tablet)),
+        if (payments.student) _tourCard(kFamilyTourTariff, _SummaryCard(payments: payments, tablet: tablet)),
         // January: the new year's fees under the tariff; «PAGA» pays them.
         if (payments.renewal case final renewal?) ...[
           if (payments.student) const SizedBox(height: _gap),
@@ -865,7 +771,7 @@ class _PaymentsView extends StatelessWidget
         ]
         else if (payments.state != null) ...[
           if (payments.student || payments.renewal != null) const SizedBox(height: _gap),
-          _tourCard(own ? null : kFamilyTourStatus, _StatusCard(payments: payments, tablet: tablet)),
+          _tourCard(kFamilyTourStatus, _StatusCard(payments: payments, tablet: tablet)),
         ],
         // Anything to pay: «PAGA» under the state, on the sea like the page's other buttons.
         if (familyCanPay(payments)) ...[
@@ -874,7 +780,7 @@ class _PaymentsView extends StatelessWidget
             child: SizedBox(
               width: tablet ? MobileNavSheet.tabletWidth : double.infinity,
               child: MobileTourTarget(
-                id: own ? null : kFamilyTourPay,
+                id: kFamilyTourPay,
                 inflate: _tourButtonInflate,
                 radius: _tourButtonRadius,
                 child: MobileGoldButton(
@@ -894,7 +800,7 @@ class _PaymentsView extends StatelessWidget
         if (years.isEmpty) ...[
           const SizedBox(height: 40),
           _tourCard(
-            own ? kFamilyTourOwnHistory : kFamilyTourEmpty,
+            kFamilyTourEmpty,
             MobileEmptyCard(icon: Icons.receipt_long_rounded, message: kNoPayments, tablet: tablet),
           ),
         ],
@@ -902,7 +808,7 @@ class _PaymentsView extends StatelessWidget
         for (final (index, MapEntry(key: year, value: rows)) in years.entries.indexed) ...[
           SizedBox(height: tablet ? 28 : 26),
           MobileTourTarget(
-            id: index == 0 ? history : null,
+            id: index == 0 ? kFamilyTourHistory : null,
             inflate: _tourCardInflate,
             radius: _tourCardRadius,
             clipped: true,
@@ -911,8 +817,8 @@ class _PaymentsView extends StatelessWidget
               children: [
                 _YearHeading(year: year, rows: rows, tablet: tablet),
                 tablet
-                    ? _TabletTable(payments: payments, rows: rows, toured: toured, own: own, sheet: sheet)
-                    : _PhoneTiles(payments: payments, rows: rows, toured: toured, own: own, sheet: sheet),
+                    ? _TabletTable(payments: payments, rows: rows, toured: toured, sheet: sheet)
+                    : _PhoneTiles(payments: payments, rows: rows, toured: toured, sheet: sheet),
               ],
             ),
           ),
@@ -1463,16 +1369,14 @@ class _PhoneTiles extends StatelessWidget
   final StudentPaymentsItem payments;
   final List<PaymentHistoryRow> rows;
 
-  // The payment the tour opens, on the own page or the child's.
+  // The payment the tour opens.
   final PaymentHistoryRow? toured;
-  final bool own;
   final PaymentSheetTourLink sheet;
 
   const _PhoneTiles({
     required this.payments,
     required this.rows,
     required this.toured,
-    required this.own,
     required this.sheet,
   });
 
@@ -1541,7 +1445,7 @@ class _PhoneTiles extends StatelessWidget
           for (final (i, row) in rows.indexed) ...[
             if (i > 0) const SizedBox(height: 4),
             MobileTourTarget(
-              id: !own && identical(row, toured) ? kFamilyTourRow : null,
+              id: identical(row, toured) ? kFamilyTourRow : null,
               inflate: _tourTileInflate,
               radius: _tourTileRadius,
               child: _tile(context, row),
@@ -1560,16 +1464,14 @@ class _TabletTable extends StatelessWidget
   final StudentPaymentsItem payments;
   final List<PaymentHistoryRow> rows;
 
-  // The payment the tour opens, on the own page or the child's.
+  // The payment the tour opens.
   final PaymentHistoryRow? toured;
-  final bool own;
   final PaymentSheetTourLink sheet;
 
   const _TabletTable({
     required this.payments,
     required this.rows,
     required this.toured,
-    required this.own,
     required this.sheet,
   });
 
@@ -1631,7 +1533,7 @@ class _TabletTable extends StatelessWidget
             ),
             for (final (i, row) in rows.indexed)
               MobileTourTarget(
-                id: !own && identical(row, toured) ? kFamilyTourRow : null,
+                id: identical(row, toured) ? kFamilyTourRow : null,
                 clipped: true,
                 radius: 4,
                 child: _Owed(

@@ -2639,9 +2639,16 @@ class ApiService
     }
   }
 
-  Future<StudentPaymentsItem> getStudentPayments(String taxCode) async
+  // [feesOnly]: one's own annual fees alone, as the own page shows them.
+  // «Iscrizioni» reads the annual fees alone, the family's «Pagamenti» everything but them; an administrator both.
+  Future<StudentPaymentsItem> getStudentPayments(String taxCode, {bool feesOnly = false, bool withoutFees = false}) async
   {
-    final response = await _dio.get('/people/$taxCode/payments');
+    final response = await _dio.get(
+      '/people/$taxCode/payments',
+      queryParameters: feesOnly
+          ? const {'fees': true}
+          : (withoutFees ? const {'without_fees': true} : null),
+    );
 
     return StudentPaymentsItem.fromJson(response.data as Map<String, dynamic>);
   }

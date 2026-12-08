@@ -102,6 +102,11 @@ class PersonEditDialog extends StatefulWidget
   // The year in course recorded with its fees, then the enrolment forms.
   bool get asksYearInCourse => purpose == PersonEditPurpose.reEnroll || purpose == PersonEditPurpose.enroll;
 
+  // ISCRIVI's words: one on file who joins, or a member with no year at all.
+  bool get bringsFirstYear =>
+      purpose == PersonEditPurpose.enroll ||
+      (purpose == PersonEditPurpose.reEnroll && (person?.memberships?.isEmpty ?? true));
+
   bool get isCreation => person == null;
 
   bool get handsBackPayload =>
@@ -687,7 +692,7 @@ class _PersonEditDialogState extends State<PersonEditDialog>
       return;
     }
 
-    String message = widget.purpose == PersonEditPurpose.enroll
+    String message = widget.bringsFirstYear
         ? tr('Iscrizione registrata con successo!', 'Enrolment recorded successfully!')
         : tr('Iscrizione rinnovata con successo!', 'Enrolment renewed successfully!');
 
@@ -1077,11 +1082,11 @@ class _PersonEditDialogState extends State<PersonEditDialog>
             : tr('CREA PERSONA', 'CREATE PERSON'),
         PersonEditPurpose.createParent => tr('AGGIUNGI GENITORE', 'ADD PARENT'),
         PersonEditPurpose.createMinor => tr('AGGIUNGI MINORE', 'ADD MINOR'),
-        PersonEditPurpose.reEnroll => tr(
+        PersonEditPurpose.reEnroll when !widget.bringsFirstYear => tr(
           'GENERA DOCUMENTI DI ISCRIZIONE E RINNOVA',
           'GENERATE ENROLMENT DOCUMENTS AND RENEW',
         ),
-        PersonEditPurpose.enroll => tr(
+        PersonEditPurpose.reEnroll || PersonEditPurpose.enroll => tr(
           'GENERA DOCUMENTI DI ISCRIZIONE E ISCRIVI',
           'GENERATE ENROLMENT DOCUMENTS AND ENROL',
         ),
@@ -1236,8 +1241,8 @@ class _PersonEditDialogState extends State<PersonEditDialog>
         PersonEditPurpose.create => tr('Nuova persona', 'New person'),
         PersonEditPurpose.createParent => tr('Nuovo genitore', 'New parent'),
         PersonEditPurpose.createMinor => tr('Nuovo minore', 'New minor'),
-        PersonEditPurpose.reEnroll => tr('Rinnova iscrizione', 'Renew enrolment'),
-        PersonEditPurpose.enroll => tr('Nuova iscrizione', 'New enrolment'),
+        PersonEditPurpose.reEnroll when !widget.bringsFirstYear => tr('Rinnova iscrizione', 'Renew enrolment'),
+        PersonEditPurpose.reEnroll || PersonEditPurpose.enroll => tr('Nuova iscrizione', 'New enrolment'),
       },
       onClose: _confirmDiscard,
       maxWidth: _stackMaxWidth,

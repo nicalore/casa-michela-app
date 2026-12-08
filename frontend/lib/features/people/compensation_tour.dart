@@ -3,7 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../../core/language/app_language.dart';
 import '../../services/api_service.dart';
 import '../../shared/widgets/desktop_tour.dart';
-import 'utils/compensation_strings.dart' show kWalletSection;
+import 'utils/compensation_strings.dart' show kCompensationSection;
 
 const String kTourPayIban = 'compensation.iban';
 const String kTourPayReport = 'compensation.report';
@@ -15,23 +15,14 @@ const String kTourPayDays = 'compensation.days';
 const String kTourPayHours = 'compensation.hours';
 const String kTourPayReceipt = 'compensation.receipt';
 const String kTourPayPickerMonths = 'compensation.picker.months';
-const String kTourWalletToFees = 'compensation.tab.fees';
-const String kTourFeesStatus = 'compensation.fees.status';
-const String kTourFeesHistory = 'compensation.fees.history';
-const String kTourFeesEmpty = 'compensation.fees.empty';
-
-// The Portafoglio's sections: the page sets it, the tour waits for it and turns it back.
-const int kWalletPay = 0;
-const int kWalletFees = 1;
-final ValueNotifier<int> walletSection = ValueNotifier(kWalletPay);
 
 // True while the month picker is open; its tour ends as it closes.
 final ValueNotifier<bool> compensationPickerOpen = ValueNotifier(false);
 
-String get _title => kWalletSection;
+String get _title => kCompensationSection;
 
 // Bump a version on every change to that tour.
-const int _pageVersion = 2;
+const int _pageVersion = 3;
 const int _pickerVersion = 1;
 
 // Parts that may appear later: in the main tour if present, else toured alone when first shown.
@@ -43,9 +34,6 @@ const (String, int) _workSeen = ('compensation.mark.work', 1);
 const (String, int) _daysSeen = ('compensation.mark.days', 1);
 const (String, int) _hoursSeen = ('compensation.mark.hours', 1);
 const (String, int) _receiptSeen = ('compensation.mark.receipt', 1);
-const (String, int) _feesStatusSeen = ('compensation.mark.fees.status', 1);
-const (String, int) _feesHistorySeen = ('compensation.mark.fees.history', 1);
-const (String, int) _feesEmptySeen = ('compensation.mark.fees.empty', 1);
 
 const List<DesktopTourSide> _below = [DesktopTourSide.below, DesktopTourSide.above, DesktopTourSide.right];
 const List<DesktopTourSide> _over = [DesktopTourSide.above, DesktopTourSide.below];
@@ -217,77 +205,6 @@ DesktopTourStep get _receiptStep => DesktopTourStep(
   seen: _receiptSeen,
 );
 
-// The click Avanti makes too; the fees section comes in.
-DesktopTourStep get _toFeesStep => DesktopTourStep(
-  targets: const [kTourWalletToFees],
-  text: tr('Clicca «Pagamenti».', 'Click “Payments”.'),
-  sides: _beside,
-  // The entry spans the rail: the hole keeps inside its edges.
-  pad: 0,
-  radius: 12,
-  listen: walletSection,
-  reached: () => walletSection.value == kWalletFees,
-);
-
-void _backToPay() => walletSection.value = kWalletPay;
-
-DesktopTourStep get _feesStatusStep => DesktopTourStep(
-  targets: const [kTourFeesStatus],
-  text: tr(
-    'Qui vedi se sei in regola con i pagamenti o se hai qualcosa da pagare.',
-    'Here you can see whether your payments are up to date or you have something to pay.',
-  ),
-  sides: _below,
-  pad: 8,
-  radius: 36,
-  reveal: true,
-  undo: _backToPay,
-  present: () => _shown(kTourFeesStatus),
-  seen: _feesStatusSeen,
-);
-
-DesktopTourStep get _feesHistoryStep => DesktopTourStep(
-  targets: const [kTourFeesHistory],
-  text: tr(
-    "La tabella riporta, anno per anno, tutti i pagamenti che hai effettuato verso l'associazione, con la data e la "
-        'modalità di pagamento.',
-    'The table shows, year by year, all the payments you have made to the Association, with the date and method of '
-        'payment.',
-  ),
-  sides: _over,
-  pad: 8,
-  radius: 36,
-  reveal: true,
-  // With no status before it, a step back is a step back to the pay.
-  undo: ()
-  {
-    if (!_shown(kTourFeesStatus))
-    {
-      _backToPay();
-    }
-  },
-  present: () => _shown(kTourFeesHistory),
-  seen: _feesHistorySeen,
-);
-
-DesktopTourStep get _feesEmptyStep => DesktopTourStep(
-  targets: const [kTourFeesEmpty],
-  text: tr(
-    "Qui troverai, anno per anno, tutti i pagamenti che hai effettuato verso l'associazione, con la data e la "
-        'modalità di pagamento.',
-    "Here you'll find, year by year, all the payments you have made to the Association, with the date and method of "
-        'payment.',
-  ),
-  sides: _beside,
-  // AppEmptyCard's corner 28 + half the pad.
-  pad: 8,
-  radius: 32,
-  reveal: true,
-  undo: _backToPay,
-  present: () => _shown(kTourFeesEmpty),
-  seen: _feesEmptySeen,
-);
-
 // The IBAN and its report first, then the page from the top.
 List<DesktopTourStep> get _marks => [
   _ibanStep,
@@ -314,10 +231,6 @@ DesktopTour get compensationPageTour => DesktopTour(
     _daysStep,
     _hoursStep,
     _receiptStep,
-    _toFeesStep,
-    _feesStatusStep,
-    _feesHistoryStep,
-    _feesEmptyStep,
   ],
 );
 
@@ -327,16 +240,6 @@ Future<DesktopTour?> compensationLateTour() async
   final String? taxCode = ApiService().lastKnownIdentity?.taxCode;
 
   return taxCode == null ? null : dueDesktopTour(taxCode: taxCode, title: _title, steps: _marks);
-}
-
-// The fees' parts on show not told yet, read in their own section; null when none is due.
-Future<DesktopTour?> compensationFeesLateTour() async
-{
-  final String? taxCode = ApiService().lastKnownIdentity?.taxCode;
-
-  return taxCode == null
-      ? null
-      : dueDesktopTour(taxCode: taxCode, title: _title, steps: [_feesStatusStep, _feesHistoryStep, _feesEmptyStep]);
 }
 
 // Over the picker; a click on a month picks it and ends the tour.

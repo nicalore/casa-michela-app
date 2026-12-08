@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/constants/app_dimensions.dart';
@@ -21,9 +23,11 @@ import '../../shared/widgets/page_density.dart';
 import '../../shared/widgets/page_transition.dart';
 import '../../shared/widgets/page_watermark.dart';
 import '../../shared/widgets/scroll_edge_fade.dart';
+import '../../shared/widgets/snackbar.dart';
 import '../onboarding/onboarding_steps.dart';
 import 'children_tour.dart';
 import 'edit/person_edit_report_dialog.dart';
+import 'in_app_payments.dart';
 import 'models/child_item.dart';
 import 'models/person_face.dart';
 import 'models/person_item.dart';
@@ -112,6 +116,9 @@ class _ParentChildrenPageState extends State<ParentChildrenPage>
   // Asked by a figure of the home: this child's statistics, once the children are read.
   String? _statsAsked;
 
+  // Asked by the renewal's notification, or back from paying: this child's enrolments, once the children are read.
+  String? _membershipsAsked;
+
   // How many times each child was asked for: their tab starts anew on the month, whatever it was left on.
   final Map<String, int> _statsVisits = {};
 
@@ -139,8 +146,10 @@ class _ParentChildrenPageState extends State<ParentChildrenPage>
     childrenPageSection.value = null;
     visitedSections.add(_selectedSection);
     _statsAsked = ChildStatsJumps.take();
-    _tourHeld = _statsAsked != null;
+    _membershipsAsked = ChildMembershipsJumps.take();
+    _tourHeld = _statsAsked != null || _membershipsAsked != null || InAppPayments.returning;
     ChildStatsJumps.asked.addListener(_onStatsAsked);
+    ChildMembershipsJumps.asked.addListener(_onMembershipsAsked);
     _load();
   }
 
@@ -148,7 +157,51 @@ class _ParentChildrenPageState extends State<ParentChildrenPage>
   void dispose()
   {
     ChildStatsJumps.asked.removeListener(_onStatsAsked);
+    ChildMembershipsJumps.asked.removeListener(_onMembershipsAsked);
     super.dispose();
+  }
+
+  void _onMembershipsAsked()
+  {
+    final String? asked = ChildMembershipsJumps.take();
+
+    if (asked == null || !mounted)
+    {
+      return;
+    }
+
+    _membershipsAsked = asked;
+    _tourHeld = true;
+
+    // Read again: a renewal or a payment announced is newer than the fees shown; the child is shown once read.
+    if (_children.isNotEmpty)
+    {
+      unawaited(_load(quiet: true));
+    }
+  }
+
+  void _showMemberships()
+  {
+    final String? asked = _membershipsAsked;
+    final int child = _children.indexWhere((each) => each.fiscalCode == asked);
+
+    _membershipsAsked = null;
+
+    if (child >= 0)
+    {
+      _selectSection(child * _entries.length + _membershipsIndex);
+    }
+  }
+
+  // Back from Stripe: how the payment ended.
+  void _tell(InAppOutcome outcome)
+  {
+    final String? message = inAppOutcomeMessage(outcome, people: _children);
+
+    if (message != null && mounted)
+    {
+      CustomSnackBar.show(context: context, message: message, isError: outcome.state == 'REFUNDED');
+    }
   }
 
   // Already built: straight there, before the page comes back in view.
@@ -211,6 +264,19 @@ class _ParentChildrenPageState extends State<ParentChildrenPage>
     }
   }
 
+  DesktopTour get _tour
+  {
+    final PersonItem followed = _children[_toured];
+
+    return childrenTour(
+      genders: [for (final child in _children) child.gender],
+      followed: followed.gender,
+      pupil: _isPupil(followed),
+      current: followed.isEnrolled,
+      show: _show,
+    );
+  }
+
   // Begun on the followed child's personal information.
   Future<void> _startTour() async
   {
@@ -226,13 +292,7 @@ class _ParentChildrenPageState extends State<ParentChildrenPage>
       return;
     }
 
-    final PersonItem followed = _children[_toured];
-    final DesktopTour tour = childrenTour(
-      genders: [for (final child in _children) child.gender],
-      followed: followed.gender,
-      pupil: _isPupil(followed),
-      show: _show,
-    );
+    final DesktopTour tour = _tour;
 
     if (!await childrenTourSeen(tour) && mounted)
     {
@@ -257,6 +317,14 @@ class _ParentChildrenPageState extends State<ParentChildrenPage>
   {
     try
     {
+      // Back from Stripe on the web: settled on the server before anything is read, then the child paid for.
+      final InAppOutcome? back = await InAppPayments.takeReturn();
+
+      if (back != null)
+      {
+        _membershipsAsked = back.taxCode;
+      }
+
       final me = _apiService.lastKnownIdentity ?? await _apiService.me();
       final parent = await _apiService.getPerson(me.taxCode);
 
@@ -284,6 +352,12 @@ class _ParentChildrenPageState extends State<ParentChildrenPage>
           _selectedSection = 0;
           visitedSections.add(0);
         }
+
+        // The followed child's enrolments load with the page, their fees with them: the tour knows their parts.
+        if (children.isNotEmpty)
+        {
+          visitedSections.add(_toured * _entries.length + _membershipsIndex);
+        }
       });
 
       _tellSection();
@@ -291,6 +365,15 @@ class _ParentChildrenPageState extends State<ParentChildrenPage>
       if (_statsAsked != null)
       {
         _showStats();
+      }
+      else if (_membershipsAsked != null)
+      {
+        _showMemberships();
+      }
+
+      if (back != null)
+      {
+        _tell(back);
       }
 
       _startTour();
@@ -335,7 +418,14 @@ class _ParentChildrenPageState extends State<ParentChildrenPage>
     return switch (entry)
     {
       _infoIndex => _ChildInfoTab(person: child, footer: report),
-      _membershipsIndex => PersonMembershipsTab(person: child, footer: report),
+      _membershipsIndex => PersonMembershipsTab(
+          person: child,
+          footer: report,
+          onPaid: () => _load(quiet: true),
+          toured: toured,
+          shown: toured && _selectedSection == _toured * _entries.length + _membershipsIndex,
+          lateTour: () => childrenMembershipsLateTour(_tour, gender: child.gender),
+        ),
       _schoolIndex => PersonSchoolsTab(person: child, footer: report),
       _otherIndex => _ChildOtherInfoTab(person: child, footer: report),
       _ => PersonPersonalStatsTab(
@@ -389,7 +479,9 @@ class _ParentChildrenPageState extends State<ParentChildrenPage>
       groups: [RailGroup(entries: _entries)],
       selectedIndex: entry,
       onSelected: (index) => _selectSection(child * _entries.length + index),
-      tours: child == _toured ? const {_statsIndex: kTourChildrenToStats} : const {},
+      tours: child == _toured
+          ? const {_membershipsIndex: kTourChildrenToMemberships, _statsIndex: kTourChildrenToStats}
+          : const {},
     );
   }
 
@@ -474,7 +566,10 @@ class _ParentChildrenPageState extends State<ParentChildrenPage>
                 groups: _sections,
                 selectedIndex: _selectedSection,
                 onSelected: _selectSection,
-                tours: {_toured * _entries.length + _statsIndex: kTourChildrenToStats},
+                tours: {
+                  _toured * _entries.length + _membershipsIndex: kTourChildrenToMemberships,
+                  _toured * _entries.length + _statsIndex: kTourChildrenToStats,
+                },
               ),
             ),
           ),

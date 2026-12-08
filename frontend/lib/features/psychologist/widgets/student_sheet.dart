@@ -580,14 +580,18 @@ class _YearRow extends StatelessWidget
     required this.layout,
   });
 
+  // On one line each fact is centred in its column, as the administrators read it.
   Widget _cell(String label, String value)
   {
+    final bool centred = layout == _YearLayout.line;
+    final TextAlign align = centred ? TextAlign.center : TextAlign.start;
+
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: centred ? CrossAxisAlignment.center : CrossAxisAlignment.start,
       children: [
-        WholeWords(child: Text(label, style: _labelStyle(dense ? _denseLabelSize : 13))),
+        WholeWords(child: Text(label, textAlign: align, style: _labelStyle(dense ? _denseLabelSize : 13))),
         SizedBox(height: dense ? 2 : 3),
-        WholeWords(child: Text(value, style: _valueStyle(dense ? _denseValueSize : 16))),
+        WholeWords(child: Text(value, textAlign: align, style: _valueStyle(dense ? _denseValueSize : 16))),
       ],
     );
   }

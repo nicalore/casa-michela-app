@@ -11,6 +11,7 @@ import '../../core/utils/error_message.dart';
 import '../../routing/app_router.dart';
 import '../../services/api_service.dart';
 import '../../shared/widgets/app_gradient_button.dart';
+import '../../shared/widgets/snackbar.dart';
 import '../../shared/widgets/app_load_failed.dart';
 import '../../shared/widgets/app_page_container.dart';
 import '../../shared/widgets/app_section_rail.dart';
@@ -26,13 +27,11 @@ import 'edit/person_edit_report_dialog.dart';
 import 'in_app_payments.dart';
 import 'models/person_item.dart';
 import 'own_tour.dart';
-import 'utils/payments_strings.dart' show kPaymentsSection;
 import 'person_jump.dart';
 import 'tabs/own_info_tab.dart';
 import 'tabs/own_observations_tab.dart';
 import 'tabs/own_other_info_tab.dart';
 import 'tabs/person_memberships_tab.dart';
-import 'tabs/person_payments_tab.dart';
 import 'tabs/person_personal_stats_tab.dart';
 import 'tabs/person_schools_tab.dart';
 import 'tabs/statistics/widgets/stats_data.dart';
@@ -42,7 +41,6 @@ enum OwnPageSection
 {
   info,
   memberships,
-  payments,
   school,
   other,
   stats,
@@ -52,7 +50,6 @@ enum OwnPageSection
   {
     info => tr('Informazioni personali', 'Personal information'),
     memberships => tr('Iscrizioni', 'Enrolments'),
-    payments => kPaymentsSection,
     school => tr('Scuola', 'School'),
     other => tr('Altre informazioni', 'Other information'),
     stats => tr('Statistiche personali', 'Personal statistics'),
@@ -87,8 +84,6 @@ List<OwnPageSection> ownPageSectionsOf(PersonItem person)
   return [
     OwnPageSection.info,
     if (roles.contains('ASSOCIATO')) OwnPageSection.memberships,
-    // Every member's fees; a pupil's are on their own «Pagamenti», or the family's.
-    if (roles.contains('ASSOCIATO') && !roles.contains('STUDENTE')) OwnPageSection.payments,
     if (isPupil) OwnPageSection.school,
     if (ownOtherCards(person).isNotEmpty) OwnPageSection.other,
     if (isPupil || isTeacher) OwnPageSection.stats,
@@ -150,8 +145,8 @@ class _OwnPageState extends State<OwnPage> with SectionVisits
   // Asked by a figure of the home: the statistics, once the record is read.
   bool _statsAsked = false;
 
-  // Asked by the renewal's notification, or back from Stripe: the payments, once the record is read.
-  bool _paymentsAsked = false;
+  // Asked by the renewal's notification, or back from Stripe: the enrolments, once the record is read.
+  bool _membershipsAsked = false;
 
   // On the month the figure speaks of.
   String _statsPeriod = defaultStatsPeriod;
@@ -163,6 +158,14 @@ class _OwnPageState extends State<OwnPage> with SectionVisits
     return person == null ? const [OwnPageSection.info] : ownPageSectionsOf(person);
   }
 
+  // Null for an instant if a role lapsed on the reload and took the section away.
+  OwnPageSection? get _selected
+  {
+    final List<OwnPageSection> sections = _sections;
+
+    return _selectedSection < sections.length ? sections[_selectedSection] : null;
+  }
+
   @override
   void initState()
   {
@@ -172,7 +175,7 @@ class _OwnPageState extends State<OwnPage> with SectionVisits
     ownPageSection.value = null;
     _observationsAsked = OwnPageJumps.takeObservations();
     _statsAsked = OwnPageJumps.takeStats();
-    _paymentsAsked = OwnPageJumps.takePayments() || InAppPayments.returning;
+    _membershipsAsked = OwnPageJumps.takeMemberships() || InAppPayments.returning;
 
     if (_statsAsked)
     {
@@ -181,7 +184,7 @@ class _OwnPageState extends State<OwnPage> with SectionVisits
 
     OwnPageJumps.asked.addListener(_onObservationsAsked);
     OwnPageJumps.asked.addListener(_onStatsAsked);
-    OwnPageJumps.asked.addListener(_onPaymentsAsked);
+    OwnPageJumps.asked.addListener(_onMembershipsAsked);
     _load();
   }
 
@@ -190,7 +193,7 @@ class _OwnPageState extends State<OwnPage> with SectionVisits
   {
     OwnPageJumps.asked.removeListener(_onObservationsAsked);
     OwnPageJumps.asked.removeListener(_onStatsAsked);
-    OwnPageJumps.asked.removeListener(_onPaymentsAsked);
+    OwnPageJumps.asked.removeListener(_onMembershipsAsked);
     super.dispose();
   }
 
@@ -215,17 +218,21 @@ class _OwnPageState extends State<OwnPage> with SectionVisits
     }
   }
 
-  void _onPaymentsAsked()
+  // Read again too: a renewal or a payment announced is newer than the fees shown.
+  void _onMembershipsAsked()
   {
-    if (mounted && OwnPageJumps.takePayments() && _person != null)
+    if (!mounted || !OwnPageJumps.takeMemberships())
     {
-      _showPayments(turn: true);
+      return;
     }
+
+    _membershipsAsked = true;
+    _load();
   }
 
-  void _showPayments({required bool turn})
+  void _showMemberships({required bool turn})
   {
-    final int index = _sections.indexOf(OwnPageSection.payments);
+    final int index = _sections.indexOf(OwnPageSection.memberships);
 
     if (index >= 0 && index != _selectedSection)
     {
@@ -268,6 +275,8 @@ class _OwnPageState extends State<OwnPage> with SectionVisits
   {
     try
     {
+      // Back from Stripe on the web: settled on the server before the record is read, a renewal with its year.
+      final InAppOutcome? back = await InAppPayments.takeReturn();
       final me = refreshIdentity
           ? await _apiService.me()
           : _apiService.lastKnownIdentity ?? await _apiService.me();
@@ -280,14 +289,27 @@ class _OwnPageState extends State<OwnPage> with SectionVisits
 
       final bool shown = _person != null;
 
+      // The enrolments load with the page, their fees with them: the tour knows their parts before showing them.
+      final int memberships = ownPageSectionsOf(person).indexOf(OwnPageSection.memberships);
+
       setState(()
       {
         _person = person;
         _isLoading = false;
         _failed = false;
+
+        if (memberships >= 0)
+        {
+          visitedSections.add(memberships);
+        }
       });
 
       _tellSection();
+
+      if (back != null)
+      {
+        _tell(back);
+      }
 
       // A tour would take the page back to its start: it waits for the next visit.
       if (_observationsAsked)
@@ -300,10 +322,10 @@ class _OwnPageState extends State<OwnPage> with SectionVisits
         _statsAsked = false;
         _showStats(turn: shown);
       }
-      else if (_paymentsAsked)
+      else if (_membershipsAsked)
       {
-        _paymentsAsked = false;
-        _showPayments(turn: shown);
+        _membershipsAsked = false;
+        _showMemberships(turn: shown);
       }
       else
       {
@@ -326,6 +348,17 @@ class _OwnPageState extends State<OwnPage> with SectionVisits
         _failed = _person == null;
         _loadFailure = e;
       });
+    }
+  }
+
+  // Back from Stripe: how the payment ended.
+  void _tell(InAppOutcome outcome)
+  {
+    final String? message = inAppOutcomeMessage(outcome, people: const []);
+
+    if (message != null && mounted)
+    {
+      CustomSnackBar.show(context: context, message: message, isError: outcome.state == 'REFUNDED');
     }
   }
 
@@ -392,26 +425,34 @@ class _OwnPageState extends State<OwnPage> with SectionVisits
   {
     final Set<String> roles = _rolesOf(person);
 
+    // The running year's row is the one the tour opens.
+    final bool current = person.isEnrolled;
+
     if (_isOwnTeacher(person))
     {
       return teacherOwnTour(
         title: person.firstName,
         show: _show,
         noted: person.administratorNotes?.isNotEmpty ?? false,
+        current: current,
       );
     }
 
     if (_isOwnPupil(person))
     {
-      return studentOwnTour(title: person.firstName, show: _show);
+      final bool answeredFor = _apiService.lastKnownIdentity?.hasParentalResponsibility ?? false;
+
+      return studentOwnTour(title: person.firstName, show: _show, fees: !answeredFor, current: current);
     }
 
     if (roles.contains('GENITORE'))
     {
-      return parentOwnTour(title: person.firstName);
+      return parentOwnTour(title: person.firstName, show: _show, current: current);
     }
 
-    return roles.contains('PSICOLOGO') ? psychologistOwnTour(title: person.firstName) : null;
+    return roles.contains('PSICOLOGO')
+        ? psychologistOwnTour(title: person.firstName, show: _show, current: current)
+        : null;
   }
 
   Future<void> _startTour() async
@@ -468,8 +509,20 @@ class _OwnPageState extends State<OwnPage> with SectionVisits
     return switch (section)
     {
       OwnPageSection.info => OwnInfoTab(person: person, onUpdate: _load, footer: report),
-      OwnPageSection.memberships => PersonMembershipsTab(person: person, footer: centred, readsOwn: true),
-      OwnPageSection.payments => PersonPaymentsTab(person: person, ownPage: true),
+      OwnPageSection.memberships => PersonMembershipsTab(
+          person: person,
+          footer: centred,
+          readsOwn: true,
+          onPaid: _load,
+          toured: true,
+          shown: _selected == OwnPageSection.memberships,
+          lateTour: () async
+          {
+            final DesktopTour? tour = _tourOf(person);
+
+            return tour == null ? null : ownMembershipsLateTour(tour);
+          },
+        ),
       OwnPageSection.school => PersonSchoolsTab(person: person, footer: centred),
       OwnPageSection.other => OwnOtherInfoTab(person: person, onUpdate: _load, footer: report),
       OwnPageSection.stats => PersonPersonalStatsTab(
@@ -529,7 +582,9 @@ class _OwnPageState extends State<OwnPage> with SectionVisits
 
     final Map<int, String> tours = {
       for (final (int index, OwnPageSection section) in sections.indexed)
-        if (section == OwnPageSection.other)
+        if (section == OwnPageSection.memberships)
+          index: kTourOwnToMemberships
+        else if (section == OwnPageSection.other)
           index: kTourOwnToOther
         else if (section == OwnPageSection.stats)
           index: kTourOwnToStats

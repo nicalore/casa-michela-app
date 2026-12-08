@@ -1155,6 +1155,9 @@ class _Figure extends StatelessWidget
   // Null: the ocean of the text.
   final Color? color;
 
+  // In the middle of its column, as the pay's figures.
+  final bool centred;
+
   const _Figure({
     required this.label,
     required this.value,
@@ -1163,6 +1166,7 @@ class _Figure extends StatelessWidget
     required this.labelSize,
     this.weight = FontWeight.w800,
     this.color,
+    this.centred = false,
   });
 
   @override
@@ -1170,10 +1174,11 @@ class _Figure extends StatelessWidget
   {
     return Column(
       mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: centred ? CrossAxisAlignment.center : CrossAxisAlignment.start,
       children: [
         Text(
           label.toUpperCase(),
+          textAlign: centred ? TextAlign.center : TextAlign.start,
           style: PageHeading.style().copyWith(fontSize: labelSize, letterSpacing: 1.4),
         ),
         const SizedBox(height: 4),
@@ -1181,7 +1186,7 @@ class _Figure extends StatelessWidget
           height: MediaQuery.textScalerOf(context).scale(line),
           child: FittedBox(
             fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
+            alignment: centred ? Alignment.center : Alignment.centerLeft,
             child: Text(
               value,
               style: GoogleFonts.plusJakartaSans(
@@ -1279,9 +1284,9 @@ class _Total extends StatelessWidget
   @override
   Widget build(BuildContext context)
   {
+    // In the middle of its column, under the pay's figures.
     return FittedBox(
       fit: BoxFit.scaleDown,
-      alignment: Alignment.centerLeft,
       child: Text.rich(
         TextSpan(
           style: GoogleFonts.plusJakartaSans(
@@ -1327,6 +1332,7 @@ class _PayCard extends StatelessWidget
           line: m.payLine,
           labelSize: m.labelText,
           color: color,
+          centred: true,
         );
 
     return _Card(
@@ -1351,6 +1357,7 @@ class _PayCard extends StatelessWidget
                 labelSize: m.labelText,
                 weight: FontWeight.w700,
                 color: color,
+                centred: true,
               );
 
           return _payLines(m, pay, rate);
@@ -1490,12 +1497,14 @@ class _CollaborationCard extends StatelessWidget
 
     if (ownPage)
     {
+      // Centred in two halves, as the figures of a paid month.
       Widget big(String label, String value) => _Figure(
             label: label,
             value: value,
             size: m.payText,
             line: m.payLine,
             labelSize: m.labelText,
+            centred: true,
           );
 
       return _Card(
@@ -1513,7 +1522,6 @@ class _CollaborationCard extends StatelessWidget
                 child: big(kWorkedHoursLabel, formatMinutes(shown.workedMinutes)),
               ),
             ),
-            const Spacer(),
           ],
         ),
       );

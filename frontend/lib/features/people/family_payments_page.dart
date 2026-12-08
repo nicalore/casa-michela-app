@@ -4,7 +4,6 @@ import '../../core/constants/app_dimensions.dart';
 import '../../core/language/app_language.dart';
 import '../../core/layout/app_breakpoints.dart';
 import '../../core/theme/app_theme.dart';
-import '../../core/utils/role_label_mapper.dart';
 import '../../routing/app_router.dart';
 import '../../services/api_service.dart';
 import '../../shared/widgets/app_empty_card.dart';
@@ -30,13 +29,11 @@ import 'person_jump.dart';
 import 'tabs/person_payments_tab.dart';
 import 'utils/payments_strings.dart';
 import 'widgets/person_detail_header.dart';
-import 'widgets/student_payment_history.dart' show showPaymentDetails;
 
 const double _childrenMenuWidth = 260;
 const double _menuFace = 28;
 
-// A parent's children's payments (and their own fees, when a member), or a pupil's own when nobody answers for
-// them; read only.
+// A parent's children's payments, or a pupil's own when nobody answers for them; read only.
 class FamilyPaymentsPage extends StatefulWidget
 {
   final String role;
@@ -47,7 +44,7 @@ class FamilyPaymentsPage extends StatefulWidget
   State<FamilyPaymentsPage> createState() => _FamilyPaymentsPageState();
 }
 
-class _FamilyPaymentsPageState extends State<FamilyPaymentsPage> with SectionVisits
+class _FamilyPaymentsPageState extends State<FamilyPaymentsPage> with SectionVisits, DestinationRefresh
 {
   final ApiService _apiService = ApiService();
 
@@ -57,15 +54,17 @@ class _FamilyPaymentsPageState extends State<FamilyPaymentsPage> with SectionVis
 
   List<PersonItem> _people = [];
 
-  // The parent, when a member: their own fees beside the children's.
-  PersonItem? _self;
-
   int _shown = 0;
-  bool _ownShown = false;
 
   // A child asked for by the home, until the children are read; a jump skips that visit's tour.
   String? _asked;
   bool _jumped = false;
+
+  // On show as of the last dependency change: leaving ends a jump's visit.
+  bool _onShow = true;
+
+  // The first person's payments as last read: back on the page, a tour turned on again starts.
+  StudentPaymentsItem? _firstPayments;
 
   // Bumped when a payment made in the app ended: the tabs read again.
   int _reloads = 0;
@@ -81,6 +80,31 @@ class _FamilyPaymentsPageState extends State<FamilyPaymentsPage> with SectionVis
     ChildPaymentsJumps.asked.addListener(_onAsked);
     InAppPayments.ended.addListener(_onEnded);
     _load();
+  }
+
+  @override
+  void didChangeDependencies()
+  {
+    super.didChangeDependencies();
+
+    if (_onShow && !destinationShown)
+    {
+      _jumped = false;
+    }
+
+    _onShow = destinationShown;
+  }
+
+  // The tours are checked again: one turned back on in the settings starts on the way back.
+  @override
+  void onDestinationShown()
+  {
+    final StudentPaymentsItem? payments = _firstPayments;
+
+    if (payments != null)
+    {
+      _onLoaded(payments, back: true);
+    }
   }
 
   @override
@@ -112,16 +136,7 @@ class _FamilyPaymentsPageState extends State<FamilyPaymentsPage> with SectionVis
     }
 
     setState(() => _reloads++);
-
-    if (outcome.taxCode == _self?.fiscalCode)
-    {
-      _select(_people.length);
-    }
-    else
-    {
-      ChildPaymentsJumps.request(outcome.taxCode);
-    }
-
+    ChildPaymentsJumps.request(outcome.taxCode);
     _tell(outcome);
   }
 
@@ -172,35 +187,27 @@ class _FamilyPaymentsPageState extends State<FamilyPaymentsPage> with SectionVis
 
       people.sort(compareByName);
 
-      final bool member = _parent && self.roles.contains(RoleLabelMapper.memberLabel);
-
       if (!mounted)
       {
         return;
       }
 
       final int asked = people.indexWhere((person) => person.fiscalCode == _asked);
-      // The parent's own renewal paid: their fees.
-      final bool own = member && _asked == self.fiscalCode;
       _asked = null;
 
       setState(()
       {
         _people = people;
-        _self = member ? self : null;
         _isLoading = false;
         _failed = false;
 
         if (asked >= 0)
         {
           _shown = asked;
-          _ownShown = false;
         }
 
-        _ownShown = _ownShown || own;
-        visitedSections.add(_ownShown ? people.length : _shown);
+        visitedSections.add(_shown);
       });
-      _tellOwn();
 
       if (back != null)
       {
@@ -223,37 +230,18 @@ class _FamilyPaymentsPageState extends State<FamilyPaymentsPage> with SectionVis
     }
   }
 
-  // Children by index, their own fees after them.
   void _select(int index)
   {
-    openSection(index, ()
-    {
-      _ownShown = index == _people.length;
-
-      if (!_ownShown)
-      {
-        _shown = index;
-      }
-    });
-    _tellOwn();
-  }
-
-  // Told after the frame: a tour waiting for it redraws itself, which a build in progress forbids.
-  void _tellOwn()
-  {
-    WidgetsBinding.instance.addPostFrameCallback((_)
-    {
-      if (mounted)
-      {
-        familyOwnShown.value = _ownShown;
-      }
-    });
+    openSection(index, () => _shown = index);
   }
 
   // The first person's payments read: the page's tour, or the parts it never told.
-  Future<void> _onLoaded(StudentPaymentsItem payments) async
+  // [back]: on the page again, another person shown gives way to the first.
+  Future<void> _onLoaded(StudentPaymentsItem payments, {bool back = false}) async
   {
-    if (isDesktopTourShown || !mounted || _jumped)
+    _firstPayments = payments;
+
+    if (isDesktopTourShown || !mounted || _jumped || _people.isEmpty)
     {
       return;
     }
@@ -266,32 +254,24 @@ class _FamilyPaymentsPageState extends State<FamilyPaymentsPage> with SectionVis
           gender: shown.gender,
           tariff: payments.tariff,
           row: toured,
-          openRow: ()
-          {
-            if (toured != null && mounted)
-            {
-              showPaymentDetails(context: context, person: shown, payments: payments, row: toured, readOnly: true);
-            }
-          },
-          member: _ownFees,
-          showChild: () => _select(0),
         ) ??
         await familyPaymentsLateTour(gender: shown.gender, tariff: payments.tariff);
 
-    if (tour != null && mounted && !_ownShown && _shown == 0)
+    if (tour == null || !mounted || _jumped || (_shown != 0 && !back))
     {
-      startFamilyPaymentsTour(context, tour);
+      return;
     }
-  }
 
-  // «Figli» or «Personali».
-  void _selectTab(int tab)
-  {
-    _select(tab == 1 ? _people.length : _shown);
+    // The tour follows the first person.
+    if (_shown != 0)
+    {
+      _select(0);
+    }
+
+    startFamilyPaymentsTour(context, tour);
   }
 
   bool get _several => _parent && _people.length > 1;
-  bool get _ownFees => _self != null;
 
   // Below the rail's width: the child's face and name, the others in its menu.
   Widget _buildHeading()
@@ -338,10 +318,8 @@ class _FamilyPaymentsPageState extends State<FamilyPaymentsPage> with SectionVis
 
   Widget _buildContent()
   {
-    final PersonItem? self = _self;
-
     return PageSections(
-      index: _ownShown ? _people.length : _shown,
+      index: _shown,
       children: [
         for (final (index, person) in _people.indexed)
           visitedSections.contains(index)
@@ -353,10 +331,6 @@ class _FamilyPaymentsPageState extends State<FamilyPaymentsPage> with SectionVis
                   tour: index == 0 ? FamilyTabTour.child : FamilyTabTour.none,
                   onLoaded: index == 0 ? _onLoaded : null,
                 )
-              : const SizedBox.shrink(),
-        if (self != null)
-          visitedSections.contains(_people.length)
-              ? PersonPaymentsTab(key: ValueKey('own/$_reloads'), person: self, family: true, tour: FamilyTabTour.own)
               : const SizedBox.shrink(),
       ],
     );
@@ -387,11 +361,9 @@ class _FamilyPaymentsPageState extends State<FamilyPaymentsPage> with SectionVis
       );
     }
 
-    // In the rail: the children by first name, «Personali» under them for a member. Below its width: «Figli» and
-    // «Personali» beside the title, the child's heading over the children's.
-    final bool rail = (_several || _ownFees) && size.hasRail;
-    final bool tabs = _ownFees && !rail;
-    final bool heading = !rail && !_ownShown && (_several || _ownFees);
+    // In the rail: the children by first name. Below its width: the child's heading.
+    final bool rail = _several && size.hasRail;
+    final bool heading = !rail && _several;
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -402,19 +374,12 @@ class _FamilyPaymentsPageState extends State<FamilyPaymentsPage> with SectionVis
             child: PageTransitionItem(
               slot: PageTransitionItem.frame,
               child: DesktopTourTarget(
-                id: _several ? kTourFamilyChildren : null,
+                id: kTourFamilyChildren,
                 child: AppSectionRail(
                   title: kPaymentsSection,
-                  groups: [
-                    RailGroup(
-                      title: _ownFees ? kChildrenPaymentsTab : null,
-                      entries: [for (final child in _people) child.firstName],
-                    ),
-                    if (_ownFees) RailGroup(entries: [kOwnPaymentsTab]),
-                  ],
-                  selectedIndex: _ownShown ? _people.length : _shown,
+                  groups: [RailGroup(entries: [for (final child in _people) child.firstName])],
+                  selectedIndex: _shown,
                   onSelected: _select,
-                  tours: _ownFees ? {_people.length: kTourFamilyToOwn} : const {},
                 ),
               ),
             ),
@@ -425,23 +390,10 @@ class _FamilyPaymentsPageState extends State<FamilyPaymentsPage> with SectionVis
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (tabs) ...[
-                PageTransitionItem(
-                  slot: PageTransitionItem.frame,
-                  child: AppSectionTabs(
-                    title: kPaymentsSection,
-                    groups: [RailGroup(entries: [kChildrenPaymentsTab, kOwnPaymentsTab])],
-                    selectedIndex: _ownShown ? 1 : 0,
-                    onSelected: _selectTab,
-                    tours: const {1: kTourFamilyToOwn},
-                  ),
-                ),
-                const SizedBox(height: kSectionTabsGap),
-              ],
               if (heading) ...[
                 PageTransitionItem(
                   slot: PageTransitionItem.frame,
-                  child: DesktopTourTarget(id: _several ? kTourFamilyChildren : null, child: _buildHeading()),
+                  child: DesktopTourTarget(id: kTourFamilyChildren, child: _buildHeading()),
                 ),
                 const SizedBox(height: kSectionTabsGap),
               ],

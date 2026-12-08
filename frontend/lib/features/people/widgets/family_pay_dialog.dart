@@ -48,12 +48,23 @@ Future<void> showFamilyPayDialog({
   String? returnPath,
   // Opened by the year's card: its fees ticked, nothing else.
   bool renewing = false,
+  // From «Iscrizioni», by the family: fees owed offered too.
+  bool owedFees = false,
+  // From «Iscrizioni»: its tour tells only where «PROCEDI AL PAGAMENTO» leads.
+  bool fromMemberships = false,
 })
 {
   return showBlurredDialog<void>(
     context: context,
     barrierLabel: 'Payment',
-    builder: (_) => _FamilyPayDialog(person: person, payments: payments, returnPath: returnPath, renewing: renewing),
+    builder: (_) => _FamilyPayDialog(
+      person: person,
+      payments: payments,
+      returnPath: returnPath,
+      renewing: renewing,
+      owedFees: owedFees,
+      fromMemberships: fromMemberships,
+    ),
   );
 }
 
@@ -63,8 +74,17 @@ class _FamilyPayDialog extends StatefulWidget
   final StudentPaymentsItem payments;
   final String? returnPath;
   final bool renewing;
+  final bool owedFees;
+  final bool fromMemberships;
 
-  const _FamilyPayDialog({required this.person, required this.payments, this.returnPath, this.renewing = false});
+  const _FamilyPayDialog({
+    required this.person,
+    required this.payments,
+    this.returnPath,
+    this.renewing = false,
+    this.owedFees = false,
+    this.fromMemberships = false,
+  });
 
   @override
   State<_FamilyPayDialog> createState() => _FamilyPayDialogState();
@@ -76,6 +96,7 @@ class _FamilyPayDialogState extends State<_FamilyPayDialog>
     widget.payments,
     returnPath: widget.returnPath,
     renewing: widget.renewing,
+    owedFees: widget.owedFees,
   );
 
   final TextEditingController _hours = TextEditingController();
@@ -95,8 +116,21 @@ class _FamilyPayDialogState extends State<_FamilyPayDialog>
 
     WidgetsBinding.instance.addPostFrameCallback((_) async
     {
+      if (!mounted || isDesktopTourShown)
+      {
+        return;
+      }
+
+      // From «Iscrizioni», anyone: Stripe and the other ways, unless told on «Pagamenti» already.
+      if (widget.fromMemberships)
+      {
+        await startMembershipsPayWindowTour(context);
+
+        return;
+      }
+
       // The pupils' tour: a member renewing their own year has only the one line.
-      if (!mounted || isDesktopTourShown || !widget.payments.student)
+      if (!widget.payments.student)
       {
         return;
       }

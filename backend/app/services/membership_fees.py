@@ -10,6 +10,7 @@ from app.models.member import PaymentMethodEnum
 from app.models.membership_fee import MembershipFee, MembershipFeeKindEnum
 from app.schemas.membership_fees import WizardFeesData
 from app.schemas.student_payments import PaymentData
+from app.services.annual_renewal import window_year
 from app.services.bilingual import Bilingual
 from app.services.membership_window import lapse_day
 from app.services.payment_balances import balances_after, drop_balances
@@ -154,9 +155,10 @@ async def settle_fee(
     return fee
 
 
-# No one is enrolled without the year's fees paid: those stay paid.
+# No one is enrolled without the year's fees paid: those stay paid, and so do the
+# last year's while January can still renew it.
 def refuse_revoking_this_year(fee: MembershipFee, today: date) -> None:
-    if fee.year == today.year:
+    if fee.year == today.year or window_year(today) == fee.year + 1:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=_THIS_YEARS_FEE_ERROR.for_request(),

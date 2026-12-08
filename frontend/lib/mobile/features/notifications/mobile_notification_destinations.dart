@@ -20,6 +20,7 @@ const String _teacherRole = 'TEACHER';
 const String _availabilitySlug = 'availability';
 const String _compensationSlug = 'compensation';
 const String _paymentsSlug = 'payments';
+const String _childrenSlug = 'children';
 
 // A published calendar leads to the person's own; availabilities and bookings to their page.
 // The administrator has no area here yet.
@@ -115,6 +116,10 @@ void followMobileNotification(NotificationItem item)
 
       WeekJumps.bookings.request(DateTime.now(), role: role, pupil: pupil);
       MobileShellRequests.open(role, _bookingsSlug);
+    // The annual fees alone: «Iscrizioni» of the child, or one's own.
+    case NotificationKind.paymentRecorded when item.aboutFees:
+    case NotificationKind.paymentRevoked when item.aboutFees:
+      openMobileRenewalMemberships(child: item.pupilTaxCode);
     // Pagamenti of the child it is about, or one's own.
     case NotificationKind.renewalReminder:
     case NotificationKind.paymentReminder:
@@ -143,7 +148,7 @@ void followMobileNotification(NotificationItem item)
 
       MobileShellRequests.open(role, _paymentsSlug);
     case NotificationKind.annualRenewal:
-      openMobileRenewalPayments(child: item.pupilTaxCode);
+      openMobileRenewalMemberships(child: item.pupilTaxCode);
     case NotificationKind.availabilityAdded:
     case NotificationKind.availabilityChanged:
     case NotificationKind.availabilityCancelled:
@@ -209,10 +214,9 @@ void followMobileNotification(NotificationItem item)
   }
 }
 
-// On the week of the day it is about, the one it expires on.
-// January's renewal, from its notification or «Iscrizioni»: a child's or a pupil's own on Pagamenti, anyone
-// else's on their own page's.
-void openMobileRenewalPayments({String? child})
+// «Iscrizioni», where the annual fees are paid and listed (January's renewal, a payment of the fees alone): a child's
+// on «Figli», anyone's own on their own page, in the role worn.
+void openMobileRenewalMemberships({String? child})
 {
   final MeResponse? me = ApiService().identity.value;
 
@@ -221,22 +225,22 @@ void openMobileRenewalPayments({String? child})
     return;
   }
 
-  if (child != null && me.availableRoles.contains(_parentRole))
+  if (child != null && child != me.taxCode)
   {
-    ChildPaymentsJumps.request(child);
-    MobileShellRequests.open(_parentRole, _paymentsSlug);
+    if (me.availableRoles.contains(_parentRole))
+    {
+      ChildMembershipsJumps.request(child);
+      MobileShellRequests.open(_parentRole, _childrenSlug);
+    }
+
+    return;
   }
-  else if (child == null && me.availableRoles.contains(_studentRole) && !me.hasParentalResponsibility)
-  {
-    MobileShellRequests.open(_studentRole, _paymentsSlug);
-  }
-  else if (child == null)
-  {
-    OwnPageJumps.requestPayments();
-    MobileShellRequests.open(me.activeRole, kMobileOwnPageSlug);
-  }
+
+  OwnPageJumps.requestMemberships();
+  MobileShellRequests.open(me.activeRole, kMobileOwnPageSlug);
 }
 
+// On the week of the day it is about, the one it expires on.
 void _openWeek(MeResponse me, NotificationItem item, WeekJumpChannel jumps, String slug)
 {
   final String? role = calendarRoleFor(me, kWeekRoles[item.kind]!);

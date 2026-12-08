@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/layout/app_breakpoints.dart';
@@ -29,8 +28,6 @@ import '../../accounting/utils/opening_strings.dart';
 import '../../accounting/widgets/opening_dialogs.dart';
 import '../../bookings/utils/bookings_block_strings.dart';
 import '../../association/models/standard_tariffs_item.dart';
-import '../compensation_tour.dart';
-import '../in_app_payments.dart';
 import '../models/annual_renewal_item.dart';
 import '../models/person_item.dart';
 import '../models/student_payments_item.dart';
@@ -73,16 +70,10 @@ class PersonPaymentsTab extends StatefulWidget
 {
   final PersonItem person;
 
-  // The member's own page: only the fees, nothing to change, settle or export.
-  final bool ownPage;
-
-  // False while another section of the page is on show: no tour then.
-  final bool shown;
-
   // A parent reading a child, or a pupil nobody answers for: everything, nothing to change.
   final bool family;
 
-  // The family page's tour: the person it follows, or the parent's own fees; none for the others.
+  // The family page's tour: the person it follows; none for the others.
   final FamilyTabTour tour;
 
   // The payments read, for the family page's tour.
@@ -91,8 +82,6 @@ class PersonPaymentsTab extends StatefulWidget
   const PersonPaymentsTab({
     super.key,
     required this.person,
-    this.ownPage = false,
-    this.shown = true,
     this.family = false,
     this.tour = FamilyTabTour.none,
     this.onLoaded,
@@ -102,7 +91,7 @@ class PersonPaymentsTab extends StatefulWidget
   State<PersonPaymentsTab> createState() => _PersonPaymentsTabState();
 }
 
-enum FamilyTabTour { none, child, own }
+enum FamilyTabTour { none, child }
 
 class _PersonPaymentsTabState extends State<PersonPaymentsTab>
 {
@@ -119,97 +108,21 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
   {
     super.initState();
 
-    // A member's own renewal paid in the phone app: told where it was paid.
-    if (widget.ownPage)
-    {
-      InAppPayments.ended.addListener(_onEnded);
-    }
-
     _load();
-  }
-
-  @override
-  void dispose()
-  {
-    InAppPayments.ended.removeListener(_onEnded);
-    super.dispose();
-  }
-
-  void _tell(InAppOutcome outcome)
-  {
-    final String? message = inAppOutcomeMessage(outcome, people: [widget.person]);
-
-    if (message != null && mounted)
-    {
-      CustomSnackBar.show(context: context, message: message, isError: outcome.state == 'REFUNDED');
-    }
-  }
-
-  void _onEnded()
-  {
-    final InAppOutcome? outcome = InAppPayments.ended.value;
-
-    if (outcome == null || outcome.taxCode != widget.person.fiscalCode || !mounted)
-    {
-      return;
-    }
-
-    unawaited(_refresh());
-    _tell(outcome);
-  }
-
-  // The own page reads its person again each time it is shown: the fees follow.
-  @override
-  void didUpdateWidget(PersonPaymentsTab oldWidget)
-  {
-    super.didUpdateWidget(oldWidget);
-
-    if (widget.ownPage && !identical(widget.person, oldWidget.person))
-    {
-      unawaited(_refresh());
-    }
-
-    // Brought in: the parts never told are told now.
-    if (widget.shown && !oldWidget.shown)
-    {
-      unawaited(_startOwnTours());
-    }
-  }
-
-  // The teacher's own fees, once on show and the whole page's tour seen: the parts shown for the first time.
-  Future<void> _startOwnTours() async
-  {
-    await WidgetsBinding.instance.endOfFrame;
-
-    if (!mounted || !widget.ownPage || !widget.shown || isDesktopTourShown || _payments == null)
-    {
-      return;
-    }
-
-    if (!await compensationTourSeen(compensationPageTour))
-    {
-      return;
-    }
-
-    final DesktopTour? late = await compensationFeesLateTour();
-
-    if (late != null && mounted)
-    {
-      startCompensationTour(context, late);
-    }
   }
 
   Future<void> _load() async
   {
     try
     {
-      // Both under way at once; the payments' own failure is what the tab reports. The own page changes nothing.
-      // Back from Stripe on the web to the own page: settled on the server before anything is read.
-      final InAppOutcome? back = widget.ownPage ? await InAppPayments.takeReturn() : null;
-      final Future<StandardTariffsItem?> tariffs = widget.ownPage || widget.family
+      // Both under way at once; the payments' own failure is what the tab reports. A family changes nothing.
+      final Future<StandardTariffsItem?> tariffs = widget.family
           ? Future<StandardTariffsItem?>.value()
           : ApiService().getStandardTariffs().then<StandardTariffsItem?>((tariffs) => tariffs, onError: (_) => null);
-      final StudentPaymentsItem payments = await ApiService().getStudentPayments(widget.person.fiscalCode);
+      final StudentPaymentsItem payments = await ApiService().getStudentPayments(
+        widget.person.fiscalCode,
+        withoutFees: widget.family,
+      );
       final StandardTariffsItem? standard = await tariffs;
 
       if (mounted)
@@ -220,12 +133,6 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
           _standard = standard;
           _error = null;
         });
-        unawaited(_startOwnTours());
-
-        if (back != null)
-        {
-          _tell(back);
-        }
 
         // After the frame: the tour looks for the parts this build lays out.
         final ValueChanged<StudentPaymentsItem>? loaded = widget.onLoaded;
@@ -279,7 +186,7 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
   // Only on an administrator's record of a pupil: unblocking always, blocking while not in order.
   List<Widget> _blockActions(StudentPaymentsItem payments)
   {
-    if (widget.ownPage || widget.family || !payments.student || payments.readOnly)
+    if (widget.family || !payments.student || payments.readOnly)
     {
       return const [];
     }
@@ -295,8 +202,8 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
       ];
     }
 
-    // A rate to be agreed is not in order either.
-    if (payments.state == PaymentState.ok && !payments.tariffToAgree)
+    // The lessons alone: annual fees still to pay never block, a rate to be agreed does.
+    if (payments.bookingsInOrder)
     {
       return const [];
     }
@@ -331,7 +238,10 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
   {
     try
     {
-      final StudentPaymentsItem payments = await ApiService().getStudentPayments(widget.person.fiscalCode);
+      final StudentPaymentsItem payments = await ApiService().getStudentPayments(
+        widget.person.fiscalCode,
+        withoutFees: widget.family,
+      );
 
       if (mounted)
       {
@@ -436,24 +346,9 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
     );
   }
 
-  // January's renewal: a family or the member themself on Stripe, the administrator in its window.
+  // January's renewal, by the administrator in its window: the family and the member pay it on «Iscrizioni».
   void _renewEnrolment(StudentPaymentsItem payments)
   {
-    if (widget.family || widget.ownPage)
-    {
-      unawaited(
-        showFamilyPayDialog(
-          context: context,
-          person: widget.person,
-          payments: payments,
-          returnPath: widget.ownPage ? _returnPath : null,
-          renewing: true,
-        ),
-      );
-
-      return;
-    }
-
     _openFresh(
       payments,
       (fresh)
@@ -476,14 +371,6 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
       },
       kRenewalSaved,
     );
-  }
-
-  // The page this tab is on, for Stripe to come back to; only plain paths are taken.
-  String? get _returnPath
-  {
-    final String path = GoRouterState.of(context).uri.path;
-
-    return RegExp(r'^(/[a-z]+){1,2}$').hasMatch(path) ? path : null;
   }
 
   // Everything owed in one window, all ticked.
@@ -605,8 +492,7 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
             id: switch (widget.tour)
             {
               FamilyTabTour.child => kTourFamilyEmpty,
-              FamilyTabTour.own => kTourFamilyOwnEmpty,
-              FamilyTabTour.none => widget.ownPage ? kTourFeesEmpty : null,
+              FamilyTabTour.none => null,
             },
             child: AppEmptyCard(icon: Icons.receipt_long_rounded, message: kNoPayments),
           ),
@@ -633,7 +519,6 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
           openingPending: payments.openingPending,
           stacked: AppBreakpoints.of(context).isMinimal,
           onOpen: (row) => _openRow(payments, row),
-          readOnly: widget.ownPage,
           tourRow: toured == null ? null : (toured, kTourFamilyRow),
         ),
       ],
@@ -642,8 +527,7 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
     final String? history = switch (widget.tour)
     {
       FamilyTabTour.child => kTourFamilyHistory,
-      FamilyTabTour.own => kTourFamilyOwnHistory,
-      FamilyTabTour.none => widget.ownPage ? kTourFeesHistory : null,
+      FamilyTabTour.none => null,
     };
 
     if (history == null)
@@ -866,7 +750,7 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
     }
 
     final bool dense = AppBreakpoints.of(context).isDense;
-    final bool own = widget.ownPage || widget.family;
+    final bool own = widget.family;
     final bool floating = !own && !dense && payments.history.isNotEmpty;
 
     // A member's tariff buttons; none for fees alone, none for whoever is not enrolled (what is owed is still
@@ -912,7 +796,7 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
           family: own,
           female: widget.person.gender == 'F',
           onSet: own ? null : () => _agreeTariff(payments),
-          onSettle: (widget.family ? familyCanPay(payments) : !widget.ownPage && hasSomethingToSettle(payments))
+          onSettle: (widget.family ? familyCanPay(payments) : hasSomethingToSettle(payments))
               ? () => _settle(payments)
               : null,
           settleLabel: widget.family ? kPayLabel : kSettleLabel,
@@ -927,7 +811,7 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
           lastDay: payments.openingDay,
           metrics: metrics,
           onConfigure: own ? null : () => unawaited(_configure(payments)),
-          onSettle: (widget.family ? familyCanPay(payments) : !widget.ownPage && hasSomethingToSettle(payments))
+          onSettle: (widget.family ? familyCanPay(payments) : hasSomethingToSettle(payments))
               ? () => _settle(payments)
               : null,
           settleLabel: widget.family ? kPayLabel : kSettleLabel,
@@ -937,7 +821,7 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
       else if (payments.state != null) ...[
         SizedBox(height: gap),
         DesktopTourTarget(
-          id: widget.tour == FamilyTabTour.child ? kTourFamilyStatus : (widget.ownPage ? kTourFeesStatus : null),
+          id: widget.tour == FamilyTabTour.child ? kTourFamilyStatus : null,
           child: _StatusCard(
             payments: payments,
             metrics: metrics,

@@ -3,16 +3,11 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../features/people/models/annual_renewal_item.dart';
-import '../../../features/people/models/student_payments_item.dart';
-import '../../../features/people/utils/payments_strings.dart' show kPayLabel;
 import '../../../features/people/utils/renewal_strings.dart';
 import '../../../shared/widgets/whole_words.dart';
 import '../../shared/mobile_line_breaks.dart';
 import '../../shared/mobile_palette.dart';
 import '../../shared/widgets/mobile_glass_panel.dart';
-import '../../shared/widgets/mobile_gold_button.dart';
-import '../../shared/widgets/mobile_nav_sheet.dart';
-import 'mobile_family_pay_sheet.dart';
 
 // January's renewal of the enrolment, on the phone's «Pagamenti».
 class MobileRenewalCard extends StatelessWidget
@@ -78,53 +73,6 @@ class MobileRenewalCard extends StatelessWidget
           _line(renewalCardLine(renewal.membershipCents, renewal.insuranceCents)),
         ],
       ),
-    );
-  }
-}
-
-// A member's own fees: the card with «PAGA» under it, on the sea, Stripe's sheet with the year's fees ticked.
-class MobileRenewalBlock extends StatelessWidget
-{
-  final StudentPaymentsItem payments;
-  final String taxCode;
-
-  // Whose payments: the pay sheet's title.
-  final String name;
-  final bool tablet;
-
-  const MobileRenewalBlock({
-    super.key,
-    required this.payments,
-    required this.taxCode,
-    required this.name,
-    required this.tablet,
-  });
-
-  @override
-  Widget build(BuildContext context)
-  {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        MobileRenewalCard(renewal: payments.renewal!, tablet: tablet),
-        const SizedBox(height: 16),
-        Center(
-          child: SizedBox(
-            width: tablet ? MobileNavSheet.tabletWidth : double.infinity,
-            child: MobileGoldButton(
-              label: kPayLabel,
-              icon: Icons.payments_outlined,
-              onPressed: () => showMobileFamilyPaySheet(
-                context: context,
-                taxCode: taxCode,
-                payments: payments,
-                name: name,
-                renewing: true,
-              ),
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

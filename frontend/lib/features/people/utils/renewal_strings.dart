@@ -36,7 +36,18 @@ String renewalAmounts(int membership, int insurance) => tr(
       'Enrolment ${_euros(membership)} and insurance ${_euros(insurance)}',
     );
 
-// The card on «Pagamenti», his words.
+// «Iscrizioni» with the fees: their column, a year's window and sheet, the year still running.
+String get kMembershipFeesColumn => tr('Quote', 'Fees');
+String get kMembershipYearEyebrow => tr('Iscrizione', 'Enrolment');
+String get kMembershipYearTab => tr('Iscrizione', 'Enrolment');
+String get kMembershipPaymentTab => tr('Pagamento', 'Payment');
+String get kMembershipRunning => tr('In corso', 'Current');
+
+// Renewed by the secretary with the fees still to pay.
+String feesToPayTitle(int year) =>
+    tr('Iscrizione e assicurazione $year da pagare', '$year enrolment and insurance to be paid');
+
+// The card on «Iscrizioni», his words.
 String renewalCardTitle(int year) =>
     tr('Iscrizione e assicurazione $year da rinnovare', '$year enrolment and insurance to be renewed');
 

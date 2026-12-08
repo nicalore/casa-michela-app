@@ -205,11 +205,12 @@ class FamilyPayChoice
   bool _owes(String kind) => items.any((item) => item.line?.kind == kind);
 
   // What is owed starts ticked, the renewals too when due; from the year's card its fees alone, the rest there to
-  // add. A member's own fees, not a pupil's: the year's renewal alone is paid here.
-  FamilyPayChoice(this.payments, {this.returnPath, bool renewing = false})
-      : items = payments.student ? settleItemsOf(payments) : const [],
+  // add. A member's own fees, not a pupil's: the year's renewal alone is paid here. [owedFees]: «Iscrizioni» read by
+  // the family, who pay fees owed too.
+  FamilyPayChoice(this.payments, {this.returnPath, bool renewing = false, bool owedFees = false})
+      : items = payments.student || owedFees ? settleItemsOf(payments) : const [],
         ticked = [
-          if (payments.student)
+          if (payments.student || owedFees)
             for (final SettleItem item in settleItemsOf(payments))
               {if (!renewing) for (var i = 0; i < item.count; i++) i},
         ],

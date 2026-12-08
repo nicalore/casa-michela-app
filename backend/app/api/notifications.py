@@ -29,6 +29,7 @@ from app.services.new_devices import about_session
 from app.services.notice_recipients import notices_excluding, reached_roles
 from app.services.notification_kinds import choices_of, choose
 from app.services.notifications import dismissals, withdraw
+from app.services.payment_notices import about_fees
 from app.services.push import joined
 from app.services.receipt_notifications import receipt_gone
 from app.services.teacher_note_notifications import teacher_notes_seen
@@ -104,6 +105,7 @@ async def my_notifications(
                     recipients.get(row.notice_id or 0, ()),
                     excluded=row.notice_id in excluding,
                 ),
+                "about_fees": about_fees(row),
             },
         )
         for row in rows
