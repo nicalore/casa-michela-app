@@ -8,6 +8,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/error_message.dart';
 import '../../../features/auth/models/me_response.dart';
 import '../../../features/notifications/notification_kinds.dart';
+import '../../../features/onboarding/legal_documents.dart';
 import '../../../features/people/widgets/person_detail_widgets.dart';
 import '../../../features/settings/models/session_item.dart';
 import '../../../features/settings/settings_jump.dart';
@@ -476,6 +477,15 @@ class _MobileSettingsPageState extends State<MobileSettingsPage>
           label: kChangePasswordLabel,
           icon: Icons.key_rounded,
           onPressed: () => showMobilePasswordSheet(context),
+        ),
+      ),
+      const SizedBox(height: _buttonGap),
+      _ButtonWidth(
+        tablet: tablet,
+        child: MobileDismissButton(
+          label: kDeleteAccountTitle,
+          icon: Icons.open_in_new_rounded,
+          onPressed: openCancellationPage,
         ),
       ),
     ];

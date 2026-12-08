@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<!-- How to ask for account deletion and data erasure; linked from Impostazioni and the stores. -->
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cancellazione dell'account e dei dati personali – Casa Michela</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <style>
+    @font-face { font-family: Jakarta; font-weight: 500; src: url(/assets/assets/fonts/PlusJakartaSans-Medium.ttf); }
+    @font-face { font-family: Jakarta; font-weight: 600; src: url(/assets/assets/fonts/PlusJakartaSans-SemiBold.ttf); }
+    @font-face { font-family: Jakarta; font-weight: 700; src: url(/assets/assets/fonts/PlusJakartaSans-Bold.ttf); }
+    @font-face { font-family: Jakarta; font-weight: 800; src: url(/assets/assets/fonts/PlusJakartaSans-ExtraBold.ttf); }
+
+    :root {
+      --ink: #123a5e;
+      --teal: #0b6478;
+      --body: #122438;
+      --muted: #5b7280;
+      --line: #dde8e6;
+      --paper: #f5faf9;
+      --danger: #b8432f;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      font-family: Jakarta, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-weight: 500;
+      color: var(--body);
+      background: #e9f0f2;
+    }
+
+    body {
+      min-height: 100vh;
+      background:
+        radial-gradient(70rem 40rem at 100% 0%, rgba(18, 58, 94, 0.16), transparent 70%),
+        radial-gradient(60rem 40rem at 0% 100%, rgba(20, 166, 154, 0.22), transparent 70%),
+        #eef3f5;
+    }
+
+    main {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 32px 24px 56px;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 36px;
+    }
+
+    header img {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      box-shadow: 0 6px 18px rgba(18, 58, 94, 0.18);
+    }
+
+    .brand {
+      flex: 1;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 1.6px;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .languages {
+      display: flex;
+      gap: 4px;
+      padding: 4px;
+      background: #ffffff;
+      border-radius: 999px;
+      box-shadow: 0 4px 14px rgba(18, 58, 94, 0.08);
+    }
+
+    .languages button {
+      border: 0;
+      background: transparent;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--muted);
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .languages button[aria-pressed="true"] {
+      background: var(--teal);
+      color: #ffffff;
+    }
+
+    h1 {
+      font-size: 40px;
+      font-weight: 800;
+      letter-spacing: -0.6px;
+      line-height: 1.1;
+      color: var(--ink);
+      margin: 0 0 14px;
+    }
+
+    .lead {
+      font-size: 18px;
+      line-height: 1.55;
+      color: #33495a;
+      margin: 0 0 28px;
+      max-width: 640px;
+    }
+
+    .card {
+      background: #ffffff;
+      border-radius: 28px;
+      padding: 28px 30px;
+      margin-bottom: 20px;
+      box-shadow: 0 10px 30px rgba(18, 58, 94, 0.08);
+    }
+
+    h2 {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 1.6px;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin: 0 0 18px;
+    }
+
+    ol.steps {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      counter-reset: step;
+    }
+
+    ol.steps li:last-child { margin-bottom: 0; }
+
+    ol.steps li {
+      counter-increment: step;
+      position: relative;
+      padding-left: 48px;
+      margin-bottom: 16px;
+      font-size: 16.5px;
+      line-height: 1.55;
+    }
+
+    ol.steps li::before {
+      content: counter(step);
+      position: absolute;
+      left: 0;
+      top: -2px;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, #0e6e78, #14a69a);
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 800;
+    }
+
+    strong { color: var(--ink); font-weight: 700; }
+
+    .write {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 15px 28px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #0e6e78, #14a69a);
+      color: #ffffff;
+      text-decoration: none;
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+      box-shadow: 0 10px 24px rgba(14, 110, 120, 0.28);
+    }
+
+    .write svg { width: 20px; height: 20px; fill: currentColor; }
+
+    .address {
+      margin: 14px 0 0;
+      font-size: 15px;
+      color: var(--muted);
+    }
+
+    .address a { color: var(--teal); font-weight: 700; }
+
+    .answer {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 22px;
+      padding-top: 20px;
+      border-top: 1px solid var(--line);
+      font-size: 15.5px;
+      color: #33495a;
+    }
+
+    .answer svg { width: 22px; height: 22px; fill: var(--teal); flex: none; }
+
+    .choices {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+    }
+
+    .choice {
+      display: flex;
+      gap: 18px;
+      align-items: flex-start;
+    }
+
+    .choice .icon { flex: none; }
+    .choice-text { flex: 1; padding-top: 10px; }
+
+    .choice {
+      border: 1px solid var(--line);
+      background: var(--paper);
+      border-radius: 22px;
+      padding: 20px 22px;
+    }
+
+    .choice .icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, #0e6e78, #14a69a);
+      margin-bottom: 14px;
+    }
+
+    .choice .icon svg { width: 22px; height: 22px; fill: #ffffff; }
+
+    .choice h3 {
+      font-size: 18px;
+      font-weight: 800;
+      color: var(--ink);
+      margin: 0 0 8px;
+    }
+
+    .choice p {
+      font-size: 15px;
+      line-height: 1.55;
+      color: #33495a;
+      margin: 0 0 8px;
+    }
+
+    .choice p.warning {
+      color: var(--danger);
+      font-weight: 700;
+      margin: 0;
+    }
+
+    .columns {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 28px;
+    }
+
+    h3.list {
+      font-size: 17px;
+      font-weight: 800;
+      color: var(--ink);
+      margin: 0 0 12px;
+    }
+
+    ul.items {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    ul.items li {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      padding: 9px 0;
+      border-top: 1px solid var(--line);
+      font-size: 15px;
+      line-height: 1.5;
+    }
+
+    ul.items li:first-child { border-top: 0; padding-top: 0; }
+
+    ul.items svg { width: 20px; height: 20px; flex: none; margin-top: 1px; }
+    ul.erased svg { fill: var(--teal); }
+    ul.kept svg { fill: var(--muted); }
+
+    .kept-text { flex: 1; }
+
+    .span {
+      display: inline-block;
+      margin-top: 4px;
+      padding: 2px 10px;
+      border-radius: 999px;
+      background: #e6f2f1;
+      color: var(--teal);
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+
+    .notes {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .notes li {
+      font-size: 15.5px;
+      line-height: 1.55;
+      padding: 10px 0;
+      border-top: 1px solid var(--line);
+    }
+
+    .notes li:first-child { border-top: 0; padding-top: 0; }
+
+    footer {
+      margin-top: 30px;
+      font-size: 13.5px;
+      line-height: 1.7;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    footer a { color: var(--teal); font-weight: 700; }
+
+    [data-language="en"] .it, [data-language="it"] .en { display: none; }
+
+    @media (max-width: 640px) {
+      main { padding: 20px 16px 40px; }
+      header { margin-bottom: 26px; }
+      header img { width: 44px; height: 44px; }
+      .brand { font-size: 11px; letter-spacing: 1.2px; }
+      h1 { font-size: 30px; }
+      .lead { font-size: 16.5px; margin-bottom: 22px; }
+      .card { padding: 22px 20px; border-radius: 24px; }
+      .columns { grid-template-columns: 1fr; }
+      .choice { display: block; }
+      .choice-text { padding-top: 0; }
+      .columns { gap: 22px; }
+      .write { width: 100%; justify-content: center; padding: 15px 18px; font-size: 14px; }
+    }
+
+    .kept-label { color: var(--ink); font-weight: 700; }
+
+    .erase-note {
+      margin: 14px 0 0;
+      font-size: 14px;
+      line-height: 1.55;
+      color: var(--muted);
+    }
+
+    .send { text-align: center; }
+    .send .answer { justify-content: center; border-top: 0; padding-top: 0; margin-top: 18px; }
+  </style>
+</head>
+<body data-language="it">
+  <main>
+    <header>
+      <img src="/icons/Icon-192.png" alt="">
+      <div class="brand">Associazione Casa Michela</div>
+      <div class="languages">
+        <button type="button" data-pick="it" aria-pressed="true">IT</button>
+        <button type="button" data-pick="en" aria-pressed="false">EN</button>
+      </div>
+    </header>
+
+    <h1>
+      <span class="it">Cancellazione dell'account e dei dati personali</span>
+      <span class="en">Deleting your account and personal data</span>
+    </h1>
+    <p class="lead">
+      <span class="it">In questa pagina trovi tutte le informazioni necessarie per richiedere la cancellazione del
+        tuo account e dei tuoi dati personali dall'applicazione di Casa Michela.</span>
+      <span class="en">This page gives you all the information you need to ask for your account and your personal
+        data to be deleted from the Casa Michela app.</span>
+    </p>
+
+    <section class="card">
+      <h2><span class="it">Come fare</span><span class="en">How to ask</span></h2>
+      <ol class="steps last">
+        <li>
+          <span class="it">Scrivi a <strong>presidente<wbr>@casamichela.it</strong> utilizzando l'indirizzo
+            email registrato nell'applicazione.</span>
+          <span class="en">Write to <strong>presidente<wbr>@casamichela.it</strong> from the email address
+            registered in the app.</span>
+        </li>
+        <li>
+          <span class="it">Specifica se desideri cancellare soltanto l'account oppure anche i dati personali.</span>
+          <span class="en">Say whether you want to delete just the account or your personal data too.</span>
+        </li>
+        <li>
+          <span class="it">Se la richiesta riguarda uno o più dei tuoi figli, indicane il nome e il cognome e
+            specifica cosa desideri cancellare per ciascuno di loro.</span>
+          <span class="en">If the request concerns one or more of your children, give their first name and surname
+            and say what you want deleted for each of them.</span>
+        </li>
+      </ol>
+    </section>
+
+    <section class="card">
+      <h2><span class="it">Cosa puoi richiedere</span><span class="en">What you can ask for</span></h2>
+      <div class="choices">
+        <div class="choice">
+          <div class="icon"><svg viewBox="0 0 24 24"><path d="M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z"/></svg></div>
+          <div class="choice-text">
+          <h3><span class="it">Cancellazione del solo account</span><span class="en">Deleting just the
+            account</span></h3>
+          <p>
+            <span class="it">Non potrai più accedere all'applicazione. I tuoi dati personali resteranno conservati e
+              saranno consultabili dai soggetti autorizzati dall'Associazione, secondo le modalità previste
+              dall'informativa sulla privacy.</span>
+            <span class="en">You will no longer be able to sign in to the app. Your personal data will be kept and
+              can be consulted by the people the Association authorises, as set out in the privacy policy.</span>
+          </p>
+          <p>
+            <span class="it">Qualora volessi tornare a utilizzare l'applicazione, potrai richiedere la creazione di
+              un nuovo account.</span>
+            <span class="en">If you want to use the app again, you can ask for a new account to be created.</span>
+          </p>
+          </div>
+        </div>
+        <div class="choice">
+          <div class="icon"><svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg></div>
+          <div class="choice-text">
+          <h3><span class="it">Cancellazione dell'account e dei dati personali</span><span class="en">Deleting the
+            account and personal data</span></h3>
+          <p>
+            <span class="it">Oltre a eliminare il tuo account, provvederemo a cancellare i tuoi dati personali, ad
+              eccezione di quelli la cui conservazione è necessaria per la gestione del rapporto associativo, per
+              l'erogazione dei servizi richiesti o per l'adempimento di obblighi di legge.</span>
+            <span class="en">As well as deleting your account, we will erase your personal data, except for the data
+              we must keep to manage your membership, to provide the services you have asked for or to comply with
+              legal obligations.</span>
+          </p>
+          <p>
+            <span class="it">La cancellazione dell'account e dei dati personali non comporta automaticamente la
+              perdita della qualifica di associato. Potrai quindi continuare a usufruire dei servizi
+              dell'Associazione, fermo restando il trattamento dei dati strettamente necessari a tale scopo.</span>
+            <span class="en">Deleting the account and personal data does not automatically end your membership. You
+              can therefore keep using the Association's services, and we will go on processing only the data
+              strictly needed for that.</span>
+          </p>
+          <p>
+            <span class="it">Se desideri anche recedere dall'Associazione, puoi farne richiesta nella stessa
+              comunicazione, ai sensi dell'articolo 9 dello Statuto.</span>
+            <span class="en">If you also want to withdraw from the Association, you can say so in the same message,
+              under article 9 of the Statute.</span>
+          </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><span class="it">Quali dati cancelliamo e quali conserviamo</span><span class="en">Which data we erase and
+        which we keep</span></h2>
+      <div class="columns">
+        <div>
+          <h3 class="list"><span class="it">Dati che cancelliamo</span><span class="en">Data we erase</span></h3>
+          <ul class="items erased">
+            <li><svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+              <span class="kept-text"><span class="it"><span class="kept-label">Account:</span> credenziali di accesso, sessioni, dispositivi associati, notifiche e impostazioni personali.</span><span
+                class="en"><span class="kept-label">Account:</span> sign-in credentials, sessions, linked devices, notifications and personal settings.</span></span></li>
+            <li><svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+              <span class="kept-text"><span class="it"><span class="kept-label">Profilo:</span> dati anagrafici, recapiti e foto.</span><span
+                class="en"><span class="kept-label">Profile:</span> personal details, contact details and photo.</span></span></li>
+            <li><svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+              <span class="kept-text"><span class="it"><span class="kept-label">Storico:</span> prenotazioni, lezioni e disponibilità.</span><span
+                class="en"><span class="kept-label">History:</span> bookings, lessons and availability.</span></span></li>
+            <li><svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+              <span class="kept-text"><span class="it"><span class="kept-label">Dati relativi alla salute, note e osservazioni.</span></span><span
+                class="en"><span class="kept-label">Health data, notes and observations.</span></span></span></li>
+            <li><svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+              <span class="kept-text"><span class="it"><span class="kept-label">Segnalazioni e messaggi inviati.</span></span><span
+                class="en"><span class="kept-label">Reports and messages sent.</span></span></span></li>
+          </ul>
+          <p class="erase-note">
+            <span class="it">La cancellazione avviene fatti salvi i casi in cui la conservazione dei dati sia ancora
+              necessaria e giuridicamente giustificata.</span>
+            <span class="en">Data are erased except where keeping them is still necessary and legally
+              justified.</span>
+          </p>
+        </div>
+        <div>
+          <h3 class="list"><span class="it">Dati che conserviamo</span><span class="en">Data we keep</span></h3>
+          <ul class="items kept">
+            <li><svg viewBox="0 0 24 24"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>
+              <span class="kept-text"><span class="it"><span class="kept-label">Documentazione amministrativa,
+                contabile e fiscale:</span> pagamenti, quote associative, ricevute e compensi, unitamente ai dati
+                identificativi necessari (nome, cognome e codice fiscale).</span><span class="en"><span
+                class="kept-label">Administrative, accounting and tax records:</span> payments, membership fees,
+                receipts and pay, together with the identifying details needed (first name, surname and tax
+                code).</span><br>
+                <span class="span"><span class="it">10 anni</span><span class="en">10 years</span></span></span></li>
+            <li><svg viewBox="0 0 24 24"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>
+              <span class="kept-text"><span class="it"><span class="kept-label">Dati di contatto e
+                residenza:</span> qualora siano ancora presenti pagamenti da effettuare.</span><span
+                class="en"><span class="kept-label">Contact details and residence:</span> if payments are still
+                due.</span><br>
+                <span class="span"><span class="it">Fino alla regolarizzazione dei pagamenti</span><span
+                  class="en">Until the payments are settled</span></span></span></li>
+            <li><svg viewBox="0 0 24 24"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>
+              <span class="kept-text"><span class="it"><span class="kept-label">Registri di sicurezza del
+                server.</span></span><span class="en"><span class="kept-label">Server security
+                logs.</span></span><br>
+                <span class="span"><span class="it">12 mesi</span><span class="en">12 months</span></span></span></li>
+            <li><svg viewBox="0 0 24 24"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>
+              <span class="kept-text"><span class="it"><span class="kept-label">Copie di sicurezza
+                (backup):</span> i dati cancellati possono rimanere temporaneamente presenti nelle copie di
+                sicurezza, fino alla loro eliminazione automatica.</span><span class="en"><span
+                class="kept-label">Backups:</span> erased data may stay in the backups for a short time, until
+                they are deleted automatically.</span><br>
+                <span class="span"><span class="it">Massimo 7 giorni</span><span class="en">At most 7
+                  days</span></span></span></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><span class="it">Informazioni importanti</span><span class="en">Important information</span></h2>
+      <ul class="notes">
+        <li>
+          <span class="it">Per i minorenni, la richiesta può essere presentata da chi esercita la responsabilità
+            genitoriale o dal tutore legale, fatti salvi i diritti esercitabili direttamente dal minore.</span>
+          <span class="en">For minors, the request can be made by whoever has parental responsibility or by the legal
+            guardian, except for the rights the minor can exercise directly.</span>
+        </li>
+        <li>
+          <span class="it">Anche se non disponi di un account, puoi richiedere la cancellazione dei tuoi dati
+            personali scrivendo dall'indirizzo email fornito all'Associazione in fase di iscrizione.</span>
+          <span class="en">Even if you have no account, you can ask for your personal data to be erased by writing
+            from the email address you gave the Association when you enrolled.</span>
+        </li>
+        <li>
+          <span class="it">Qualora non fosse possibile accertare la tua identità attraverso la comunicazione
+            ricevuta, potremmo chiederti ulteriori informazioni prima di procedere con la richiesta.</span>
+          <span class="en">If we cannot confirm your identity from the message we receive, we may ask you for more
+            information before going ahead with the request.</span>
+        </li>
+      </ul>
+    </section>
+
+    <section class="card send">
+      <h2><span class="it">Invia la richiesta</span><span class="en">Send the request</span></h2>
+      <a class="write it" href="mailto:presidente@casamichela.it?subject=Cancellazione%20account%20e%20dati%20personali">
+        <svg viewBox="0 0 24 24"><path d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/></svg>
+        Scrivi l'email
+      </a>
+      <a class="write en" href="mailto:presidente@casamichela.it?subject=Account%20and%20personal%20data%20deletion">
+        <svg viewBox="0 0 24 24"><path d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/></svg>
+        Write the email
+      </a>
+      <div class="answer">
+        <svg viewBox="0 0 24 24"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg>
+        <span class="it">Ti risponderemo entro un mese dal ricevimento della richiesta.</span>
+        <span class="en">We will answer within one month of receiving the request.</span>
+      </div>
+    </section>
+
+    <footer>
+      Associazione Casa Michela<br>
+      <span class="it">Via Tesina 23, Thiene (VI)</span>
+      <span class="en">Via Tesina 23, Thiene (VI), Italy</span><br>
+      <a class="it" href="https://www.iubenda.com/privacy-policy/84343803">Privacy Policy</a>
+      <a class="en" href="https://www.iubenda.com/privacy-policy/90366927">Privacy Policy</a>
+    </footer>
+  </main>
+  <script>
+    (function () {
+      var asked = new URLSearchParams(location.search).get("lang");
+      var english = asked ? asked === "en" : (navigator.language || "").toLowerCase().indexOf("en") === 0;
+
+      function pick(language) {
+        document.body.setAttribute("data-language", language);
+        document.documentElement.lang = language;
+        document.title = language === "en"
+          ? "Deleting your account and personal data – Casa Michela"
+          : "Cancellazione dell'account e dei dati personali – Casa Michela";
+
+        document.querySelectorAll("[data-pick]").forEach(function (button) {
+          button.setAttribute("aria-pressed", String(button.getAttribute("data-pick") === language));
+        });
+      }
+
+      document.querySelectorAll("[data-pick]").forEach(function (button) {
+        button.addEventListener("click", function () { pick(button.getAttribute("data-pick")); });
+      });
+
+      pick(english ? "en" : "it");
+    })();
+  </script>
+</body>
+</html>

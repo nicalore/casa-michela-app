@@ -20,6 +20,7 @@ import '../../notifications/notification_item.dart';
 import '../../notifications/notification_kinds.dart';
 import '../../notifications/notification_look.dart';
 import '../../notifications/notification_strings.dart';
+import '../../onboarding/legal_documents.dart';
 import '../utils/settings_strings.dart';
 import '../widgets/settings_panel.dart';
 
@@ -188,6 +189,20 @@ class _AccessTabState extends State<AccessTab>
                 icon: Icons.history_rounded,
                 title: kLastLoginLabel,
                 trailing: _value(formatLastLogin(me.lastLogin)),
+              ),
+              SettingsRow(
+                icon: Icons.no_accounts_rounded,
+                tint: AppTheme.trialDangerText,
+                title: kDeleteAccountTitle,
+                subtitle: kDeleteAccountLine,
+                trailing: AppGradientButton(
+                  label: kOpenLabel.toUpperCase(),
+                  icon: Icons.open_in_new_rounded,
+                  height: kSettingsButtonHeight,
+                  radius: kSettingsButtonHeight / 2,
+                  fontSize: kSettingsButtonFontSize,
+                  onPressed: openCancellationPage,
+                ),
               ),
             ],
           ),

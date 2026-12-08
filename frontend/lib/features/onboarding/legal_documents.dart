@@ -78,8 +78,21 @@ String termsUpdateEyebrow(DateTime updatedAt)
 // A new browser tab on the web, the in-app browser on phones.
 Future<void> openLegalDocument(LegalDocument document)
 {
+  return _openPage(document.url);
+}
+
+// Static page of the web app, also given to the stores: how to ask for erasure by email.
+const String kCancellationUrl = 'https://app.casamichela.it/cancellation';
+
+Future<void> openCancellationPage()
+{
+  return _openPage(isEnglish ? '$kCancellationUrl?lang=en' : '$kCancellationUrl?lang=it');
+}
+
+Future<void> _openPage(String url)
+{
   return launchUrl(
-    Uri.parse(document.url),
+    Uri.parse(url),
     mode: LaunchMode.inAppBrowserView,
     webOnlyWindowName: '_blank',
   );

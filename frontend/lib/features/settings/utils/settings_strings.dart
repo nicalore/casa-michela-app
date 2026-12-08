@@ -132,6 +132,13 @@ String get kEffectsHint => tr(
 String get kUsernameLabel => tr('Nome utente', 'Username');
 String get kLastLoginLabel => tr('Ultimo accesso', 'Last sign-in');
 
+String get kDeleteAccountTitle => tr("Elimina l'account e i dati", 'Delete your account and data');
+String get kDeleteAccountLine => tr(
+    'Leggi la procedura per richiedere la cancellazione del tuo account e dei tuoi dati personali',
+    'Read how to ask for your account and your personal data to be deleted',
+);
+String get kOpenLabel => tr('Apri', 'Open');
+
 String get kAccountLoadFailed => tr("Errore durante il caricamento dell'account. Riprova più tardi.", "Couldn't load the account. Please try again later.");
 
 final DateFormat _timestampFormat = DateFormat('dd/MM/yyyy, HH:mm');
