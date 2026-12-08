@@ -681,6 +681,8 @@ def _payloads(
                     association_subject_ids=[] if subject is None else [subject],
                     start_time=start_time,
                     end_time=end_time,
+                    # Taught already and not on record: as an admin's exception.
+                    waive_competence=(teacher, booking_id) in data.unrecorded,
                 ),
             ),
         )

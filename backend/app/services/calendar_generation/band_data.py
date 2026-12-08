@@ -34,6 +34,7 @@ from app.models.student import Student as StudentRow
 from app.models.student_not_preferred_teacher import StudentNotPreferredTeacher
 from app.models.study_program import EducationLevelEnum, StudyProgram
 from app.models.study_program_subject import StudyProgramSubject
+from app.models.subject_requested import SubjectRequested
 from app.models.teacher import Teacher as TeacherRow
 from app.models.teacher_service import TeacherService
 from app.models.teaching_competence import TeachingCompetence
@@ -71,6 +72,9 @@ _LEVELS: Final[dict[EducationLevelEnum, str]] = {
 
 # A teacher is new for this long after their first enrollment.
 _NEW_TEACHER_DAYS: Final[int] = 14
+
+# Under this many disciplines on record, what a teacher taught counts too.
+_FEW_DISCIPLINES: Final[int] = 25
 
 # Minutes every pupil's history on a discipline is padded with.
 _CONTINUITY_PADDING: Final[int] = 120
@@ -146,6 +150,9 @@ class BandData:
     subjects: dict[str, str]
     # Where a calendar that cannot exist could find room.
     leeway: Leeway
+    # (teacher, booking) pairs held by what the teacher taught and not by the
+    # records: their lessons are written under a waiver.
+    unrecorded: set[tuple[str, str]]
     # All the generation reads of the band: a change in it makes a solution stale.
     fingerprint: Hashable
 
@@ -535,14 +542,110 @@ async def _certified(session: AsyncSession, students: Collection[str]) -> set[st
     return {tax_code for tax_code, kinds in rows.tuples() if kinds}
 
 
-# (teacher, booking) pairs LessonService would accept, waivers included.
+# Teachers whose records are taken to fall short of what they do.
+async def _few_disciplines(
+    session: AsyncSession,
+    teachers: Collection[str],
+) -> set[str]:
+    rows = await session.execute(
+        select(
+            TeachingCompetence.teacher_tax_code,
+            func.count(TeachingCompetence.association_subject_id.distinct()),
+        )
+        .where(
+            TeachingCompetence.teacher_tax_code.in_(teachers),
+            TeachingCompetence.valid_to.is_(None),
+        )
+        .group_by(TeachingCompetence.teacher_tax_code),
+    )
+    held = {tax_code: count for tax_code, count in rows.tuples()}
+
+    return {
+        tax_code for tax_code in teachers if held.get(tax_code, 0) < _FEW_DISCIPLINES
+    }
+
+
+# teacher -> (discipline, programme) pairs taught before the day: each pupil's
+# own discipline, in the programme they follow now.
+async def _history(
+    session: AsyncSession,
+    teachers: Collection[str],
+    subjects: Collection[int],
+    day: date,
+) -> dict[str, set[tuple[int, int]]]:
+    if not teachers or not subjects:
+        return {}
+
+    rows = (
+        (
+            await session.execute(
+                select(
+                    Availability.teacher_tax_code,
+                    Presence.student_tax_code,
+                    LessonDiscipline.association_subject_id,
+                )
+                .select_from(Lesson)
+                .join(Availability, Availability.id == Lesson.availability_id)
+                .join(LessonDiscipline, LessonDiscipline.lesson_id == Lesson.id)
+                .join(LessonBooking, LessonBooking.lesson_id == Lesson.id)
+                .join(Booking, Booking.id == LessonBooking.booking_id)
+                .join(Presence, Presence.id == Booking.presence_id)
+                .outerjoin(
+                    SubjectRequested,
+                    SubjectRequested.booking_id == Booking.id,
+                )
+                .where(
+                    Lesson.date < day,
+                    Availability.teacher_tax_code.in_(teachers),
+                    LessonDiscipline.association_subject_id.in_(subjects),
+                    LessonDiscipline.association_subject_id
+                    == func.coalesce(
+                        Booking.association_subject_id,
+                        SubjectRequested.association_subject_id,
+                    ),
+                )
+                .distinct(),
+            )
+        )
+        .tuples()
+        .all()
+    )
+    programmes = await _programmes(session, {student for _, student, _ in rows})
+    history: dict[str, set[tuple[int, int]]] = {}
+
+    for teacher, student, subject in rows:
+        if student in programmes:
+            history.setdefault(teacher, set()).add((subject, programmes[student][0]))
+
+    return history
+
+
+def _knows(
+    discipline: int,
+    known: set[int],
+    within: set[int],
+    pairs: set[tuple[int, int]],
+) -> bool:
+    return not lacks_competence(
+        discipline,
+        programmes=known,
+        within=within,
+        granted=pairs,
+        any_programme={subject for subject, _ in pairs},
+    )
+
+
+# (teacher, booking) pairs LessonService would accept, waivers included, and
+# with them those it would not, of a teacher with few disciplines on record
+# who taught the discipline already. The second set says which these are.
 async def _competent(
     session: AsyncSession,
     teachers: Collection[str],
     bookings: dict[int, Booking],
     owners: dict[int, str],
     programmes: dict[str, tuple[int, EducationLevelEnum]],
-) -> set[tuple[str, str]]:
+    day: date,
+) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
     disciplines = {
         booking.id: discipline
         for booking in bookings.values()
@@ -599,7 +702,14 @@ async def _competent(
             )
         ).tuples(),
     )
+    history = await _history(
+        session,
+        await _few_disciplines(session, teachers),
+        subjects,
+        day,
+    )
     competent = set()
+    unrecorded = set()
 
     for booking in bookings.values():
         student = owners[booking.id]
@@ -608,25 +718,22 @@ async def _competent(
         discipline = disciplines.get(booking.id)
 
         for tax_code in teachers:
+            pair = (tax_code, str(booking.id))
             pairs = granted.get(tax_code, set())
+            past = history.get(tax_code, set())
 
             if (tax_code, booking.id) in waived:
-                able = True
-            elif discipline is not None:
-                able = not lacks_competence(
-                    discipline,
-                    programmes=known,
-                    within=within,
-                    granted=pairs,
-                    any_programme={subject for subject, _ in pairs},
-                )
-            else:
-                able = booking.service_name in offered.get(tax_code, set())
+                competent.add(pair)
+            elif discipline is None:
+                if booking.service_name in offered.get(tax_code, set()):
+                    competent.add(pair)
+            elif _knows(discipline, known, within, pairs):
+                competent.add(pair)
+            elif past and _knows(discipline, known, within, pairs | past):
+                competent.add(pair)
+                unrecorded.add(pair)
 
-            if able:
-                competent.add((tax_code, str(booking.id)))
-
-    return competent
+    return competent, unrecorded
 
 
 # (teacher, booking) -> the teacher's share of the pupil's past hours on the
@@ -1021,17 +1128,20 @@ async def read_band(
             ),
         )
 
+    unrecorded: set[tuple[str, str]] = set()
+
     if open_bookings and teachers:
         students_of = {
             booking_id: presence.student_tax_code
             for booking_id, presence in owners.items()
         }
-        instance.competent = await _competent(
+        instance.competent, unrecorded = await _competent(
             session,
             teachers,
             open_bookings,
             students_of,
             programmes,
+            day,
         )
         instance.continuity = await _continuity(
             session,
@@ -1057,12 +1167,13 @@ async def read_band(
 
     if bench:
         leeway.bench = bench
-        leeway.competent = await _competent(
+        leeway.competent, _ = await _competent(
             session,
             sorted(bench),
             open_bookings,
             students_of,
             programmes,
+            day,
         )
         leeway.taught = await _taught(session, teachers, set(subject_names), day)
 
@@ -1075,6 +1186,7 @@ async def read_band(
         people=people,
         subjects={str(subject): name for subject, name in subject_names.items()},
         leeway=leeway,
+        unrecorded=unrecorded,
         fingerprint=(
             tuple(sorted(excluded)),
             tuple(
