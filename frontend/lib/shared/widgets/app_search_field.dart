@@ -18,6 +18,11 @@ class AppSearchField extends StatefulWidget
   // What a clipping parent must leave around the field for its focus ring.
   static const double ringRoom = _focusRingWidth + 1;
 
+  // Where its dark shadow (blur 20, cast 6 down) has faded out, beside it and above it.
+  static const double shadowSide = AppTheme.cardShadowReach;
+  static const double shadowAbove = shadowSide - 6;
+  static const EdgeInsets shadowRoom = EdgeInsets.fromLTRB(shadowSide, shadowAbove, shadowSide, 0);
+
   final TextEditingController controller;
   final ValueChanged<String> onChanged;
   final String? hintText;

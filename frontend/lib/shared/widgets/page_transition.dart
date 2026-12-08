@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -623,10 +624,22 @@ class PageTransitionScrollView extends StatelessWidget
 
   final ScrollController? controller;
 
-  const PageTransitionScrollView({super.key, required Widget this.child, this.controller}) : slivers = null;
+  // Left open past the edges at rest, for the shadow of what sits right at them.
+  final EdgeInsets restingRoom;
 
-  const PageTransitionScrollView.slivers({super.key, required List<Widget> this.slivers, this.controller})
-      : child = null;
+  const PageTransitionScrollView({
+    super.key,
+    required Widget this.child,
+    this.controller,
+    this.restingRoom = EdgeInsets.zero,
+  }) : slivers = null;
+
+  const PageTransitionScrollView.slivers({
+    super.key,
+    required List<Widget> this.slivers,
+    this.controller,
+    this.restingRoom = EdgeInsets.zero,
+  }) : child = null;
 
   @override
   Widget build(BuildContext context)
@@ -636,6 +649,7 @@ class PageTransitionScrollView extends StatelessWidget
     return _TravelClip(
       sides: false,
       clipsAtRest: true,
+      restingRoom: restingRoom,
       child: ScrollEdgeFade(
         child: slivers == null
             ? SingleChildScrollView(controller: controller, clipBehavior: Clip.none, child: child!)
@@ -653,9 +667,16 @@ class _TravelClip extends StatefulWidget
 
   final bool clipsAtRest;
 
+  final EdgeInsets restingRoom;
+
   final Widget child;
 
-  const _TravelClip({required this.sides, required this.clipsAtRest, required this.child});
+  const _TravelClip({
+    required this.sides,
+    required this.clipsAtRest,
+    this.restingRoom = EdgeInsets.zero,
+    required this.child,
+  });
 
   @override
   State<_TravelClip> createState() => _TravelClipState();
@@ -691,7 +712,7 @@ class _TravelClipState extends State<_TravelClip>
     return NotificationListener<ScrollMetricsNotification>(
       onNotification: _measure,
       child: ClipRect(
-        clipper: _OverhangClip(_travelOpening(context, sides: widget.sides)),
+        clipper: _OverhangClip(_widest(_travelOpening(context, sides: widget.sides), widget.restingRoom)),
         clipBehavior: clip,
         child: widget.child,
       ),
@@ -721,6 +742,16 @@ EdgeInsets _travelOpening(BuildContext context, {required bool sides})
   return motion.reversed
       ? EdgeInsets.only(left: across, right: across, bottom: window.height)
       : EdgeInsets.only(left: across, right: across, top: window.height);
+}
+
+EdgeInsets _widest(EdgeInsets a, EdgeInsets b)
+{
+  return EdgeInsets.fromLTRB(
+    math.max(a.left, b.left),
+    math.max(a.top, b.top),
+    math.max(a.right, b.right),
+    math.max(a.bottom, b.bottom),
+  );
 }
 
 class _OverhangClip extends CustomClipper<Rect>

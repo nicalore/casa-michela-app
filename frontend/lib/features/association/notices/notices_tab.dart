@@ -834,6 +834,7 @@ class _NoticesTabState extends State<NoticesTab> with DestinationRefresh, Entity
             ? _roomy(
                 PageTransitionScrollView.slivers(
                   controller: _scroll,
+                  restingRoom: const EdgeInsets.only(top: AppSearchField.shadowAbove),
                   slivers: [
                     SliverPadding(
                       padding: const EdgeInsets.symmetric(horizontal: _shadowRoom),

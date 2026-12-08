@@ -51,6 +51,9 @@ const double _dialogButtonFontSize = 14;
 
 const double _subjectListMaxHeight = 380;
 
+// Tabs to search field; the part inside the list is room for the field's dark shadow.
+const double _searchFieldGap = 29;
+
 const double _wizardMaxWidth = 820;
 const double _stackMaxWidth =
     _wizardMaxWidth + 2 * (AppCarouselFrame.arrowSize + AppCarouselFrame.gap);
@@ -1490,6 +1493,7 @@ class PresenceWizardDialogState extends State<PresenceWizardDialog>
           tours: _toured
               ? const [kTourBookingsWizardMinistry, kTourBookingsWizardDisciplines, kTourBookingsWizardServices]
               : const [],
+          padding: const EdgeInsets.only(bottom: _searchFieldGap - AppSearchField.shadowAbove),
         ),
         DesktopTourTarget(
           id: _toured ? kTourBookingsWizardList : null,
@@ -1498,16 +1502,20 @@ class PresenceWizardDialogState extends State<PresenceWizardDialog>
             child: Scrollbar(
               controller: scroll,
               thumbVisibility: true,
-              child: ScrollEdgeFade(
-                child: SingleChildScrollView(
-                  controller: scroll,
-                  padding: const EdgeInsets.fromLTRB(AppSearchField.ringRoom, AppSearchField.ringRoom, 12, 0),
-                  child: switch (category)
-                  {
-                    _ministryCategory => _buildMinistryList(group, mode, band),
-                    _disciplineCategory => _buildDisciplineList(group, mode, band),
-                    _ => _buildServiceList(group, mode, band),
-                  },
+              child: ClipRect(
+                clipper: const _OpenSides(),
+                child: ScrollEdgeFade(
+                  child: SingleChildScrollView(
+                    controller: scroll,
+                    clipBehavior: Clip.none,
+                    padding: const EdgeInsets.fromLTRB(AppSearchField.ringRoom, AppSearchField.shadowAbove, 12, 0),
+                    child: switch (category)
+                    {
+                      _ministryCategory => _buildMinistryList(group, mode, band),
+                      _disciplineCategory => _buildDisciplineList(group, mode, band),
+                      _ => _buildServiceList(group, mode, band),
+                    },
+                  ),
                 ),
               ),
             ),
@@ -2224,4 +2232,16 @@ class PresenceWizardDialogState extends State<PresenceWizardDialog>
       ],
     );
   }
+}
+
+// The subjects list clips above and below only: the search field's shadow spills past its sides.
+class _OpenSides extends CustomClipper<Rect>
+{
+  const _OpenSides();
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTRB(-AppSearchField.shadowSide, 0, size.width + AppSearchField.shadowSide, size.height);
+
+  @override
+  bool shouldReclip(_OpenSides oldClipper) => false;
 }

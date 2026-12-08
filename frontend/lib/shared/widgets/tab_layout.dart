@@ -430,8 +430,10 @@ class _TabContentState extends State<TabContent>
       {
         if (AppBreakpoints.isNarrowWidth(constraints.maxWidth))
         {
+          // The header scrolls too: the search field at its top keeps its shadow.
           return PageTransitionScrollView.slivers(
             key: _scrollKey,
+            restingRoom: AppSearchField.shadowRoom,
             slivers: [
               SliverToBoxAdapter(child: _head),
               ..._body,
@@ -446,7 +448,12 @@ class _TabContentState extends State<TabContent>
             Expanded(
               child: DesktopTourTarget(
                 id: widget.bodyTour,
-                child: PageTransitionScrollView.slivers(key: _scrollKey, slivers: _body),
+                // The cards reach its sides: their shadows are left whole.
+                child: PageTransitionScrollView.slivers(
+                  key: _scrollKey,
+                  restingRoom: const EdgeInsets.symmetric(horizontal: AppTheme.cardShadowReach),
+                  slivers: _body,
+                ),
               ),
             ),
           ],

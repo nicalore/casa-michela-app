@@ -221,6 +221,9 @@ abstract final class AppTheme
       ? const [BoxShadow(color: Color(0x73000000), offset: Offset(0, 6), blurRadius: 20)]
       : const [BoxShadow(color: Color(0x0A000000), offset: Offset(0, 4), blurRadius: 16)];
 
+  // How far past a card its dark shadow reaches before it has faded out.
+  static const double cardShadowReach = 20;
+
   // A card's shadow is lost in the dark: a hairline keeps its outline, as a foregroundDecoration.
   static BoxDecoration? cardEdge(double radius, {double strength = 1}) => ThemeColours.isDark
       ? BoxDecoration(
