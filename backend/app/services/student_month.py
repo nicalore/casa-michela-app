@@ -394,7 +394,8 @@ def _part(
     )
 
 
-# One part per tariff the month's lessons fall under, in order.
+# One part per tariff the month's lessons fall under, in order; those done while the
+# rate is to be agreed fall under none.
 def _parts(
     ledger: _Ledger,
     month: date,
@@ -407,6 +408,8 @@ def _parts(
     if not ledger.tariffs:
         return [_part(None, None, None, None, stretches)]
 
+    agree = ledger.agree_from or date.max
+    waiting = [stretch for stretch in stretches if stretch[0] >= agree]
     until = min(last, now.date())
     settled: dict[int, int] = defaultdict(int)
 
@@ -435,6 +438,9 @@ def _parts(
     lessons_of: dict[int | None, list[_Stretch]] = defaultdict(list)
 
     for stretch in stretches:
+        if stretch[0] >= agree:
+            continue
+
         row = in_force(stretch[0])
         lessons_of[None if row is None else row.id].append(stretch)
 
@@ -503,6 +509,9 @@ def _parts(
             if next_start <= last:
                 ends_on = next_start - timedelta(days=1)
 
+        if agree <= last:
+            ends_on = min(ends_on or last, agree - timedelta(days=1))
+
         parts.append(
             _part(
                 row,
@@ -512,6 +521,10 @@ def _parts(
                 lessons_of[row.id],
             ),
         )
+
+    if waiting:
+        since = agree if agree > month else None
+        parts.append(_part(None, None, since, None, waiting))
 
     return parts
 

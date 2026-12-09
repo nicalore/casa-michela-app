@@ -352,7 +352,7 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
       // Told already: only the parts shown since.
       if (mounted && !isMobileTourShown)
       {
-        await startFamilyPageLateTour(taxCode: _taxCode, self: pupil, gender: child?.gender, tariff: payments.tariff);
+        await startFamilyPageLateTour(taxCode: _taxCode, self: pupil, gender: child?.gender, tariff: payments.shownTariff);
       }
 
       return;
@@ -371,7 +371,7 @@ class _MobileFamilyPaymentsPageState extends State<MobileFamilyPaymentsPage>
         self: pupil,
         genders: [for (final PersonItem person in _people) person.gender],
         gender: child?.gender,
-        tariff: payments.tariff,
+        tariff: payments.shownTariff,
         sheet: _sheetLink,
         row: toured,
         openRow: ()
@@ -756,21 +756,24 @@ class _PaymentsView extends StatelessWidget
     final Map<int, List<PaymentHistoryRow>> years = paymentsByYear(payments.history, romeNow().year);
     final PaymentHistoryRow? toured = familyTouredRow(payments);
 
+    // No tariff to show while it is to be agreed.
+    final bool summary = payments.student && !payments.tariffToAgree;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (payments.student) _tourCard(kFamilyTourTariff, _SummaryCard(payments: payments, tablet: tablet)),
+        if (summary) _tourCard(kFamilyTourTariff, _SummaryCard(payments: payments, tablet: tablet)),
         // January: the new year's fees under the tariff; «PAGA» pays them.
         if (payments.renewal case final renewal?) ...[
-          if (payments.student) const SizedBox(height: _gap),
+          if (summary) const SizedBox(height: _gap),
           MobileRenewalCard(renewal: renewal, tablet: tablet),
         ],
         if (payments.tariffToAgree) ...[
-          if (payments.student || payments.renewal != null) const SizedBox(height: _gap),
+          if (payments.renewal != null) const SizedBox(height: _gap),
           _ToAgreeCard(tablet: tablet),
         ]
         else if (payments.state != null) ...[
-          if (payments.student || payments.renewal != null) const SizedBox(height: _gap),
+          if (summary || payments.renewal != null) const SizedBox(height: _gap),
           _tourCard(kFamilyTourStatus, _StatusCard(payments: payments, tablet: tablet)),
         ],
         // Anything to pay: «PAGA» under the state, on the sea like the page's other buttons.
@@ -1066,7 +1069,7 @@ class _ToAgreeCard extends StatelessWidget
               children: [
                 WholeWords(
                   child: Text(
-                    tr('Tariffa da concordare', 'Rate to be agreed'),
+                    kToAgreeTariff,
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: tablet ? 24 : 21,
                       fontWeight: FontWeight.w800,

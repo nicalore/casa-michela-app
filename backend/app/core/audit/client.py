@@ -3,7 +3,7 @@ from fastapi import Request
 from app.core.client_device import FORM_FACTOR_HEADER, describe_client
 
 
-# Behind the proxy, uvicorn's --proxy-headers sets this from X-Forwarded-For.
+# Behind nginx, ProxyHeadersMiddleware (main.py) sets this from X-Forwarded-For.
 def resolve_ip(request: Request) -> str:
     return request.client.host if request.client else ""
 

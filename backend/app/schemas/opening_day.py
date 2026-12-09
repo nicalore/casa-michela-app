@@ -20,6 +20,11 @@ _INVALID_RANGE_ERROR: Final[tuple[str, str]] = (
     "The end date must be the same as or after the start date.",
 )
 
+_INCOMPLETE_RANGE_ERROR: Final[tuple[str, str]] = (
+    "Indica sia la data iniziale sia quella finale.",
+    "Give both the start and the end date.",
+)
+
 _OVERLAPPING_BANDS_ERROR: Final[tuple[str, str]] = (
     "Le fasce orarie di una giornata non possono sovrapporsi.",
     "A day's time slots can't overlap.",
@@ -56,6 +61,32 @@ class OpeningDayReplace(BaseModel):
 
     # Empty means the day is closed.
     bands: list[OpeningDayBand] = Field(default_factory=list)
+
+    # The variation being edited: only its own days may be rewritten.
+    edited_from: date | None = None
+    edited_to: date | None = None
+
+    @model_validator(mode="after")
+    def _edited_range_whole(self) -> Self:
+        if (self.edited_from is None) != (self.edited_to is None):
+            raise ValueError(tr(*_INCOMPLETE_RANGE_ERROR))
+
+        if (
+            self.edited_from is not None
+            and self.edited_to is not None
+            and self.edited_to < self.edited_from
+        ):
+            raise ValueError(tr(*_INVALID_RANGE_ERROR))
+
+        return self
+
+    @property
+    def edits_its_own_day(self) -> bool:
+        return (
+            self.edited_from is not None
+            and self.edited_to is not None
+            and self.edited_from <= self.date <= self.edited_to
+        )
 
     @model_validator(mode="after")
     def _bands_do_not_overlap(self) -> Self:

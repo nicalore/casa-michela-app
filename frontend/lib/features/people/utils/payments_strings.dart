@@ -636,6 +636,7 @@ Map<String, String> get kHoursTitles => {
 
 // Where the day paid goes, for hours with no price yet.
 String get kToAgreeFlag => tr('Da concordare', 'To be agreed');
+String get kToAgreeTariff => tr('Tariffa da concordare', 'Rate to be agreed');
 
 String runningSince(DateTime day) =>
     tr('In corso ${fromDayInSentence(day)}', 'Running since ${formatDayMonthFull(day)}');

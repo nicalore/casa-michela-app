@@ -52,8 +52,6 @@ class HomeFigure
   final String? column;
   final String? cell;
 
-  final PupilPaymentFiguresItem? payment;
-
   const HomeFigure({
     required this.label,
     required this.value,
@@ -64,7 +62,6 @@ class HomeFigure
     this.link,
     this.column,
     this.cell,
-    this.payment,
     this.isTime = false,
   });
 
@@ -75,7 +72,6 @@ class HomeFigure
         tone = HomeFigureTone.plain,
         column = null,
         cell = null,
-        payment = null,
         isTime = true;
 
   bool get hasAside => warning != null || delta != null;
@@ -247,7 +243,6 @@ HomeFigure _paymentFigure(PupilPaymentFiguresItem pay, HomeLink link)
       unit: unit,
       isTime: time,
       tone: owed ? HomeFigureTone.owed : (absent ? HomeFigureTone.absent : HomeFigureTone.plain),
-      payment: pay,
       link: link,
     );
   }
@@ -323,6 +318,18 @@ HomeFigure _tariffFigure(PupilMonthFiguresItem figures, {String? pupil})
   if (pay != null)
   {
     return _paymentFigure(pay, HomePaymentsLink(pupil: pupil));
+  }
+
+  if (figures.tariffToAgree)
+  {
+    return HomeFigure(
+      label: kTariffFigure,
+      column: kPaymentsSection,
+      cell: kToAgreeTariff,
+      value: kToAgreeFlag,
+      tone: HomeFigureTone.owed,
+      link: HomePaymentsLink(pupil: pupil),
+    );
   }
 
   if (figures.hasPackage)

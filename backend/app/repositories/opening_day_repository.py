@@ -103,6 +103,14 @@ class OpeningDayRepository(WritableRepository[OpeningDay]):
 
         return {row.date for row in (await self.session.execute(stmt)).all()}
 
+    async def overrides_on(self, target_date: date) -> Sequence[OpeningDay]:
+        stmt = select(OpeningDay).where(
+            OpeningDay.date == target_date,
+            OpeningDay.is_override.is_(True),
+        )
+
+        return (await self.session.execute(stmt)).scalars().all()
+
     # Drops only generated (non-override) rows so a day can be rewritten
     # from the templates.
     async def delete_generated_for_dates(

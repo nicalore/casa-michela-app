@@ -53,6 +53,7 @@ from app.services.enrollment_spans import (
     enrolled_spans,
     enrolled_throughout,
 )
+from app.services.opening_state import agree_from
 from app.services.payment_balances import PartPaid, part_paid
 from app.services.student_payments import (
     PaymentStatus,
@@ -219,6 +220,7 @@ async def _pupil_figures(
     )
     tariffs = await current_tariff_kinds(db, pupils, month.today)
     payments = await _payments(db, pupils, month)
+    agreeing = await agree_from(db, pupils)
 
     people = await PersonRepository(db).get_options(pupils)
 
@@ -264,8 +266,9 @@ async def _pupil_figures(
             weekly_presences=weekly(tax_code),
             booked_presences=booked.get(tax_code, 0),
             lesson_minutes=minutes.get(tax_code, 0),
-            tariff_kind=tariffs.get(tax_code),
-            payment=payments.get(tax_code),
+            tariff_kind=None if tax_code in agreeing else tariffs.get(tax_code),
+            tariff_to_agree=tax_code in agreeing,
+            payment=None if tax_code in agreeing else payments.get(tax_code),
         )
         for tax_code in pupils
     }
@@ -406,7 +409,9 @@ async def get_student_month(
 
     # Paid for by whoever answers for the pupil, who never reads the tariff.
     if guardian is not None:
-        own = own.model_copy(update={"tariff_kind": None, "payment": None})
+        own = own.model_copy(
+            update={"tariff_kind": None, "tariff_to_agree": False, "payment": None},
+        )
 
     return StudentMonthSummaryResponse(
         figures=own,

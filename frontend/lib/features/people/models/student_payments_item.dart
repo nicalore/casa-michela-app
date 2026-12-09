@@ -473,6 +473,9 @@ class StudentPaymentsItem
 
   final StudentTariffItem? tariff;
 
+  // The one to show: none while the rate is to be agreed, whatever it was before.
+  StudentTariffItem? get shownTariff => tariffToAgree ? null : tariff;
+
   // As SchoolLevel spells it; null without a school year on record.
   final String? schoolLevel;
 

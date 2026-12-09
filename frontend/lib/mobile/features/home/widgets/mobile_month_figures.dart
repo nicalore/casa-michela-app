@@ -98,7 +98,7 @@ class MobilePupilMonthFigures extends StatelessWidget
       children: [
         for (final (i, figure) in figures.indexed)
           _FigureRow(
-            lead: _LeadIcon(figure.payment != null ? Icons.payments_rounded : _pupilIcons[i % _pupilIcons.length]),
+            lead: _LeadIcon(figure.link is HomePaymentsLink ? Icons.payments_rounded : _pupilIcons[i % _pupilIcons.length]),
             figure: figure,
             onLink: onLink,
           ),

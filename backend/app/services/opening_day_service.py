@@ -45,6 +45,17 @@ _RESTORE_ERROR: Final[Bilingual] = Bilingual(
     "Errore durante il ripristino dell'orario standard.",
     "Something went wrong while restoring the standard hours.",
 )
+_VARIATION_TAKEN_ERROR: Final[Bilingual] = Bilingual(
+    "Il giorno {day} ha già una chiusura o apertura straordinaria.",
+    "{day} already has a special closing or opening.",
+)
+
+
+# Holidays are seeded closures, not variations: a special opening may replace them.
+def _is_holiday_closure(row: OpeningDay) -> bool:
+    label = holiday_label(row.date)
+
+    return row.start_time is None and label is not None and label == row.note
 
 
 class OpeningDayService:
@@ -114,6 +125,9 @@ class OpeningDayService:
     async def replace_day(self, payload: OpeningDayReplace) -> list[OpeningDay]:
         mode = payload.mode.value
         day = payload.date
+
+        if not payload.edits_its_own_day:
+            await self._refuse_taken_day(day)
 
         rows = [
             OpeningDay(
@@ -212,6 +226,20 @@ class OpeningDayService:
         purged = await self._purge_closed([target_date], mode)
         await watch.settle(confirmed=confirmed, purged=purged)
         await self.repository.commit()
+
+    # Any mode counts: a variation covers the whole day.
+    async def _refuse_taken_day(self, day: date) -> None:
+        rows = await self.repository.overrides_on(day)
+
+        if all(_is_holiday_closure(row) for row in rows):
+            return
+
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=_VARIATION_TAKEN_ERROR.for_request().format(
+                day=day.strftime("%d/%m/%Y"),
+            ),
+        )
 
     async def _purge_closed(self, dates: Sequence[date], mode: str) -> PurgedHours:
         return await purge_hours_outside_openings(

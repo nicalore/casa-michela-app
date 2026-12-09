@@ -188,24 +188,26 @@ pw.Widget _figure(AccountingPdfStyles styles, String label, String value, {pw.Te
 {
   final int due = rows.where((row) => !row.isPaid).fold(0, (sum, row) => sum + row.amountCents);
   final bool today = !to.isBefore(DateTime(now.year, now.month, now.day));
-  final bool renew = today && payments.state == PaymentState.renew;
+  final bool agreeing = today && payments.tariffToAgree;
+  final bool renew = today && !agreeing && payments.state == PaymentState.renew;
 
   return (
-    title: renew ? renewTitle(payments) : (due > 0 ? toPay(due) : kInOrder),
-    line: today ? paymentStateLine(payments, now) : null,
-    ok: !renew && due == 0,
+    title: renew ? renewTitle(payments) : (due > 0 ? toPay(due) : (agreeing ? kToAgreeTariff : kInOrder)),
+    line: today && !agreeing ? paymentStateLine(payments, now) : null,
+    ok: !renew && !agreeing && due == 0,
   );
 }
 
 pw.Widget _figures(AccountingPdfStyles styles, StudentPaymentsItem payments, List<PaymentHistoryRow> rows, DateTime to)
 {
-  final StudentTariffItem? tariff = payments.tariff;
+  final StudentTariffItem? tariff = payments.shownTariff;
+  final String kind = payments.tariffToAgree ? kToAgreeFlag : kTariffKindLabels[tariff?.kind] ?? '—';
   final int paid = rows.where((row) => row.isPaid).fold(0, (sum, row) => sum + row.amountCents);
   final int due = rows.where((row) => !row.isPaid).fold(0, (sum, row) => sum + row.amountCents);
   final (:title, :line, :ok) = periodState(payments, rows, to, romeNow());
 
   final List<(pw.Widget, int)> figures = [
-    (_figure(styles, kTariffFigure, tariff == null ? '—' : kTariffKindLabels[tariff.kind] ?? '—'), 4),
+    (_figure(styles, kTariffFigure, kind), 4),
     (_figure(styles, kCostFigure, tariff == null ? '—' : tariffCost(tariff.kind, tariff.amountCents, tariff.packageHours)), 6),
   ];
 

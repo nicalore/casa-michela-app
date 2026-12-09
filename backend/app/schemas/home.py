@@ -83,8 +83,11 @@ class PupilMonthFigures(BaseModel):
     # How the hours are paid for.
     tariff_kind: TariffKindEnum | None
 
-    # None without a tariff, while the initial set-up waits, or for a parent's child
-    # reading their own month.
+    # Back to collaborating, the rate still to agree: the one before it is not sent.
+    tariff_to_agree: bool = False
+
+    # None without a tariff, while the initial set-up waits or the rate is to be
+    # agreed, or for a parent's child reading their own month.
     payment: PupilPaymentFigures | None = None
 
 

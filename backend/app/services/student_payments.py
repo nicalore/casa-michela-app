@@ -1752,45 +1752,6 @@ def _running_package(walk: _Walk, row: StudentTariff) -> StudentPayment | None:
     )
 
 
-# The hours wait for the rate to be agreed; the tariff on file is still named.
-def _agreeing(
-    account: PupilAccount,
-    day: date,
-    before: list[PupilLesson],
-) -> BandSituation:
-    if not account.tariffs:
-        return BandSituation("TO_AGREE")
-
-    walk = _walked(
-        account.tariffs,
-        account.payments,
-        account.settled,
-        before,
-        day,
-        account.rates,
-    )
-
-    if day < walk.rows[0].starts_on:
-        return BandSituation("TO_AGREE")
-
-    row = walk.rows[walk.current]
-    cents, hours = row.amount_cents, row.package_hours
-
-    if row.kind == TariffKindEnum.PACKAGE:
-        bought = walk.packages[row.id]
-        shown = _running_package(walk, row) or (bought[-1] if bought else None)
-
-        if shown is not None:
-            cents, hours = shown.price_cents, shown.package_hours
-
-    return BandSituation(
-        "TO_AGREE",
-        tariff_kind=row.kind,
-        tariff_cents=cents,
-        package_hours=hours,
-    )
-
-
 def band_situation(
     account: PupilAccount,
     day: date,
@@ -1822,13 +1783,11 @@ def band_situation(
         else None
     )
     agree = account.start.agree_from
+    # The rate waits to be agreed: the one before it is not named.
+    agreeing = agree is not None and day >= agree
 
-    if (
-        agree is not None
-        and day >= agree
-        and (here is None or not here.online_apart)
-    ):
-        return _agreeing(account, day, before)
+    if agreeing and (here is None or not here.online_apart):
+        return BandSituation("TO_AGREE")
 
     if not account.tariffs:
         return BandSituation("NONE")
@@ -1874,13 +1833,15 @@ def band_situation(
             for payment_id, left in lefts.items()
         )
 
-    base = BandSituation(
-        "SETTLE",
-        tariff_kind=row.kind,
-        tariff_cents=row.amount_cents,
-        package_hours=row.package_hours,
-        cost_cents=cost,
-    )
+    base = BandSituation("SETTLE", cost_cents=cost)
+
+    if not agreeing:
+        base = replace(
+            base,
+            tariff_kind=row.kind,
+            tariff_cents=row.amount_cents,
+            package_hours=row.package_hours,
+        )
 
     if here is not None and here.online_apart:
         weekend_before = sum(prior.weekend_left.values())

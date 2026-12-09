@@ -391,6 +391,77 @@ class _VariationWizardState extends State<VariationWizard>
     ];
   }
 
+  bool _isOwnDay(DateTime day)
+  {
+    final initial = widget.initial;
+
+    return initial != null && !day.isBefore(initial.start) && !day.isAfter(initial.end);
+  }
+
+  // A special closing or opening is never overwritten; holidays may be.
+  Future<bool> _areDaysFree(List<DateTime> dates) async
+  {
+    final List<OpeningDayItem> rows;
+
+    try
+    {
+      rows = await _apiService.getOpeningDays(dateFrom: dates.first, dateTo: dates.last);
+    }
+    catch (e)
+    {
+      if (mounted)
+      {
+        CustomSnackBar.show(context: context, message: readableApiError(e), isError: true);
+      }
+
+      return false;
+    }
+
+    final taken = {
+      for (final row in rows)
+        if (row.isOverride && !row.isHoliday && !_isOwnDay(row.date))
+          DateTime(row.date.year, row.date.month, row.date.day),
+    }.toList()..sort();
+
+    if (taken.isEmpty)
+    {
+      return true;
+    }
+
+    if (mounted)
+    {
+      CustomSnackBar.show(context: context, message: _takenDaysError(taken, dates.length), isError: true);
+    }
+
+    return false;
+  }
+
+  String _takenDaysError(List<DateTime> taken, int chosen)
+  {
+    if (taken.length == 1)
+    {
+      final day = formatWeekdayColumnLabel(taken.single);
+
+      return tr(
+        '$day ha già una chiusura o apertura straordinaria.',
+        '$day already has a special closing or opening.',
+      );
+    }
+
+    if (taken.length == chosen)
+    {
+      return tr(
+        'Tutti i giorni scelti hanno già una chiusura o apertura straordinaria.',
+        'All the chosen days already have a special closing or opening.',
+      );
+    }
+
+    return tr(
+      '${taken.length} dei giorni scelti hanno già una chiusura o apertura straordinaria.',
+      '${taken.length} of the chosen days already have a special closing or opening.',
+    );
+  }
+
   // Days dropped from an edited variation changed too.
   void _announce(DateTime first, DateTime last)
   {
@@ -414,6 +485,22 @@ class _VariationWizardState extends State<VariationWizard>
     final note = _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim();
     final varied = _variedModes;
     final closes = varied.values.any((bands) => bands.isEmpty);
+
+    // Checked before any write, so a refusal leaves every day as it was.
+    if (varied.isNotEmpty && !await _areDaysFree(dates))
+    {
+      if (mounted)
+      {
+        setState(() => _isSaving = false);
+      }
+
+      return;
+    }
+
+    if (!mounted)
+    {
+      return;
+    }
 
     // Asked once for the whole save.
     final confirmation = LossConfirmation(
@@ -487,6 +574,8 @@ class _VariationWizardState extends State<VariationWizard>
               bands: bands,
               note: note,
               confirm: confirm,
+              editedFrom: widget.initial?.start,
+              editedTo: widget.initial?.end,
             ),
           );
 

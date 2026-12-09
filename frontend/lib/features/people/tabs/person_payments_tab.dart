@@ -763,8 +763,8 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
     final AnnualRenewalItem? renewal = payments.renewal;
 
     final List<Widget> blocks = [
-      // The pupil's tariff; each payment says its own method.
-      if (payments.student)
+      // The pupil's tariff, none while it is to be agreed; each payment says its own method.
+      if (payments.student && !payments.tariffToAgree)
         DesktopTourTarget(
           id: widget.tour == FamilyTabTour.child ? kTourFamilyTariff : null,
           child: _SummaryCard(payments: payments, metrics: metrics),
@@ -1443,7 +1443,7 @@ class _ToAgreeCard extends StatelessWidget
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    tr('Tariffa da concordare', 'Rate to be agreed'),
+                    kToAgreeTariff,
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: metrics.titleText,
                       fontWeight: FontWeight.w800,

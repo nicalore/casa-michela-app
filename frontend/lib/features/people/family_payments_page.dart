@@ -252,10 +252,10 @@ class _FamilyPaymentsPageState extends State<FamilyPaymentsPage> with SectionVis
     final DesktopTour? tour = await familyPaymentsPageTour(
           genders: [for (final child in _people) child.gender],
           gender: shown.gender,
-          tariff: payments.tariff,
+          tariff: payments.shownTariff,
           row: toured,
         ) ??
-        await familyPaymentsLateTour(gender: shown.gender, tariff: payments.tariff);
+        await familyPaymentsLateTour(gender: shown.gender, tariff: payments.shownTariff);
 
     if (tour == null || !mounted || _jumped || (_shown != 0 && !back))
     {

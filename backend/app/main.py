@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.api import (
     accounting_opening,
@@ -135,6 +136,20 @@ app.add_middleware(PersonRefsMiddleware)
 
 # Every layer inside it, exception handlers too, answers in the request's language.
 app.add_middleware(LanguageMiddleware)
+
+# nginx reaches the container through Docker's gateway, so the peer is always
+# a private address: only then is X-Forwarded-For believed, and its rightmost
+# public entry (the one nginx added) becomes the client.
+app.add_middleware(
+    ProxyHeadersMiddleware,
+    trusted_hosts=[
+        "127.0.0.0/8",
+        "::1",
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+    ],
+)
 
 # Added last, so outermost: the audit middleware keeps reading plain bodies.
 app.add_middleware(GZipMiddleware, minimum_size=1024)

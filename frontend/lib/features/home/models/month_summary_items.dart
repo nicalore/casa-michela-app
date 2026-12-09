@@ -107,8 +107,11 @@ class PupilMonthFiguresItem
   // HOURLY, PACKAGE or MONTHLY; null when there is none or a parent pays it.
   final String? tariffKind;
 
-  // Null also while the initial set-up waits.
+  // Null also while the initial set-up waits or the rate is to be agreed.
   final PupilPaymentFiguresItem? payment;
+
+  // Back to collaborating, the rate still to agree.
+  final bool tariffToAgree;
 
   const PupilMonthFiguresItem({
     required this.student,
@@ -118,6 +121,7 @@ class PupilMonthFiguresItem
     required this.lessonMinutes,
     this.tariffKind,
     this.payment,
+    this.tariffToAgree = false,
   });
 
   bool get hasPackage => tariffKind == 'PACKAGE';
@@ -138,6 +142,7 @@ class PupilMonthFiguresItem
       payment: json['payment'] == null
           ? null
           : PupilPaymentFiguresItem.fromJson(json['payment'] as Map<String, dynamic>),
+      tariffToAgree: json['tariff_to_agree'] as bool? ?? false,
     );
   }
 }

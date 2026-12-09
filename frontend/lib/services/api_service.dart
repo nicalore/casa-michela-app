@@ -1374,6 +1374,8 @@ class ApiService
     required List<(TimeOfDay, TimeOfDay)> bands,
     String? note,
     bool confirm = false,
+    DateTime? editedFrom,
+    DateTime? editedTo,
   }) async
   {
     try
@@ -1383,6 +1385,8 @@ class ApiService
         'mode': mode,
         'note': note,
         'confirm': confirm,
+        if (editedFrom != null) 'edited_from': formatDateOnly(editedFrom),
+        if (editedTo != null) 'edited_to': formatDateOnly(editedTo),
         'bands': [
           for (final band in bands)
             {
