@@ -201,6 +201,8 @@ class CombinedVariationsCard extends StatelessWidget
       return null;
     }
 
+    final own = run.withoutHolidays;
+
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -209,14 +211,14 @@ class CombinedVariationsCard extends StatelessWidget
             icon: Icons.edit_outlined,
             color: AppTheme.trialTealDeepText,
             hoverColor: AppTheme.trialGoldSurface,
-            onTap: () => edit(run),
+            onTap: () => edit(own),
           ),
         if (onDelete case final delete?)
           FadeHoverIconButton(
             icon: Icons.delete_outline_rounded,
             color: AppTheme.trialDangerText,
             hoverColor: AppTheme.trialGoldSurface,
-            onTap: () => delete(run),
+            onTap: () => delete(own),
           ),
       ],
     );

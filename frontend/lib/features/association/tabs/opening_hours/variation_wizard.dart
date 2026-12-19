@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/constants/field_limits.dart';
 import '../../../../core/language/app_language.dart';
+import '../../../../core/utils/closing_holidays.dart';
 import '../../../../core/utils/error_message.dart';
 import '../../../../core/utils/rome_clock.dart';
 import '../../../../core/utils/time_bucket.dart';
@@ -213,8 +214,14 @@ class _VariationWizardState extends State<VariationWizard>
     };
   }
 
+  // Never on a holiday: closed by default, so even the weekday's own hours open it.
   bool _isStandardOn(DateTime day, String mode, List<(TimeOfDay, TimeOfDay)> bands)
   {
+    if (isClosingHoliday(day))
+    {
+      return false;
+    }
+
     final rows = standardRowsOf(widget.standardTemplates, day.weekday, mode);
 
     return TimeBucket.values.every((bucket)
@@ -348,7 +355,7 @@ class _VariationWizardState extends State<VariationWizard>
     {
       final written = dates.any((day) => isSameDate(day, today)) ? varied[mode] : null;
       final restored = restorations.any((row) => row.$1 == mode && !today.isBefore(row.$2) && !today.isAfter(row.$3));
-      final next = written ?? (restored ? standardHoursOn(widget.standardTemplates, today.weekday, mode) : null);
+      final next = written ?? (restored ? standardHoursOn(widget.standardTemplates, today, mode) : null);
 
       if (next == null)
       {

@@ -171,7 +171,25 @@ class CombinedVariation
   String get dateLabel => isSingleDay ? formatWeekdayColumnLabel(start) : formatDateSpan(start, end);
 
   // Holidays are seeded by calendar generation: never edited or deleted by hand.
-  bool get isHoliday => bandsByMode.values.any((bands) => bands.any((band) => band.isHoliday));
+  bool get isHoliday => bandsByMode.values.every(_isSeeded);
+
+  static bool _isSeeded(List<OpeningDayItem> bands) => bands.any((band) => band.isHoliday);
+
+  // What was decided by hand: a holiday opened in one mode is still a holiday in the other.
+  CombinedVariation get withoutHolidays
+  {
+    final own = {
+      for (final MapEntry(key: mode, value: bands) in bandsByMode.entries)
+        if (!_isSeeded(bands)) mode: bands,
+    };
+
+    return CombinedVariation(
+      start: start,
+      end: end,
+      bandsByMode: own,
+      note: joinedNote(own.values.expand((bands) => bands)),
+    );
+  }
 
   bool isClosed(String mode)
   {

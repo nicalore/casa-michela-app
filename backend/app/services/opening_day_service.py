@@ -127,7 +127,7 @@ class OpeningDayService:
         day = payload.date
 
         if not payload.edits_its_own_day:
-            await self._refuse_taken_day(day)
+            await self._refuse_taken_day(day, mode)
 
         rows = [
             OpeningDay(
@@ -227,9 +227,10 @@ class OpeningDayService:
         await watch.settle(confirmed=confirmed, purged=purged)
         await self.repository.commit()
 
-    # Any mode counts: a variation covers the whole day.
-    async def _refuse_taken_day(self, day: date) -> None:
-        rows = await self.repository.overrides_on(day)
+    # Same mode only: one save writes a day's modes one by one, so the other mode
+    # may be its own. The wizard checks both before it starts.
+    async def _refuse_taken_day(self, day: date, mode: str) -> None:
+        rows = await self.repository.overrides_on(day, mode)
 
         if all(_is_holiday_closure(row) for row in rows):
             return

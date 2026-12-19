@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../core/language/app_language.dart';
+import '../../../../core/utils/closing_holidays.dart';
 import '../../../../core/utils/time_bucket.dart';
 import '../../../lessons/utils/opening_window.dart';
 import '../../models/opening_day_item.dart';
@@ -28,12 +29,17 @@ List<HoursSpan> hoursOfRows(Iterable<OpeningDayItem> rows, String mode)
   ];
 }
 
-// What restoring the standard writes on that weekday.
-List<HoursSpan> standardHoursOn(List<WeeklyTemplateItem> templates, int weekday, String mode)
+// What restoring the standard writes on that day: a holiday closes again.
+List<HoursSpan> standardHoursOn(List<WeeklyTemplateItem> templates, DateTime day, String mode)
 {
+  if (isClosingHoliday(day))
+  {
+    return const [];
+  }
+
   return [
     for (final row in templates)
-      if (row.weekday == weekday && row.mode == mode) (row.startTime, row.endTime),
+      if (row.weekday == day.weekday && row.mode == mode) (row.startTime, row.endTime),
   ];
 }
 

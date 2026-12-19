@@ -352,7 +352,7 @@ class _CombinedHoursViewState extends State<CombinedHoursView>
     {
       for (final mode in run.bandsByMode.keys)
       {
-        final standard = standardHoursOn(widget.weeklyTemplates, now.weekday, mode);
+        final standard = standardHoursOn(widget.weeklyTemplates, now, mode);
         final band = begunBandChanged(now, hoursOfRows(_todayRows, mode), standard, now);
 
         if (band != null)
@@ -394,15 +394,7 @@ class _CombinedHoursViewState extends State<CombinedHoursView>
         children: [
           AppDialogPill(
             child: Text(
-              run.isSingleDay
-                  ? tr(
-                      'La variazione di ${run.dateLabel.toLowerCase()} verrà eliminata e il giorno tornerà all\'orario standard.',
-                      'The schedule change on ${run.dateLabel} will be deleted and the day will go back to the standard hours.',
-                    )
-                  : tr(
-                      'La variazione "${run.dateLabel.toLowerCase()}" verrà eliminata e i giorni torneranno all\'orario standard.',
-                      'The schedule change “${run.dateLabel}” will be deleted and the days will go back to the standard hours.',
-                    ),
+              variationDeletionWarning(run),
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 16,
                 fontWeight: FontWeight.w500,

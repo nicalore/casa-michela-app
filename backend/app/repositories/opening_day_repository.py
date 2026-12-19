@@ -103,9 +103,14 @@ class OpeningDayRepository(WritableRepository[OpeningDay]):
 
         return {row.date for row in (await self.session.execute(stmt)).all()}
 
-    async def overrides_on(self, target_date: date) -> Sequence[OpeningDay]:
+    async def overrides_on(
+        self,
+        target_date: date,
+        mode: str,
+    ) -> Sequence[OpeningDay]:
         stmt = select(OpeningDay).where(
             OpeningDay.date == target_date,
+            OpeningDay.mode == mode,
             OpeningDay.is_override.is_(True),
         )
 
