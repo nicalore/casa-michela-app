@@ -4,7 +4,7 @@ again on the 25th, until it is renewed."""
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from typing import Final
 
 from sqlalchemy import select
@@ -15,7 +15,7 @@ from app.models.notification import Notification, NotificationKindEnum
 from app.models.parental_responsibility import ParentalResponsibility
 from app.repositories.identity_repository import IdentityRepository
 from app.services import push
-from app.services.annual_renewal import renews, window_year
+from app.services.annual_renewal import last_day, renews, window_year
 from app.services.bilingual import Bilingual
 from app.services.notifications import (
     dismissals,
@@ -32,8 +32,8 @@ _KIND: Final[NotificationKindEnum] = NotificationKindEnum.ANNUAL_RENEWAL
 
 # His texts; the title without the period, as titles are.
 _TITLE: Final[Bilingual] = Bilingual(
-    "Entro il 31/01 è necessario rinnovare l'iscrizione e l'assicurazione annuali",
-    "The annual enrolment and insurance must be renewed by 31/01",
+    "Entro il 30/01 è necessario rinnovare l'iscrizione e l'assicurazione annuali",
+    "The annual enrolment and insurance must be renewed by 30/01",
 )
 _BODY: Final[Bilingual] = Bilingual(
     "Puoi pagare direttamente dall'applicazione o recandoti in Associazione",
@@ -108,7 +108,7 @@ async def sync(
     today = now.date()
     year = window_year(today)
 
-    # Gone by themselves on 1 February.
+    # Gone by themselves once the window closes.
     if year is None:
         return joined([])
 
@@ -157,7 +157,7 @@ async def sync(
     batches = [await dismissals(db, [row for row in gone if row.read_at is None])]
 
     if sending:
-        ends = _midnight(date(year, 2, 1), now)
+        ends = _midnight(last_day(year) + timedelta(days=1), now)
         by_pupil: dict[str | None, list[str]] = {}
 
         for item in wanted.values():

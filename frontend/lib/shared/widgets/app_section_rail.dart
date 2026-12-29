@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../core/language/app_language.dart';
 import '../../core/theme/app_theme.dart';
 import 'app_tooltip.dart';
+import 'attention_mark.dart';
 import 'desktop_tour.dart';
 import 'scroll_edge_fade.dart';
 import 'whole_words.dart';
@@ -38,7 +39,16 @@ class RailGroup
   // Beside an entry, at the right: a count, a mark.
   final Map<String, Widget> trailing;
 
-  const RailGroup({this.title, required this.entries, this.unavailable = const {}, this.trailing = const {}});
+  // Entries that ask for attention: an exclamation mark right after the name.
+  final Set<String> marked;
+
+  const RailGroup({
+    this.title,
+    required this.entries,
+    this.unavailable = const {},
+    this.trailing = const {},
+    this.marked = const {},
+  });
 
   bool isAvailable(String entry) => !unavailable.contains(entry);
 }
@@ -126,6 +136,7 @@ class AppSectionRail extends StatelessWidget
             selected: index == selectedIndex,
             enabled: group.isAvailable(entry),
             trailing: group.trailing[entry],
+            marked: group.marked.contains(entry),
             onTap: () => onSelected(index),
           ),
         ));
@@ -200,6 +211,7 @@ class AppRailEntry extends StatefulWidget
   final bool enabled;
 
   final Widget? trailing;
+  final bool marked;
 
   final VoidCallback onTap;
 
@@ -210,6 +222,7 @@ class AppRailEntry extends StatefulWidget
     required this.selected,
     this.enabled = true,
     this.trailing,
+    this.marked = false,
     required this.onTap,
   });
 
@@ -259,6 +272,7 @@ class _AppRailEntryState extends State<AppRailEntry>
           constraints: BoxConstraints(minHeight: height),
           child: Align(
             alignment: Alignment.centerLeft,
+            widthFactor: widget.marked ? 1 : null,
             heightFactor: 1,
             child: WholeWords(child: Text(widget.label, style: _labelStyle(bold: widget.selected))),
           ),
@@ -311,7 +325,13 @@ class _AppRailEntryState extends State<AppRailEntry>
             ),
             child: Row(
               children: [
-                Expanded(child: _buildLabel()),
+                if (widget.marked) ...[
+                  Flexible(child: _buildLabel()),
+                  const SizedBox(width: AttentionMark.gap),
+                  const AttentionMark(),
+                ]
+                else
+                  Expanded(child: _buildLabel()),
                 ?widget.trailing,
               ],
             ),

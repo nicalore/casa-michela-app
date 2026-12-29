@@ -1277,7 +1277,7 @@ class _RenewalCard extends StatelessWidget
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    renewalCardLine(renewal.membershipCents, renewal.insuranceCents),
+                    renewalCardLine(renewal.membershipCents, renewal.insuranceCents, renewal.until),
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: metrics.subtitleText,
                       fontWeight: FontWeight.w500,

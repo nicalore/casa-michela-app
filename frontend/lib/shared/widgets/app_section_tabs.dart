@@ -10,6 +10,7 @@ import 'app_menu.dart';
 import 'app_section_rail.dart';
 import 'app_tooltip.dart';
 import 'app_top_nav.dart';
+import 'attention_mark.dart';
 import 'desktop_tour.dart';
 
 const double _titleSize = 21;
@@ -245,10 +246,11 @@ class _AppSectionTabsState extends State<AppSectionTabs>
     return width;
   }
 
-  double _tabWidth(String label, {required bool drop})
+  double _tabWidth(String label, {required bool drop, bool marked = false})
   {
     return _textWidth(label, _tabStyle(lit: true, enabled: true)) +
         2 * _tabPadding +
+        (marked ? AttentionMark.gap + AttentionMark.size : 0) +
         (drop ? _chevronSize + 1 : 0);
   }
 
@@ -263,15 +265,27 @@ class _AppSectionTabsState extends State<AppSectionTabs>
         width += _tabGap + (tab.parted ? _separatorWidth + _tabGap : 0);
       }
 
-      width += _tabWidth(tab.labelFor(widget.selectedIndex), drop: tab.group != null);
+      width += _tabWidth(tab.labelFor(widget.selectedIndex), drop: tab.group != null, marked: _marked(tab));
     }
 
     if (more)
     {
-      width += (tabs.isEmpty ? 0 : _tabGap) + _tabWidth(kMoreEntry, drop: true);
+      // Room for the mark whenever there is one: it may be on a folded tab.
+      final bool marked = widget.groups.any((group) => group.marked.isNotEmpty);
+      width += (tabs.isEmpty ? 0 : _tabGap) + _tabWidth(kMoreEntry, drop: true, marked: marked);
     }
 
     return width;
+  }
+
+  // A group, or «Altro», takes the mark of what it holds.
+  bool _marked(_Tab tab)
+  {
+    return switch (tab.group)
+    {
+      final RailGroup group => group.marked.isNotEmpty,
+      null => _groupOf(tab.index).marked.contains(tab.entry),
+    };
   }
 
   int _fitting(List<_Tab> tabs, double room)
@@ -441,6 +455,7 @@ class _AppSectionTabsState extends State<AppSectionTabs>
 
       children.add(_MenuTab(
         label: kMoreEntry,
+        marked: folded.any(_marked),
         selected: folded.any((tab) => tab.holds(selected)),
         menu: (context, close) => _menuOf(folded, close),
       ));
@@ -457,6 +472,7 @@ class _AppSectionTabsState extends State<AppSectionTabs>
     {
       return _MenuTab(
         label: tab.labelFor(widget.selectedIndex),
+        marked: _marked(tab),
         selected: tab.holds(widget.selectedIndex),
         menu: (context, close) => _menuOf([tab], close, headed: false),
       );
@@ -468,6 +484,7 @@ class _AppSectionTabsState extends State<AppSectionTabs>
       id: widget.tours[index],
       child: _EntryTab(
         label: tab.entry!,
+        marked: _marked(tab),
         selected: index == widget.selectedIndex,
         enabled: _isAvailable(widget.groups, index),
         onTap: () => widget.onSelected(index),
@@ -486,6 +503,7 @@ class _AppSectionTabsState extends State<AppSectionTabs>
         current: index == widget.selectedIndex,
         enabled: group.isAvailable(entry),
         dense: true,
+        trailing: group.marked.contains(entry) ? const AttentionMark() : null,
         onTap: ()
         {
           close();
@@ -663,14 +681,43 @@ class _Underline extends StatelessWidget
   }
 }
 
+class _MarkedLabel extends StatelessWidget
+{
+  final bool marked;
+  final Widget child;
+
+  const _MarkedLabel({required this.marked, required this.child});
+
+  @override
+  Widget build(BuildContext context)
+  {
+    if (!marked)
+    {
+      return child;
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [child, const SizedBox(width: AttentionMark.gap), const AttentionMark()],
+    );
+  }
+}
+
 class _EntryTab extends StatefulWidget
 {
   final String label;
   final bool selected;
   final bool enabled;
+  final bool marked;
   final VoidCallback onTap;
 
-  const _EntryTab({required this.label, required this.selected, required this.enabled, required this.onTap});
+  const _EntryTab({
+    required this.label,
+    required this.selected,
+    required this.enabled,
+    required this.marked,
+    required this.onTap,
+  });
 
   @override
   State<_EntryTab> createState() => _EntryTabState();
@@ -685,11 +732,14 @@ class _EntryTabState extends State<_EntryTab>
   {
     final Widget tab = _Underline(
       shown: widget.selected || (_hover && widget.enabled),
-      child: Text(
-        widget.label,
-        maxLines: 1,
-        softWrap: false,
-        style: _tabStyle(lit: widget.selected || _hover, enabled: widget.enabled),
+      child: _MarkedLabel(
+        marked: widget.marked,
+        child: Text(
+          widget.label,
+          maxLines: 1,
+          softWrap: false,
+          style: _tabStyle(lit: widget.selected || _hover, enabled: widget.enabled),
+        ),
       ),
     );
 
@@ -713,7 +763,9 @@ class _MenuTab extends StatefulWidget
   final bool selected;
   final Widget Function(BuildContext context, VoidCallback close) menu;
 
-  const _MenuTab({required this.label, required this.selected, required this.menu});
+  final bool marked;
+
+  const _MenuTab({required this.label, required this.selected, required this.marked, required this.menu});
 
   @override
   State<_MenuTab> createState() => _MenuTabState();
@@ -746,11 +798,14 @@ class _MenuTabState extends State<_MenuTab>
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    widget.label,
-                    maxLines: 1,
-                    softWrap: false,
-                    style: _tabStyle(lit: lit, enabled: true),
+                  _MarkedLabel(
+                    marked: widget.marked,
+                    child: Text(
+                      widget.label,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: _tabStyle(lit: lit, enabled: true),
+                    ),
                   ),
                   const SizedBox(width: 1),
                   AnimatedRotation(

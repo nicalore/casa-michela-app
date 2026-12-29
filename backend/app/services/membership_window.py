@@ -8,7 +8,7 @@ from app.models.membership import Membership
 
 
 # The first day a membership no longer counts. Its renewal window runs to the
-# deadline the record shows («Rinnovo entro il 31/01»), that day included; a
+# deadline the record shows («Rinnovo entro il 30/01»), that day included; a
 # revoked one has no window and ends on its own end date.
 def lapse_day(end_date: date, renewal_period_days: int) -> date:
     grace = renewal_period_days + 1 if renewal_period_days > 0 else 0

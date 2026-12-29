@@ -277,7 +277,7 @@ async def make_membership(
             year=year,
             start_date=date(year, 1, 1) if start_date is None else start_date,
             end_date=date(year, 12, 31),
-            renewal_period_days=31 if revocation == MembershipRevocationEnum.NO else 0,
+            renewal_period_days=30 if revocation == MembershipRevocationEnum.NO else 0,
             revocation=revocation,
         ),
     )

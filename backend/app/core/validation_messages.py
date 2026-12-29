@@ -128,7 +128,6 @@ _FIELD_LABELS: Final[dict[str, tuple[str, str]]] = {
         "Acceptance of the Regulations",
     ),
     "relationships": ("Relazioni familiari", "Family relationships"),
-    "renewal_period_days": ("Giorni di rinnovo", "Renewal days"),
     "residence_address": ("Indirizzo di residenza", "Home address"),
     "residence_city": ("Città di residenza", "City of residence"),
     "residence_province": ("Provincia di residenza", "Province of residence"),

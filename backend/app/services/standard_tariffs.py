@@ -1,7 +1,9 @@
 from dataclasses import dataclass
+from datetime import date
 from typing import Final
 
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.standard_tariff import AnnualFees, StandardTariff
@@ -26,7 +28,8 @@ class PaymentRates:
 # A pupil with no school level on record.
 FALLBACK_RATES: Final[PaymentRates] = PaymentRates(1300, 1800)
 
-_FEES_ID: Final[int] = 1
+# The first amounts have no day of their own: in force since ever.
+_FIRST_FEES_DAY: Final[date] = date(1900, 1, 1)
 
 
 async def standard_tariffs(db: AsyncSession) -> list[StandardTariff]:
@@ -95,21 +98,48 @@ async def update_standard_tariff(
     return row
 
 
-async def annual_fees(db: AsyncSession) -> AnnualFees:
-    row = await db.get(AnnualFees, _FEES_ID)
+async def annual_fees(db: AsyncSession, on: date) -> AnnualFees:
+    """The fees in force on a day."""
+    row = await db.scalar(
+        select(AnnualFees)
+        .where(AnnualFees.valid_from <= on)
+        .order_by(AnnualFees.valid_from.desc())
+        .limit(1),
+    )
 
     if row is None:
-        row = AnnualFees(id=_FEES_ID, membership_cents=1500, insurance_cents=2000)
+        row = AnnualFees(
+            valid_from=_FIRST_FEES_DAY,
+            membership_cents=1500,
+            insurance_cents=2000,
+        )
         db.add(row)
         await db.flush()
 
     return row
 
 
-async def update_annual_fees(db: AsyncSession, data: AnnualFeesData) -> AnnualFees:
-    row = await annual_fees(db)
-    row.membership_cents = data.membership_cents
-    row.insurance_cents = data.insurance_cents
-    await db.flush()
+async def renewal_fees(db: AsyncSession, year: int) -> AnnualFees:
+    """What renewing a year costs: a change in January is for new enrolments only."""
+    return await annual_fees(db, date(year - 1, 12, 31))
 
-    return row
+
+async def update_annual_fees(
+    db: AsyncSession,
+    data: AnnualFeesData,
+    today: date,
+) -> None:
+    """In force from today; the amounts of the days before stay on record."""
+    # An empty table first takes the amounts in force until now.
+    await annual_fees(db, today)
+    amounts = data.model_dump()
+    await db.scalar(
+        insert(AnnualFees)
+        .values(valid_from=today, **amounts)
+        .on_conflict_do_update(
+            index_elements=[AnnualFees.valid_from],
+            set_=amounts | {"updated_at": func.now()},
+        )
+        .returning(AnnualFees),
+        execution_options={"populate_existing": True},
+    )

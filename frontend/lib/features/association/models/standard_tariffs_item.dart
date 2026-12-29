@@ -96,13 +96,34 @@ class AnnualFeesItem
   Map<String, dynamic> toJson() => {'membership_cents': membershipCents, 'insurance_cents': insuranceCents};
 }
 
+// What renewing costs in January, whatever changes meanwhile for new members.
+class RenewalFeesItem extends AnnualFeesItem
+{
+  // The last day to renew.
+  final DateTime until;
+
+  const RenewalFeesItem({required super.membershipCents, required super.insuranceCents, required this.until});
+
+  factory RenewalFeesItem.fromJson(Map<String, dynamic> json)
+  {
+    return RenewalFeesItem(
+      membershipCents: json['membership_cents'] as int,
+      insuranceCents: json['insurance_cents'] as int,
+      until: DateTime.parse(json['until'] as String),
+    );
+  }
+}
+
 class StandardTariffsItem
 {
   // Primary, middle and high school, in this order.
   final List<StandardTariffItem> levels;
   final AnnualFeesItem fees;
 
-  const StandardTariffsItem({required this.levels, required this.fees});
+  // Only while January's renewal is open.
+  final RenewalFeesItem? renewalFees;
+
+  const StandardTariffsItem({required this.levels, required this.fees, this.renewalFees});
 
   factory StandardTariffsItem.fromJson(Map<String, dynamic> json)
   {
@@ -111,6 +132,11 @@ class StandardTariffsItem
         for (final row in json['levels'] as List<dynamic>) StandardTariffItem.fromJson(row as Map<String, dynamic>),
       ],
       fees: AnnualFeesItem.fromJson(json['fees'] as Map<String, dynamic>),
+      renewalFees: switch (json['renewal_fees'])
+      {
+        final Map<String, dynamic> fees => RenewalFeesItem.fromJson(fees),
+        _ => null,
+      },
     );
   }
 

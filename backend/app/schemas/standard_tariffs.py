@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Final, Self
 
 from pydantic import BaseModel, Field, model_validator
@@ -63,7 +64,17 @@ class AnnualFeesData(BaseModel):
     insurance_cents: int = Field(..., gt=0, le=_MAX_AMOUNT_CENTS)
 
 
+class RenewalFeesResponse(BaseModel):
+    membership_cents: int
+    insurance_cents: int
+    # The last day to renew.
+    until: date
+
+
 class StandardTariffsResponse(BaseModel):
     # Primary, middle and high school, in this order.
     levels: list[StandardTariffResponse]
+    # For whoever enrols from today.
     fees: AnnualFeesData
+    # What renewers pay in January, whatever changes meanwhile; none after it.
+    renewal_fees: RenewalFeesResponse | None = None

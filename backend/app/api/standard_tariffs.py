@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
@@ -5,22 +6,41 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import DbSession
 from app.api.rbac import IdentityContext, require_role
+from app.core.booking_window import today_in_rome
 from app.models.study_program import EducationLevelEnum
 from app.schemas.standard_tariffs import (
     AnnualFeesData,
+    RenewalFeesResponse,
     StandardTariffData,
     StandardTariffResponse,
     StandardTariffsResponse,
 )
 from app.services import standard_tariffs as service
+from app.services.annual_renewal import last_day, window_year
 
 router = APIRouter(prefix="/standard-tariffs", tags=["standard-tariffs"])
 
 Admin = Annotated[IdentityContext, Depends(require_role("ADMIN"))]
 
 
+async def _renewal_fees(db: AsyncSession, today: date) -> RenewalFeesResponse | None:
+    year = window_year(today)
+
+    if year is None:
+        return None
+
+    fees = await service.renewal_fees(db, year)
+
+    return RenewalFeesResponse(
+        membership_cents=fees.membership_cents,
+        insurance_cents=fees.insurance_cents,
+        until=last_day(year),
+    )
+
+
 async def _response(db: AsyncSession) -> StandardTariffsResponse:
-    fees = await service.annual_fees(db)
+    today = today_in_rome()
+    fees = await service.annual_fees(db, today)
 
     return StandardTariffsResponse(
         levels=[
@@ -41,6 +61,7 @@ async def _response(db: AsyncSession) -> StandardTariffsResponse:
             membership_cents=fees.membership_cents,
             insurance_cents=fees.insurance_cents,
         ),
+        renewal_fees=await _renewal_fees(db, today),
     )
 
 
@@ -68,7 +89,7 @@ async def update_fees(
     db: DbSession,
     _: Admin,
 ) -> StandardTariffsResponse:
-    await service.update_annual_fees(db, payload)
+    await service.update_annual_fees(db, payload, today_in_rome())
     await db.commit()
 
     return await _response(db)

@@ -16,8 +16,10 @@ import '../../shared/widgets/app_top_bar.dart';
 import '../../shared/widgets/corner_glow.dart';
 import '../../shared/widgets/page_transition.dart';
 import '../../shared/widgets/page_watermark.dart';
+import '../people/models/membership_item.dart';
 import '../people/utils/renewal_strings.dart';
 import 'models/opening_items.dart';
+import 'models/renewal_items.dart' show kFirstRenewalsYear;
 import 'tabs/accounting_stats_tab.dart';
 import 'tabs/opening_tab.dart';
 import 'tabs/payments_month_tab.dart';
@@ -45,17 +47,17 @@ const int _openingTeachers = 7;
 const int _openingPupils = 8;
 const int _renewals = 9;
 
-// January only: last year's members still to renew, first in the rail.
-bool get _renewalsOpen => romeNow().month == 1;
+bool get _renewalsShown => romeNow().year >= kFirstRenewalsYear;
 
 // Rail order of the summaries; the initial set-up comes first while it is open.
-const List<int> _summaries = [
+List<int> get _summaries => [
   _dailyTeachers,
   _dailyStudents,
   _monthlyTeachers,
   _monthlyStudents,
   _monthlyPayments,
   _toSettle,
+  if (_renewalsShown) _renewals,
   _statistics,
 ];
 
@@ -68,7 +70,11 @@ List<RailGroup> get _sections => [
     title: kMonthlySummaryGroup,
     entries: [kTeachersEntry, kStudentsEntry, kPaymentsEntry],
   ),
-  RailGroup(entries: [kToSettleEntry, kStatisticsEntry]),
+  RailGroup(
+    entries: [kToSettleEntry, if (_renewalsShown) kRenewalsEntry, kStatisticsEntry],
+    // While January's renewal is open.
+    marked: {if (MembershipItem.isRenewalOpen(romeNow())) kRenewalsEntry},
+  ),
 ];
 
 class AccountingPage extends StatefulWidget
@@ -91,10 +97,6 @@ class _AccountingPageState extends State<AccountingPage> with SectionVisits
 
   AccountingOpening? _opening = _knownOpening;
 
-  // Still to renew, for the badge; kept too. Unknown until read.
-  static int? _knownRenewalsLeft;
-  int? _renewalsLeft = _knownRenewalsLeft;
-
   bool get _openingShown
   {
     final AccountingOpening? opening = _opening;
@@ -103,7 +105,6 @@ class _AccountingPageState extends State<AccountingPage> with SectionVisits
   }
 
   List<int> get _order => [
-        if (_renewalsOpen) _renewals,
         if (_openingShown) ...[_openingTeachers, _openingPupils],
         ..._summaries,
       ];
@@ -111,14 +112,8 @@ class _AccountingPageState extends State<AccountingPage> with SectionVisits
   List<RailGroup> get _groups
   {
     final AccountingOpening? opening = _opening;
-    final int? left = _renewalsLeft;
 
     return [
-      if (_renewalsOpen)
-        RailGroup(
-          entries: [kRenewalsEntry],
-          trailing: {if (left != null) kRenewalsEntry: _LeftBadge(left)},
-        ),
       if (opening != null && _openingShown)
         RailGroup(
           title: kOpeningGroup,
@@ -151,33 +146,6 @@ class _AccountingPageState extends State<AccountingPage> with SectionVisits
     AccountingJumps.teacherHours.asked.addListener(_jump);
     AccountingJumps.studentHours.asked.addListener(_jumpToStudents);
     unawaited(_loadOpening());
-
-    if (_renewalsOpen)
-    {
-      unawaited(_loadRenewals());
-    }
-  }
-
-  Future<void> _loadRenewals() async
-  {
-    try
-    {
-      _renewalsChanged((await ApiService().getRenewals()).left);
-    }
-    catch (_)
-    {
-      // No badge; the tab says what went wrong.
-    }
-  }
-
-  void _renewalsChanged(int left)
-  {
-    _knownRenewalsLeft = left;
-
-    if (mounted && left != _renewalsLeft)
-    {
-      setState(() => _renewalsLeft = left);
-    }
   }
 
   Future<void> _loadOpening() async
@@ -283,7 +251,7 @@ class _AccountingPageState extends State<AccountingPage> with SectionVisits
         _openingSection(OpeningSide.teachers, _openingTeachers),
         _openingSection(OpeningSide.pupils, _openingPupils),
         visitedSections.contains(_renewals)
-            ? RenewalsTab(shown: _selectedSection == _renewals, onLeftChanged: _renewalsChanged)
+            ? RenewalsTab(shown: _selectedSection == _renewals)
             : const SizedBox.shrink(),
       ],
     );
@@ -393,7 +361,7 @@ class _AccountingPageState extends State<AccountingPage> with SectionVisits
   }
 }
 
-// How many are left beside a set-up or renewals entry; a tick once none is.
+// How many are left beside a set-up entry; a tick once none is.
 class _LeftBadge extends StatelessWidget
 {
   final int left;

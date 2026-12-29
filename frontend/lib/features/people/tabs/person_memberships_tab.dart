@@ -316,7 +316,7 @@ class PersonMembershipsTab extends StatelessWidget
     // Only a running membership can be revoked.
     final bool revocable = !isOwnProfile && person.isEnrolled;
 
-    // From 1 February, not renewed: the form of cause B (decadenza).
+    // Past the deadline, not renewed: the form of cause B (decadenza).
     final bool lapsed = !person.isEnrolled;
 
     if (!renewable && !revocable && !lapsed)
@@ -468,7 +468,7 @@ class PersonMembershipsTab extends StatelessWidget
   }
 
   // January, the year not renewed yet, under the administrator's current row: they renew by the button on top.
-  Widget _buildRenewalNotice(int year, bool dense)
+  Widget _buildRenewalNotice(int year, DateTime until, bool dense)
   {
     final double size = dense ? 13.5 : 15;
 
@@ -479,7 +479,7 @@ class PersonMembershipsTab extends StatelessWidget
         const SizedBox(width: 10),
         Expanded(
           child: Text(
-            renewalNotice(year, RenewalReader.admin),
+            renewalNotice(year, until, RenewalReader.admin),
             style: GoogleFonts.plusJakartaSans(
               fontSize: size,
               fontWeight: FontWeight.w700,
@@ -519,11 +519,16 @@ class PersonMembershipsTab extends StatelessWidget
       if (onPay != null && renewal != null)
       {
         title = renewalCardTitle(renewal.year);
-        line = renewalCardLine(renewal.membershipCents, renewal.insuranceCents);
+        line = renewalCardLine(renewal.membershipCents, renewal.insuranceCents, renewal.until);
       }
       else
       {
-        title = renewalNotice(renewing, readsOwn ? RenewalReader.own : RenewalReader.child, name: person.firstName);
+        title = renewalNotice(
+          renewing,
+          person.latestMembership!.renewalDeadline,
+          readsOwn ? RenewalReader.own : RenewalReader.child,
+          name: person.firstName,
+        );
       }
     }
     else if (owed != null)
@@ -994,7 +999,8 @@ class PersonMembershipsTab extends StatelessWidget
               _buildEyebrow(tr('Iscrizione attuale', 'Current enrolment'), dense),
               _buildCurrent(context, currentMembership, dense, fees: fees, opens: opens == currentMembership.year),
               if (!reader)
-                if (renewalYearOf(person) case final int year) _buildRenewalNotice(year, dense),
+                if (renewalYearOf(person) case final int year)
+                  _buildRenewalNotice(year, currentMembership.renewalDeadline, dense),
               if (pastMemberships.isNotEmpty) SizedBox(height: dense ? 18 : 24),
             ],
             if (pastMemberships.isNotEmpty) ...[

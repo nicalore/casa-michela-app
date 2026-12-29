@@ -7,6 +7,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.membership_renewal import RENEWAL_PERIOD_DAYS
 from app.core.school_year import school_year_start
 from app.models.member import Member
 from app.models.membership import Membership, MembershipRevocationEnum
@@ -78,9 +79,6 @@ _MONTH_PAID_ERROR: Final[Bilingual] = Bilingual(
     "La quota di questo mese è già pagata.",
     "This month's fee is already paid.",
 )
-
-# Memberships end on 31 December and stay renewable 31 days more.
-_RENEWAL_PERIOD_DAYS: Final[int] = 31
 
 
 def _refused(code: int, detail: str) -> HTTPException:
@@ -315,7 +313,7 @@ async def re_enroll(
             year=year,
             start_date=payload.start_date,
             end_date=date(year, 12, 31),
-            renewal_period_days=_RENEWAL_PERIOD_DAYS,
+            renewal_period_days=RENEWAL_PERIOD_DAYS,
         )
     )
     member.payment_method = payload.payment_method

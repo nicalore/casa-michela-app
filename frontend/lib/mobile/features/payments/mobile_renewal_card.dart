@@ -70,7 +70,7 @@ class MobileRenewalCard extends StatelessWidget
             height: 1,
             color: AppTheme.trialInk.withValues(alpha: 0.09),
           ),
-          _line(renewalCardLine(renewal.membershipCents, renewal.insuranceCents)),
+          _line(renewalCardLine(renewal.membershipCents, renewal.insuranceCents, renewal.until)),
         ],
       ),
     );

@@ -4,6 +4,7 @@ from getpass import getpass
 
 from sqlalchemy import select
 
+from app.core.membership_renewal import RENEWAL_PERIOD_DAYS
 from app.core.security import hash_password
 from app.db.session import AsyncSessionLocal
 from app.models.account import (
@@ -263,7 +264,7 @@ async def main() -> None:
                         12,
                         31,
                     ),
-                    renewal_period_days=30,
+                    renewal_period_days=RENEWAL_PERIOD_DAYS,
                     revocation=MembershipRevocationEnum.NO,
                 )
             )

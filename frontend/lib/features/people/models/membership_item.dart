@@ -31,8 +31,11 @@ class MembershipItem
 
   bool get isRevoked => revocation != revocationNone;
 
-  // Memberships end 31 December and count 31 more days: renewal stays open until 31 January.
-  static const int defaultRenewalPeriodDays = 31;
+  // Days past 31 December to renew: until 30 January. Mirrors membership_renewal.py.
+  static const int defaultRenewalPeriodDays = 30;
+
+  // January's renewal, its last day included: as window_year on the server.
+  static bool isRenewalOpen(DateTime day) => day.month == 1 && day.day <= defaultRenewalPeriodDays;
 
   // The day renewal closes, counted on the calendar: 24-hour days would skew it across a clock change.
   static DateTime renewalDeadlineOf(DateTime endDate, int renewalPeriodDays) => addDays(endDate, renewalPeriodDays);

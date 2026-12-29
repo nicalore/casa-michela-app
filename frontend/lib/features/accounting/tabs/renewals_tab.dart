@@ -19,6 +19,7 @@ import '../../../shared/widgets/app_load_failed.dart';
 import '../../../shared/widgets/app_search_field.dart';
 import '../../../shared/widgets/app_segmented_tabs.dart';
 import '../../../shared/widgets/app_text_link.dart';
+import '../../../shared/widgets/carousel_arrow_button.dart';
 import '../../../shared/widgets/hover_gold_frame.dart';
 import '../../../shared/widgets/page_heading.dart';
 import '../../../shared/widgets/page_transition.dart';
@@ -56,7 +57,8 @@ const double _paidGap = 28;
 const double _narrowTable = 900;
 const double _narrowAmountWidth = 84;
 const double _narrowTotalWidth = 92;
-const double _narrowButtonWidth = 120;
+// The button and the room before it: the total is not shown beside it.
+const double _narrowButtonWidth = 148;
 const double _narrowPaidWidth = 110;
 const double _narrowMethodWidth = 130;
 const double _narrowPaidGap = 16;
@@ -95,16 +97,14 @@ String _methodWords(RenewalRow row)
   return method == null ? '—' : kPaymentMethodLabels[method] ?? row.methodOther ?? '—';
 }
 
-// Contabilità › «Rinnovi», in January: whoever was enrolled last year, still to renew or renewed.
+// Contabilità › «Rinnovi», a year at a time: whoever was enrolled the year before, renewed or not.
+// Renewed from here in January, only read afterwards.
 class RenewalsTab extends StatefulWidget
 {
   // On screen among the page's summaries: shown again, it reads the list anew.
   final bool shown;
 
-  // How many are still to renew, for the rail's badge.
-  final ValueChanged<int>? onLeftChanged;
-
-  const RenewalsTab({super.key, this.shown = true, this.onLeftChanged});
+  const RenewalsTab({super.key, this.shown = true});
 
   // Tests start from the filters of an app just opened.
   @visibleForTesting
@@ -116,23 +116,29 @@ class RenewalsTab extends StatefulWidget
 
 class _RenewalsTabState extends State<RenewalsTab> with DestinationRefresh
 {
-  // Kept while the app runs: back from someone's payments, the same filters show.
+  // Kept while the app runs: back from someone's payments, the same year and filters show.
+  // No year: the one in course, whichever it is by then.
+  static int? _shownYear;
   static String? _shownRole;
   static bool _shownRenewed = false;
 
   static void _forget()
   {
+    _shownYear = null;
     _shownRole = null;
     _shownRenewed = false;
   }
 
   final ApiService _api = ApiService();
 
+  int? _pastYear = _shownYear;
   String? _role = _shownRole;
   bool _renewed = _shownRenewed;
 
   Renewals? _data;
   Object? _error;
+
+  int get _year => _pastYear ?? romeNow().year;
 
   // A later answer drops an earlier one.
   int _request = 0;
@@ -181,7 +187,7 @@ class _RenewalsTabState extends State<RenewalsTab> with DestinationRefresh
 
     try
     {
-      final Renewals data = await _api.getRenewals();
+      final Renewals data = await _api.getRenewals(_year);
 
       if (!mounted || request != _request)
       {
@@ -193,7 +199,6 @@ class _RenewalsTabState extends State<RenewalsTab> with DestinationRefresh
         _data = data;
         _error = null;
       });
-      widget.onLeftChanged?.call(data.left);
     }
     catch (error)
     {
@@ -301,7 +306,7 @@ class _RenewalsTabState extends State<RenewalsTab> with DestinationRefresh
       context,
       title: renewalsPdfTitle(year),
       fileName: renewalsPdfFile(year, now),
-      bytes: () async => buildRenewalsPdf(await _api.getRenewals()),
+      bytes: () async => buildRenewalsPdf(await _api.getRenewals(year)),
     );
 
     if (mounted)
@@ -330,14 +335,11 @@ class _RenewalsTabState extends State<RenewalsTab> with DestinationRefresh
 
   Widget _filters()
   {
-    return SummarySearchFilters(
-      gap: kFilterGap,
-      search: AppSearchField(
-        controller: _searchText,
-        hintText: kPersonHint,
-        onChanged: (text) => _search.value = SearchTerms.of(text),
-      ),
-      filters: [
+    return Wrap(
+      spacing: kFilterGap,
+      runSpacing: kFilterGap,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
         AppSegmentedTabs(
           labels: [kNotRenewedChoice, kRenewedChoice],
           selectedIndex: _renewed ? 1 : 0,
@@ -350,36 +352,115 @@ class _RenewalsTabState extends State<RenewalsTab> with DestinationRefresh
     );
   }
 
+  void _showYear(int year)
+  {
+    setState(()
+    {
+      _pastYear = year == romeNow().year ? null : year;
+      _shownYear = _pastYear;
+      _data = null;
+      _error = null;
+    });
+
+    unawaited(_load());
+  }
+
+  Widget _years(bool dense)
+  {
+    final double button = dense ? 36 : CarouselArrowButton.defaultSize;
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        CarouselArrowButton(
+          icon: Icons.chevron_left_rounded,
+          isDisabled: _year <= kFirstRenewalsYear,
+          size: button,
+          onTap: () => _showYear(_year - 1),
+        ),
+        SizedBox(
+          width: dense ? 64 : 76,
+          child: Text(
+            '$_year',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: dense ? 15 : 16,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.trialInk,
+            ),
+          ),
+        ),
+        CarouselArrowButton(
+          icon: Icons.chevron_right_rounded,
+          isDisabled: _year >= romeNow().year,
+          size: button,
+          onTap: () => _showYear(_year + 1),
+        ),
+      ],
+    );
+  }
+
+  // How many; renewed, also what was collected, the two fees apart and together.
   Widget _heading(List<RenewalRow> rows, bool dense)
   {
+    final double gap = dense ? 18 : 26;
     final TextStyle muted = GoogleFonts.plusJakartaSans(
       fontSize: dense ? 15 : 16,
       fontWeight: FontWeight.w600,
       color: AppTheme.trialMutedText,
     );
 
+    const EdgeInsets margin = EdgeInsets.symmetric(horizontal: 8);
+    final Widget count = Text(renewalsCount(rows.length), maxLines: 1, style: muted);
+
+    if (!_renewed)
+    {
+      return Padding(padding: margin, child: count);
+    }
+
+    final Widget fees = Wrap(
+      spacing: gap,
+      children: [
+        _sum(kMembershipFee, rows.fold(0, (sum, row) => sum + row.membershipCents), muted, AppTheme.trialOceanText),
+        _sum(kInsuranceFee, rows.fold(0, (sum, row) => sum + row.insuranceCents), muted, AppTheme.trialOceanText),
+      ],
+    );
+    final Widget total = _sum(
+      kRenewalsCollected,
+      rows.fold(0, (sum, row) => sum + row.totalCents),
+      muted,
+      AppTheme.trialTealDeepText,
+    );
+
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: Row(
-        children: [
-          Expanded(child: Text(renewalsCount(rows.length), maxLines: 1, style: muted)),
-          Text.rich(
-            TextSpan(
+      padding: margin,
+      // Minimal windows: the two fees under the total.
+      child: AppBreakpoints.of(context).isMinimal
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                TextSpan(text: '${_renewed ? kRenewalsCollected : kRenewalsToCollect}  '),
-                TextSpan(
-                  text: formatAmount(rows.fold(0, (sum, row) => sum + row.totalCents)),
-                  style: GoogleFonts.plusJakartaSans(
-                    fontWeight: FontWeight.w800,
-                    color: _renewed ? AppTheme.trialTealDeepText : AppTheme.modifiedAccent,
-                  ),
-                ),
+                Row(children: [Expanded(child: count), total]),
+                const SizedBox(height: 4),
+                fees,
               ],
-            ),
-            style: muted,
+            )
+          : Row(children: [Expanded(child: count), fees, SizedBox(width: gap), total]),
+    );
+  }
+
+  Widget _sum(String label, int cents, TextStyle style, Color color)
+  {
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: '$label  '),
+          TextSpan(
+            text: formatAmount(cents),
+            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w800, color: color),
           ),
         ],
       ),
+      style: style,
     );
   }
 
@@ -392,7 +473,9 @@ class _RenewalsTabState extends State<RenewalsTab> with DestinationRefresh
     // Renewed: the latest payment first; the rest keep the server's order by surname.
     if (_renewed)
     {
-      rows.sort((a, b) => b.paidOn!.compareTo(a.paidOn!));
+      final DateTime unknown = DateTime(0);
+
+      rows.sort((a, b) => (b.paidOn ?? unknown).compareTo(a.paidOn ?? unknown));
     }
 
     if (rows.isEmpty)
@@ -400,7 +483,9 @@ class _RenewalsTabState extends State<RenewalsTab> with DestinationRefresh
       return AppEmptyRoom(
         card: AppEmptyCard(
           icon: _renewed ? Icons.hourglass_empty_rounded : Icons.check_circle_outline_rounded,
-          message: side.isNotEmpty ? kNoDebtorsFiltered : (_renewed ? kNobodyRenewedYet : kEveryoneRenewed),
+          message: side.isNotEmpty
+              ? kNoDebtorsFiltered
+              : (!_renewed ? kEveryoneRenewed : (data.open ? kNobodyRenewedYet : kNobodyRenewed)),
         ),
       );
     }
@@ -424,6 +509,7 @@ class _RenewalsTabState extends State<RenewalsTab> with DestinationRefresh
                     rows: rows,
                     dense: dense,
                     renewed: _renewed,
+                    open: data.open,
                     stacked: AppBreakpoints.of(context).isMinimal,
                     onOpen: _open,
                     onRenew: _renew,
@@ -461,22 +547,38 @@ class _RenewalsTabState extends State<RenewalsTab> with DestinationRefresh
       children: [
         PageTransitionItem(
           slot: PageTransitionItem.frame,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(child: _filters()),
-              if (data != null && data.rows.isNotEmpty) ...[
-                SizedBox(width: kFilterGap),
-                AppGradientButton(
-                  label: kExportPdf,
-                  icon: Icons.picture_as_pdf_outlined,
-                  width: AppGradientButton.oneLineWidth(context, kExportPdf, fontSize: 14, icon: true),
-                  height: dense ? 42 : 50,
-                  fontSize: 14,
-                  busy: _exporting,
-                  onPressed: () => unawaited(_exportPdf(data.year)),
+              SummaryToolbar(
+                gap: dense ? 16 : 24,
+                runGap: dense ? 10 : 14,
+                search: AppSearchField(
+                  controller: _searchText,
+                  hintText: kPersonHint,
+                  onChanged: (text) => _search.value = SearchTerms.of(text),
                 ),
-              ],
+                controls: _years(dense),
+              ),
+              SizedBox(height: dense ? 10 : 14),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: _filters()),
+                  if (data != null && data.rows.isNotEmpty) ...[
+                    SizedBox(width: kFilterGap),
+                    AppGradientButton(
+                      label: kExportPdf,
+                      icon: Icons.picture_as_pdf_outlined,
+                      width: AppGradientButton.oneLineWidth(context, kExportPdf, fontSize: 14, icon: true),
+                      height: dense ? 40 : 44,
+                      fontSize: 14,
+                      busy: _exporting,
+                      onPressed: () => unawaited(_exportPdf(data.year)),
+                    ),
+                  ],
+                ],
+              ),
             ],
           ),
         ),
@@ -495,6 +597,9 @@ class _RenewalsTable extends StatelessWidget
   final bool dense;
   final bool renewed;
 
+  // Closed, the year is only read: no «RINNOVA».
+  final bool open;
+
   // Minimal windows: blocks on floors, no columns.
   final bool stacked;
 
@@ -509,6 +614,7 @@ class _RenewalsTable extends StatelessWidget
     required this.rows,
     required this.dense,
     required this.renewed,
+    required this.open,
     required this.stacked,
     required this.onOpen,
     required this.onRenew,
@@ -533,6 +639,9 @@ class _RenewalsTable extends StatelessWidget
 
   Widget _headText(String text, {bool right = false}) =>
       Text(text, textAlign: right ? TextAlign.right : TextAlign.left, style: hoursHeadStyle);
+
+  // Narrow, «RINNOVA» takes the total's room.
+  bool _totalShown(bool narrow) => !narrow || renewed || !open;
 
   Widget _head(bool narrow)
   {
@@ -562,8 +671,8 @@ class _RenewalsTable extends StatelessWidget
             SizedBox(width: c.paid, child: _headText(kRenewalPaidColumn)),
             SizedBox(width: c.method, child: _headText(kRenewalMethodColumn)),
           ],
-          SizedBox(width: c.total, child: _headText(kTotalColumn, right: true)),
-          if (!renewed) SizedBox(width: c.button),
+          if (_totalShown(narrow)) SizedBox(width: c.total, child: _headText(kTotalColumn, right: true)),
+          if (!renewed && open) SizedBox(width: c.button),
         ],
       ),
     );
@@ -571,8 +680,10 @@ class _RenewalsTable extends StatelessWidget
 
   Widget _name(RenewalRow row)
   {
+    final DateTime? again = row.enrolledAgainOn;
+
     // The line holds the RINNOVA button: only the name opens the record.
-    return AppTextLink(
+    final Widget name = AppTextLink(
       text: row.fullName,
       style: GoogleFonts.plusJakartaSans(
         fontSize: _font + 1,
@@ -580,6 +691,21 @@ class _RenewalsTable extends StatelessWidget
         color: AppTheme.trialOceanText,
       ),
       onTap: () => onOpen(row),
+    );
+
+    if (again == null)
+    {
+      return name;
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        name,
+        const SizedBox(height: 3),
+        Text(enrolledAgain(again), style: _muted),
+      ],
     );
   }
 
@@ -600,7 +726,7 @@ class _RenewalsTable extends StatelessWidget
       style: GoogleFonts.plusJakartaSans(
         fontSize: _font + 0.5,
         fontWeight: FontWeight.w800,
-        color: renewed ? AppTheme.trialOceanText : AppTheme.modifiedAccent,
+        color: renewed || !open ? AppTheme.trialOceanText : AppTheme.modifiedAccent,
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
@@ -682,8 +808,8 @@ class _RenewalsTable extends StatelessWidget
               child: Text(_methodWords(row), style: hoursCellStyle(color: AppTheme.trialMutedText).copyWith(fontSize: _font)),
             ),
           ],
-          SizedBox(width: c.total, child: _total(row)),
-          if (!renewed)
+          if (_totalShown(narrow)) SizedBox(width: c.total, child: _total(row)),
+          if (!renewed && open)
             SizedBox(
               width: c.button,
               child: Align(alignment: Alignment.centerRight, child: _renewButton(row)),
@@ -722,7 +848,7 @@ class _RenewalsTable extends StatelessWidget
               style: _muted,
             ),
           ],
-          if (!renewed) ...[
+          if (!renewed && open) ...[
             const SizedBox(height: 6),
             Align(alignment: Alignment.centerRight, child: _renewButton(row)),
           ],

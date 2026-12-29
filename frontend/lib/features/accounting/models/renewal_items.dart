@@ -1,6 +1,9 @@
-// Contabilità › «Rinnovi»: who was enrolled last year, renewed or not, as GET /accounting/renewals/ sends it.
+// Contabilità › «Rinnovi»: who was enrolled the year before, renewed or not, as GET /accounting/renewals/ sends it.
 
 import '../../../core/utils/json_parsing.dart';
+
+// The first year renewed in the app.
+const int kFirstRenewalsYear = 2027;
 
 class RenewalRow
 {
@@ -13,7 +16,7 @@ class RenewalRow
 
   final bool renewed;
 
-  // Renewed: what was paid; not yet: Associazione › Tariffe's amounts.
+  // Renewed: what was paid; else what renewing that year costs.
   final int membershipCents;
   final int insuranceCents;
 
@@ -21,6 +24,9 @@ class RenewalRow
   final DateTime? paidOn;
   final String? method;
   final String? methodOther;
+
+  // Not renewed, enrolled anew later that year.
+  final DateTime? enrolledAgainOn;
 
   const RenewalRow({
     required this.taxCode,
@@ -33,6 +39,7 @@ class RenewalRow
     this.paidOn,
     this.method,
     this.methodOther,
+    this.enrolledAgainOn,
   });
 
   String get fullName => '$firstName $lastName';
@@ -52,6 +59,7 @@ class RenewalRow
       paidOn: parseDate(json['paid_on']),
       method: json['payment_method'] as String?,
       methodOther: json['payment_method_other'] as String?,
+      enrolledAgainOn: parseDate(json['enrolled_again_on']),
     );
   }
 }
@@ -60,14 +68,12 @@ class Renewals
 {
   final int year;
 
-  // January only: the rest of the year nobody is listed.
+  // Until its last day a year can be renewed; then it is only read.
   final bool open;
   final DateTime until;
   final List<RenewalRow> rows;
 
   const Renewals({required this.year, required this.open, required this.until, required this.rows});
-
-  int get left => rows.where((row) => !row.renewed).length;
 
   factory Renewals.fromJson(Map<String, dynamic> json)
   {

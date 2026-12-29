@@ -33,13 +33,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.booking_close import closes_at, has_closed
 from app.core.booking_window import compute_available_window, now_in_rome
 from app.core.holidays import holidays_for_year
+from app.core.membership_renewal import RENEWAL_PERIOD_DAYS
 from app.core.school_year import school_year_start
 from app.core.security import hash_password
 from app.core.time_band import TimeBandEnum, band_of
 from app.core.time_step import minutes_between
 from app.db.base import Base
 from app.db.session import AsyncSessionLocal
-from app.models.account import Account, AccountStatusEnum
+from app.models.account import Account, AccountStatusEnum, LanguageEnum
 from app.models.administrator import Administrator, AdministratorRoleEnum
 from app.models.administrator_note import AdministratorNote
 from app.models.association_subject import AssociationSubject
@@ -1508,6 +1509,9 @@ class Seeder:
             days=(4 - self.today.weekday()) % 7 + 7,
         )
 
+        while self.meeting_day in holidays_for_year(self.meeting_day.year):
+            self.meeting_day += timedelta(days=7)
+
     @staticmethod
     def _first_monday(day: date) -> date:
         return day + timedelta(days=(7 - day.weekday()) % 7)
@@ -1618,6 +1622,8 @@ class Seeder:
             password_reset_required=False,
             autonomous_bookings=autonomous,
             last_active_role=role,
+            # Store reviewers read English, notifications included.
+            language=LanguageEnum.EN if name in _DEMO_USERNAMES else None,
             onboarding_completed_at=created + timedelta(minutes=5),
             terms_accepted_at=created + timedelta(minutes=4),
             created_at=created,
@@ -1662,7 +1668,7 @@ class Seeder:
                 year=year,
                 start_date=start,
                 end_date=date(year, 12, 31),
-                renewal_period_days=31,
+                renewal_period_days=RENEWAL_PERIOD_DAYS,
             ),
         )
 
@@ -1674,7 +1680,7 @@ class Seeder:
                     year=previous,
                     start_date=date(previous, 9, self.rng.randint(1, 25)),
                     end_date=date(previous, 12, 31),
-                    renewal_period_days=31,
+                    renewal_period_days=RENEWAL_PERIOD_DAYS,
                 ),
             )
 
@@ -1850,8 +1856,9 @@ class Seeder:
         day = effective
 
         while day <= last:
-            holiday = holidays_for_year(day.year).get(day)
-            closure = holiday or ("Vacanze di Natale" if day in christmas else None)
+            # Store reviews go on through the holidays, so the demo never
+            # closes for Christmas.
+            closure = None if day in christmas else holidays_for_year(day.year).get(day)
 
             if closure is not None:
                 for mode in (_PRESENCE, _ONLINE):
@@ -3190,8 +3197,6 @@ class Seeder:
         president = self.admins[AdministratorRoleEnum.PRESIDENT]
         secretary = self.admins[AdministratorRoleEnum.OTHER]
         start = self.season_start
-        christmas = date(self.school_year, 12, 24)
-        epiphany = date(self.school_year + 1, 1, 6)
         meeting = self.meeting_day
         member, parent = NoticeRoleEnum.MEMBER, NoticeRoleEnum.PARENT
         notices = (
@@ -3256,17 +3261,6 @@ class Seeder:
                         "4. Varie ed eventuali",
                     ],
                 ),
-            ),
-            (
-                secretary,
-                "Chiusura per le vacanze di Natale",
-                f"L'associazione resterà chiusa da **{_long_date(christmas)}** a "
-                f"**{_long_date(epiphany)}** compresi. Le attività riprendono "
-                f"{_long_date(epiphany + timedelta(days=1))}.",
-                [member, parent],
-                self.today - timedelta(days=1),
-                False,
-                None,
             ),
         )
 

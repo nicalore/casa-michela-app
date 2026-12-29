@@ -271,7 +271,12 @@ class MobileMembershipYears extends StatelessWidget
       final AnnualRenewalItem? renewal = payments?.renewal;
 
       return _FeesCard(
-        title: renewalNotice(renewing, own ? RenewalReader.own : RenewalReader.child, name: person.firstName),
+        title: renewalNotice(
+          renewing,
+          person.latestMembership!.renewalDeadline,
+          own ? RenewalReader.own : RenewalReader.child,
+          name: person.firstName,
+        ),
         fees: renewal == null
             ? null
             : [

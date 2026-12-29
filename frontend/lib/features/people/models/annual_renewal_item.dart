@@ -1,7 +1,7 @@
 import '../../../core/utils/rome_clock.dart';
 import 'person_item.dart';
 
-// January's renewal of a member: the new year's two fees, open until the 31st. Sent by the payments read.
+// January's renewal of a member: the new year's two fees, open until [until]. Sent by the payments read.
 class AnnualRenewalItem
 {
   final int year;

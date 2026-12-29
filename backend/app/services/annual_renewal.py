@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Final, Protocol
 
 from fastapi import HTTPException, status
@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.membership_renewal import RENEWAL_PERIOD_DAYS
 from app.models.member import Member, PaymentMethodEnum
 from app.models.membership import Membership, MembershipRevocationEnum
 from app.models.membership_fee import MembershipFee, MembershipFeeKindEnum
@@ -17,7 +18,7 @@ from app.models.person import Person
 from app.schemas.student_payments import PaymentData
 from app.services.bilingual import Bilingual
 from app.services.member_roles import roles_of
-from app.services.standard_tariffs import annual_fees
+from app.services.standard_tariffs import renewal_fees
 
 _NOT_A_MEMBER_ERROR: Final[Bilingual] = Bilingual(
     "L'utente non possiede un profilo da associato.",
@@ -44,9 +45,6 @@ IN_JANUARY_ERROR: Final[Bilingual] = Bilingual(
     "A gennaio l'iscrizione si rinnova pagando iscrizione e assicurazione.",
     "In January the enrolment is renewed by paying the enrolment and the insurance.",
 )
-
-# The new year counts from its first day, whatever the day it was paid.
-_RENEWAL_PERIOD_DAYS: Final[int] = 31
 
 
 class _Year(Protocol):
@@ -82,15 +80,17 @@ class RenewalRow:
     paid_on: date | None
     payment_method: PaymentMethodEnum | None
     payment_method_other: str | None
-
-
-def window_year(today: date) -> int | None:
-    """The year renewed in January; none the rest of the year."""
-    return today.year if today.month == 1 else None
+    # Enrolled anew the same year, after the renewal closed.
+    enrolled_again_on: date | None
 
 
 def last_day(year: int) -> date:
-    return date(year, 1, 31)
+    return date(year - 1, 12, 31) + timedelta(days=RENEWAL_PERIOD_DAYS)
+
+
+def window_year(today: date) -> int | None:
+    """The year renewed in January, until its last day; none the rest of the year."""
+    return today.year if today <= last_day(today.year) else None
 
 
 def renews(memberships: Sequence[_Year], today: date) -> int | None:
@@ -118,7 +118,7 @@ async def due_renewal(
     if year is None:
         return None
 
-    fees = await annual_fees(db)
+    fees = await renewal_fees(db, year)
 
     return DueRenewal(
         year=year,
@@ -182,7 +182,7 @@ async def renew_year(
             year=year,
             start_date=date(year, 1, 1),
             end_date=date(year, 12, 31),
-            renewal_period_days=_RENEWAL_PERIOD_DAYS,
+            renewal_period_days=RENEWAL_PERIOD_DAYS,
         )
     )
     other = (
@@ -212,14 +212,14 @@ async def renew_year(
     return fees
 
 
-# Paid in the app: at the amounts of Associazione › Tariffe, as the payer saw them.
+# Paid in the app: at the renewal's amounts, as the payer saw them.
 async def renew_in_app(
     db: AsyncSession,
     tax_code: str,
     payment: PaymentData,
     now: datetime,
 ) -> list[MembershipFee]:
-    fees = await annual_fees(db)
+    fees = await renewal_fees(db, now.year)
 
     return await renew_year(
         db,
@@ -241,13 +241,8 @@ def refuse_enrolment_in_january(
         raise _refused(status.HTTP_409_CONFLICT, IN_JANUARY_ERROR)
 
 
-async def renewals(db: AsyncSession, today: date) -> tuple[int, list[RenewalRow]]:
-    """Everyone enrolled last year, renewed or not; none outside January."""
-    year = window_year(today)
-
-    if year is None:
-        return today.year, []
-
+async def renewals(db: AsyncSession, year: int) -> list[RenewalRow]:
+    """Everyone enrolled the year before, renewed or not."""
     members = list(
         await db.scalars(
             select(Member)
@@ -262,7 +257,7 @@ async def renewals(db: AsyncSession, today: date) -> tuple[int, list[RenewalRow]
     codes = [member.tax_code for member in members]
 
     if not codes:
-        return year, []
+        return []
 
     people = {
         person.tax_code: person
@@ -277,7 +272,7 @@ async def renewals(db: AsyncSession, today: date) -> tuple[int, list[RenewalRow]
             )
         )
     }
-    standard = await annual_fees(db)
+    standard = await renewal_fees(db, year)
     roles = await roles_of(db, codes)
     rows: list[RenewalRow] = []
 
@@ -287,7 +282,8 @@ async def renewals(db: AsyncSession, today: date) -> tuple[int, list[RenewalRow]
         if person is None:
             continue
 
-        renewed = any(row.year >= year for row in member.memberships)
+        enrolled = next((row for row in member.memberships if row.year == year), None)
+        renewed = enrolled is not None and enrolled.start_date <= last_day(year)
         membership = fees.get((member.tax_code, MembershipFeeKindEnum.MEMBERSHIP))
         insurance = fees.get((member.tax_code, MembershipFeeKindEnum.INSURANCE))
         paid = membership if membership is not None else insurance
@@ -315,9 +311,14 @@ async def renewals(db: AsyncSession, today: date) -> tuple[int, list[RenewalRow]
                 payment_method_other=(
                     paid.payment_method_other if renewed and paid is not None else None
                 ),
+                enrolled_again_on=(
+                    enrolled.start_date
+                    if enrolled is not None and not renewed
+                    else None
+                ),
             )
         )
 
     rows.sort(key=lambda row: (row.last_name.lower(), row.first_name.lower()))
 
-    return year, rows
+    return rows

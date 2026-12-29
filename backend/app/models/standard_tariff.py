@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from sqlalchemy import Boolean, CheckConstraint, Integer
+from datetime import date
+
+from sqlalchemy import Boolean, CheckConstraint, Date, Integer
 from sqlalchemy import Enum as SqlEnum
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -65,19 +67,18 @@ class StandardTariff(UpdatedAtMixin, Base):
     weekend_online_cents: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
-# The yearly membership fee and insurance: a single row, id 1.
+# The yearly membership fee and insurance, in force from a day until the next row's.
 class AnnualFees(UpdatedAtMixin, Base):
     __tablename__ = "annual_fees"
 
     __table_args__ = (
-        CheckConstraint("id = 1", name="annual_fees_single_row"),
         CheckConstraint(
             "membership_cents > 0 AND insurance_cents > 0",
             name="annual_fees_positive",
         ),
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    valid_from: Mapped[date] = mapped_column(Date, primary_key=True)
 
     membership_cents: Mapped[int] = mapped_column(Integer, nullable=False)
 

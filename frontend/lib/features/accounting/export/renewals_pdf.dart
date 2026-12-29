@@ -14,21 +14,20 @@ import 'accounting_pdf_look.dart';
 // Tall enough to sign on.
 const double _rowHeight = 31;
 
-List<AccountingGroup> _groups(DateTime day) => [
+List<AccountingGroup> _groups() => [
   AccountingGroup(parts: [(label: kDebtorColumn, width: 150)], leading: true),
-  // Renewed: what was paid; not yet: Associazione › Tariffe's amounts.
+  // Renewed: what was paid; else what renewing that year costs.
   AccountingGroup(parts: [(label: kMembershipFee, width: 70)]),
   AccountingGroup(parts: [(label: kInsuranceFee, width: 80)]),
-  AccountingGroup(parts: [(label: renewedOnColumn(day), width: 100)]),
+  AccountingGroup(parts: [(label: kRenewalsPdfDate, width: 100)]),
   AccountingGroup(parts: [(label: kRenewalsPdfSignature, width: 0)], flexible: true),
 ];
 
-// Everyone enrolled last year, by surname, renewed or not on the day of the export.
+// Everyone enrolled the year before, by surname, renewed or not on the day of the export.
 Future<Uint8List> buildRenewalsPdf(Renewals renewals) async
 {
   final DateTime now = romeNow();
-  final DateTime day = DateTime(now.year, now.month, now.day);
-  final List<AccountingGroup> groups = _groups(day);
+  final List<AccountingGroup> groups = _groups();
   final AccountingPdfStyles styles = await accountingPdfStyles();
   final String title = renewalsPdfTitle(renewals.year);
   final pw.Document document = accountingPdfDocument(styles, title);
@@ -57,11 +56,14 @@ Future<Uint8List> buildRenewalsPdf(Renewals renewals) async
                 [pw.Text(row.fullName, style: styles.name)],
                 [pw.Text(formatAmount(row.membershipCents), style: styles.cell)],
                 [pw.Text(formatAmount(row.insuranceCents), style: styles.cell)],
+                // Not renewed: empty while there is still time.
                 [
-                  pw.Text(
-                    row.renewed ? kRenewalsPdfYes : kRenewalsPdfNo,
-                    style: row.renewed ? styles.hours : styles.cell,
-                  ),
+                  if (row.paidOn case final DateTime day when row.renewed)
+                    pw.Text(renewalsPdfDay(day), style: styles.hours)
+                  else if (!renewals.open)
+                    pw.Text(kRenewalsPdfMissed, style: styles.cell)
+                  else
+                    pw.SizedBox(),
                 ],
                 [accountingSignature(height: _rowHeight)],
               ],

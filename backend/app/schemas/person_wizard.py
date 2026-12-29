@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.core import field_lengths
 from app.core.i18n import tr
+from app.core.membership_renewal import RENEWAL_PERIOD_DAYS
 from app.schemas.membership_fees import MAX_AMOUNT_CENTS, WizardFeesData
 from app.schemas.person import (
     BirthPlaceData,
@@ -96,7 +97,11 @@ class WizardMembershipData(BaseModel):
     year: int
     start_date: date
     end_date: date
-    renewal_period_days: int
+
+    # The server's own rule: the days a client sends are ignored.
+    @property
+    def renewal_period_days(self) -> int:
+        return RENEWAL_PERIOD_DAYS
 
 
 class WizardMemberDataBase(BaseModel):

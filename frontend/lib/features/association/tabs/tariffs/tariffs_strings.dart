@@ -1,5 +1,8 @@
+import 'package:flutter/painting.dart';
+
 import '../../../../core/language/app_language.dart';
 import '../../../../core/utils/money.dart';
+import '../../../../core/utils/week_range.dart' show formatDayMonthFull;
 
 String get kTariffsSection => tr('Tariffe', 'Rates');
 
@@ -34,6 +37,34 @@ String packagePrice(int cents, int hours) => hours == 1
 String monthlyPrice(int cents) => tr('${formatAmount(cents)} al mese', '${formatAmount(cents)} per month');
 
 String get kPerYear => tr('all’anno', 'per year');
+
+// Inside a sentence the euro sign never wraps away from its figure.
+String _wholeAmount(int cents) => formatAmount(cents).replaceAll(' ', '\u00A0');
+
+// Under a fee changed in January: the renewals keep the one before.
+String renewersPay(int cents, DateTime until) => tr(
+  'Chi rinnova entro il ${formatDayMonthFull(until)} paga ${_wholeAmount(cents)}',
+  'Renewing by ${formatDayMonthFull(until)} costs ${_wholeAmount(cents)}',
+);
+
+// Asked when a fee changes in January.
+List<InlineSpan> januaryFeeChange(int cents, int renewalCents, TextStyle strong)
+{
+  TextSpan amount(int value) => TextSpan(text: _wholeAmount(value), style: strong);
+
+  return [
+    TextSpan(text: tr('I nuovi iscritti pagheranno da ora ', 'From now on new members will pay ')),
+    amount(cents),
+    TextSpan(
+      text: tr(
+        '. I rinnovi di quest’anno rimangono con la tariffa precedente (',
+        '. This year’s renewals keep the previous fee (',
+      ),
+    ),
+    amount(renewalCents),
+    const TextSpan(text: ').'),
+  ];
+}
 
 // Windows.
 String get kTariffsEyebrow => tr('Tariffe', 'Rates');

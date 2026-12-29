@@ -6,6 +6,7 @@ import '../../../../core/language/app_language.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/error_message.dart';
 import '../../../../core/utils/money.dart';
+import '../../../../core/utils/rome_clock.dart';
 import '../../../../services/api_service.dart';
 import '../../../../shared/widgets/app_dialog_footer.dart';
 import '../../../../shared/widgets/app_dialog_stack.dart';
@@ -14,6 +15,8 @@ import '../../../../shared/widgets/app_segmented_switch.dart';
 import '../../../../shared/widgets/app_text_field.dart';
 import '../../../../shared/widgets/dialog_components.dart';
 import '../../../../shared/widgets/snackbar.dart';
+import '../../../people/models/membership_item.dart';
+import '../../../people/tabs/person_account_shared.dart' show askPersonConfirmation;
 import '../../models/standard_tariffs_item.dart';
 import 'tariffs_strings.dart';
 
@@ -354,27 +357,33 @@ class _LevelDialogState extends State<_LevelDialog>
 
 // ---------------------------------------------------------------- a fee
 
-enum AnnualFee { membership, insurance }
+enum AnnualFee
+{
+  membership,
+  insurance;
+
+  int centsOf(AnnualFeesItem fees) => this == membership ? fees.membershipCents : fees.insuranceCents;
+}
 
 Future<StandardTariffsItem?> showAnnualFeeDialog({
   required BuildContext context,
-  required AnnualFeesItem fees,
+  required StandardTariffsItem tariffs,
   required AnnualFee fee,
 })
 {
   return showBlurredDialog<StandardTariffsItem>(
     context: context,
     barrierLabel: 'AnnualFee',
-    builder: (_) => _FeeDialog(fees: fees, fee: fee),
+    builder: (_) => _FeeDialog(tariffs: tariffs, fee: fee),
   );
 }
 
 class _FeeDialog extends StatefulWidget
 {
-  final AnnualFeesItem fees;
+  final StandardTariffsItem tariffs;
   final AnnualFee fee;
 
-  const _FeeDialog({required this.fees, required this.fee});
+  const _FeeDialog({required this.tariffs, required this.fee});
 
   @override
   State<_FeeDialog> createState() => _FeeDialogState();
@@ -384,9 +393,9 @@ class _FeeDialogState extends State<_FeeDialog>
 {
   bool get _membership => widget.fee == AnnualFee.membership;
 
-  late final TextEditingController _amount = TextEditingController(
-    text: formatAmount(_membership ? widget.fees.membershipCents : widget.fees.insuranceCents),
-  );
+  AnnualFeesItem get _fees => widget.tariffs.fees;
+
+  late final TextEditingController _amount = TextEditingController(text: formatAmount(widget.fee.centsOf(_fees)));
 
   bool _saving = false;
 
@@ -395,6 +404,27 @@ class _FeeDialogState extends State<_FeeDialog>
   {
     _amount.dispose();
     super.dispose();
+  }
+
+  // In January a change is for new members only: said before saving, unless it brings the two together again.
+  Future<bool> _confirmed(int cents) async
+  {
+    // Read before 1 January, the page has no fees of the renewals yet: they are the ones it shows.
+    final int renewal = widget.fee.centsOf(widget.tariffs.renewalFees ?? _fees);
+
+    if (!MembershipItem.isRenewalOpen(romeNow()) || cents == renewal || cents == widget.fee.centsOf(_fees))
+    {
+      return true;
+    }
+
+    return askPersonConfirmation(
+      context,
+      eyebrow: kAnnualFeesEyebrow,
+      message: januaryFeeChange(cents, renewal, GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w800)),
+      confirmLabel: kSaveLabel,
+      confirmIcon: Icons.check_rounded,
+      danger: false,
+    );
   }
 
   Future<void> _save() async
@@ -408,11 +438,16 @@ class _FeeDialogState extends State<_FeeDialog>
       return;
     }
 
+    if (!await _confirmed(cents) || !mounted)
+    {
+      return;
+    }
+
     setState(() => _saving = true);
 
     final AnnualFeesItem fees = AnnualFeesItem(
-      membershipCents: _membership ? cents : widget.fees.membershipCents,
-      insuranceCents: _membership ? widget.fees.insuranceCents : cents,
+      membershipCents: _membership ? cents : _fees.membershipCents,
+      insuranceCents: _membership ? _fees.insuranceCents : cents,
     );
 
     try

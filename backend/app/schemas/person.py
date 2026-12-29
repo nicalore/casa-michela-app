@@ -12,6 +12,7 @@ from pydantic import (
 
 from app.core import field_lengths
 from app.core.i18n import tr
+from app.core.membership_renewal import RENEWAL_PERIOD_DAYS
 from app.core.time_band import EVENING_START
 from app.models.early_exit_schedule import MAXIMUM_SCHEDULES, WEEKDAYS
 from app.models.membership_revocation import ExpulsionGroundEnum
@@ -468,7 +469,11 @@ class MembershipUpdateItem(BaseModel):
     year: int
     start_date: date
     end_date: date
-    renewal_period_days: int
+
+    # The server's own rule: the days a client sends are ignored.
+    @property
+    def renewal_period_days(self) -> int:
+        return RENEWAL_PERIOD_DAYS
 
 
 class PersonMembershipsUpdate(BaseModel):

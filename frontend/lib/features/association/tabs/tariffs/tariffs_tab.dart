@@ -135,9 +135,13 @@ class _TariffsTabState extends State<TariffsTab>
     }
   }
 
-  Future<void> _openFee(AnnualFeesItem fees, AnnualFee fee) async
+  Future<void> _openFee(StandardTariffsItem tariffs, AnnualFee fee) async
   {
-    final StandardTariffsItem? saved = await showAnnualFeeDialog(context: context, fees: fees, fee: fee);
+    final StandardTariffsItem? saved = await showAnnualFeeDialog(
+      context: context,
+      tariffs: tariffs,
+      fee: fee,
+    );
 
     if (saved != null && mounted)
     {
@@ -174,7 +178,7 @@ class _TariffsTabState extends State<TariffsTab>
             SizedBox(height: dense ? _denseCardGap : _cardGap),
             PageTransitionItem(
               slot: PageTransitionItem.list + 1,
-              child: _FeesCard(tariffs: tariffs, onOpen: (fee) => _openFee(tariffs.fees, fee)),
+              child: _FeesCard(tariffs: tariffs, onOpen: (fee) => _openFee(tariffs, fee)),
             ),
           ],
         ),
@@ -385,17 +389,27 @@ class _FeesCard extends StatelessWidget
 
   const _FeesCard({required this.tariffs, required this.onOpen});
 
+  // Changed in January: what whoever renews still pays.
+  Widget? _renewersLine(AnnualFee fee, bool dense)
+  {
+    final RenewalFeesItem? renewal = tariffs.renewalFees;
+
+    if (renewal == null || fee.centsOf(renewal) == fee.centsOf(tariffs.fees))
+    {
+      return null;
+    }
+
+    return Text(
+      renewersPay(fee.centsOf(renewal), renewal.until),
+      style: _quietStyle(dense).copyWith(fontSize: dense ? 12.5 : 13.5, color: AppTheme.modifiedAccent),
+    );
+  }
+
   @override
   Widget build(BuildContext context)
   {
     final bool dense = AppPageDensity.of(context);
     final double label = _labelWidth(context, dense) + _labelGap;
-    final AnnualFeesItem fees = tariffs.fees;
-
-    final List<(AnnualFee, String, int)> rows = [
-      (AnnualFee.membership, kMembershipFee, fees.membershipCents),
-      (AnnualFee.insurance, kInsuranceFee, fees.insuranceCents),
-    ];
 
     return AppCard(
       title: kAnnualFeesCardTitle,
@@ -405,22 +419,31 @@ class _FeesCard extends StatelessWidget
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final (index, (fee, title, cents)) in rows.indexed) ...[
+          for (final (index, (fee, title)) in [
+            (AnnualFee.membership, kMembershipFee),
+            (AnnualFee.insurance, kInsuranceFee),
+          ].indexed) ...[
             if (index > 0) Divider(height: 1, thickness: 1, color: AppTheme.trialLine),
             Container(
-              height: dense ? _denseRowHeight : _rowHeight,
-              padding: const EdgeInsets.symmetric(horizontal: _rowPadding),
+              constraints: BoxConstraints(minHeight: dense ? _denseRowHeight : _rowHeight),
+              padding: const EdgeInsets.symmetric(horizontal: _rowPadding, vertical: 6),
               child: Row(
                 children: [
                   SizedBox(width: label, child: Text(title, style: _labelStyle(dense))),
                   Expanded(
-                    child: Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(text: formatAmount(cents), style: _priceStyle(dense)),
-                          TextSpan(text: '  $kPerYear', style: _quietStyle(dense)),
-                        ],
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(text: formatAmount(fee.centsOf(tariffs.fees)), style: _priceStyle(dense)),
+                              TextSpan(text: '  $kPerYear', style: _quietStyle(dense)),
+                            ],
+                          ),
+                        ),
+                        ?_renewersLine(fee, dense),
+                      ],
                     ),
                   ),
                   _edit(() => onOpen(fee)),

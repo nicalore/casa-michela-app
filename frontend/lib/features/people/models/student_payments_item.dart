@@ -3,6 +3,7 @@
 import '../../../core/utils/json_parsing.dart';
 import 'annual_renewal_item.dart';
 import '../../../core/utils/rome_clock.dart';
+import 'membership_item.dart';
 
 class StudentTariffItem
 {
@@ -350,7 +351,7 @@ class PaymentHistoryRow
   {
     final DateTime now = romeNow();
 
-    return year == now.year || (now.month == 1 && year == now.year - 1);
+    return year == now.year || (MembershipItem.isRenewalOpen(now) && year == now.year - 1);
   }
   bool get isFee => kind == 'MEMBERSHIP_FEE' || kind == 'INSURANCE_FEE';
   bool get isBalance => kind == 'BALANCE';

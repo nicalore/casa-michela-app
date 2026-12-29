@@ -3354,9 +3354,9 @@ class ApiService
     return ToSettle.fromJson(response.data as Map<String, dynamic>);
   }
 
-  Future<Renewals> getRenewals() async
+  Future<Renewals> getRenewals(int year) async
   {
-    final response = await _dio.get('/accounting/renewals/');
+    final response = await _dio.get('/accounting/renewals/', queryParameters: {'year': year});
 
     return Renewals.fromJson(response.data as Map<String, dynamic>);
   }

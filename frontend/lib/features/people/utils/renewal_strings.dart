@@ -1,5 +1,6 @@
 import '../../../core/language/app_language.dart';
 import '../../../core/utils/money.dart';
+import '../../../core/utils/week_range.dart';
 
 // January's renewal of the enrolment: Iscrizione and Assicurazione of the new year, paid together.
 
@@ -13,9 +14,9 @@ String get kRenewalColumn => tr('Rinnovo', 'Renewal');
 String get kRenewalPaidColumn => tr('Pagato il', 'Paid on');
 String get kRenewalMethodColumn => tr('Modalità', 'Method');
 String get kRenewalsCollected => tr('Incassato', 'Collected');
-String get kRenewalsToCollect => tr('Totale', 'Total');
 String get kEveryoneRenewed => tr('Hanno rinnovato tutti', 'Everyone has renewed');
 String get kNobodyRenewedYet => tr('Nessuno ha ancora rinnovato', 'Nobody has renewed yet');
+String get kNobodyRenewed => tr('Nessuno ha rinnovato', 'Nobody renewed');
 String get kRenewEnrolmentLabel => tr('RINNOVA', 'RENEW');
 String get kRenewalEyebrow => tr('Rinnovo dell’iscrizione', 'Enrolment renewal');
 String get kRenewalBlock => tr('Rinnovo dell’iscrizione', 'Enrolment renewal');
@@ -51,27 +52,27 @@ String feesToPayTitle(int year) =>
 String renewalCardTitle(int year) =>
     tr('Iscrizione e assicurazione $year da rinnovare', '$year enrolment and insurance to be renewed');
 
-String renewalCardLine(int membership, int insurance) => tr(
-      'Entro il 31 gennaio è necessario pagare iscrizione ${_euros(membership)} '
+String renewalCardLine(int membership, int insurance, DateTime until) => tr(
+      'Entro il ${formatDayMonthFull(until)} è necessario pagare iscrizione ${_euros(membership)} '
           'e assicurazione ${_euros(insurance)}.',
       'The enrolment (${_euros(membership)}) and the insurance (${_euros(insurance)}) '
-          'must be paid by 31 January.',
+          'must be paid by ${formatDayMonthFull(until)}.',
     );
 
 // The notice on «Iscrizioni»: a child's names them; the person shown and the reader read the same words.
 enum RenewalReader { admin, child, own }
 
-String renewalNotice(int year, RenewalReader reader, {String? name})
+String renewalNotice(int year, DateTime until, RenewalReader reader, {String? name})
 {
   return switch (reader)
   {
     RenewalReader.admin || RenewalReader.own => tr(
-        'Iscrizione e assicurazione $year da rinnovare entro il 31 gennaio',
-        '$year enrolment and insurance to be renewed by 31 January',
+        'Iscrizione e assicurazione $year da rinnovare entro il ${formatDayMonthFull(until)}',
+        '$year enrolment and insurance to be renewed by ${formatDayMonthFull(until)}',
       ),
     RenewalReader.child => tr(
-        'Iscrizione e assicurazione $year di $name da rinnovare entro il 31 gennaio',
-        '$name’s $year enrolment and insurance to be renewed by 31 January',
+        'Iscrizione e assicurazione $year di $name da rinnovare entro il ${formatDayMonthFull(until)}',
+        '$name’s $year enrolment and insurance to be renewed by ${formatDayMonthFull(until)}',
       ),
   };
 }
@@ -90,16 +91,19 @@ String inAppRenewed(int year, String? childName) => childName == null
 String renewalsCount(int count) => count == 1 ? tr('1 persona', '1 person') : tr('$count persone', '$count people');
 
 // The PDF of «Rinnovi»: everyone, renewed or not on the day it is printed, with room to sign.
-String get kRenewalsPdfYes => tr('Sì', 'Yes');
-String get kRenewalsPdfNo => tr('No', 'No');
+String get kRenewalsPdfDate => tr('Data del rinnovo', 'Renewal date');
+String get kRenewalsPdfMissed => tr('Non eseguito', 'Not done');
 String get kRenewalsPdfSignature => tr('Firma', 'Signature');
 
-String _slashed(DateTime day) =>
+String renewalsPdfDay(DateTime day) =>
     '${day.day.toString().padLeft(2, '0')}/${day.month.toString().padLeft(2, '0')}/${day.year}';
 
-String renewedOnColumn(DateTime day) => tr('Rinnovo effettuato al ${_slashed(day)}', 'Renewed as of ${_slashed(day)}');
+// Under the name of whoever did not renew and enrolled anew later that year.
+String enrolledAgain(DateTime day) =>
+    tr('Nuova iscrizione dal ${renewalsPdfDay(day)}', 'New enrolment from ${renewalsPdfDay(day)}');
+
 String renewalsPdfTitle(int year) => tr('Rinnovi $year', 'Renewals $year');
 String renewalsPdfFile(int year, DateTime day) => tr(
-      'Rinnovi $year al ${_slashed(day).replaceAll('/', '-')}.pdf',
-      'Renewals $year as of ${_slashed(day).replaceAll('/', '-')}.pdf',
+      'Rinnovi $year al ${renewalsPdfDay(day).replaceAll('/', '-')}.pdf',
+      'Renewals $year as of ${renewalsPdfDay(day).replaceAll('/', '-')}.pdf',
     );
