@@ -459,6 +459,8 @@ class HistoryRowResponse(BaseModel):
     interleaved: bool = False
     # Annual fees: the day the fee was recorded.
     recorded_on: date | None = None
+    # January's renewal in the family's history: the enrolment with its insurance.
+    with_insurance: bool = False
     # Paid in the app: revoking it refunds it on Stripe.
     in_app_refund: bool = False
     # Paid in part: what the item cost; amount_cents is what was paid.

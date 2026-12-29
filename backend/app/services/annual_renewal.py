@@ -132,6 +132,33 @@ def _refused(code: int, text: Bilingual) -> HTTPException:
     return HTTPException(status_code=code, detail=text.for_request())
 
 
+def renewals_paid(
+    memberships: Sequence[Membership],
+    fees: Sequence[MembershipFee],
+) -> list[tuple[MembershipFee, MembershipFee]]:
+    """Each January's renewal: the year's two fees, paid together."""
+    starts = {row.year: row.start_date for row in memberships}
+    by_kind = {(fee.year, fee.kind): fee for fee in fees if fee.paid_on is not None}
+    found: list[tuple[MembershipFee, MembershipFee]] = []
+
+    for year in sorted(starts):
+        membership = by_kind.get((year, MembershipFeeKindEnum.MEMBERSHIP))
+        insurance = by_kind.get((year, MembershipFeeKindEnum.INSURANCE))
+
+        if (
+            membership is not None
+            and insurance is not None
+            and membership.paid_on is not None
+            and membership.paid_on == insurance.paid_on
+            and membership.paid_on <= last_day(year)
+            and year - 1 in starts
+            and starts[year] == date(year, 1, 1)
+        ):
+            found.append((membership, insurance))
+
+    return found
+
+
 async def renew_year(
     db: AsyncSession,
     tax_code: str,

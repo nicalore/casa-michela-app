@@ -266,6 +266,22 @@ def _fee_row(fee: MembershipFee) -> HistoryRowResponse:
     )
 
 
+# A renewal as one row: of a kind the apps already published can draw too.
+def _renewal_row(
+    membership: MembershipFee,
+    insurance: MembershipFee,
+) -> HistoryRowResponse:
+    return _fee_row(membership).model_copy(
+        update={
+            "amount_cents": membership.cash_cents + insurance.cash_cents,
+            "whole_cents": None,
+            "fee_id": None,
+            "in_app_refund": False,
+            "with_insurance": True,
+        },
+    )
+
+
 # Every day of each kind of row: a row whose span holds another's lesson names
 # its days instead.
 def _kind_days(rows: list[HistoryRowResponse]) -> dict[str, set[date]]:
@@ -482,7 +498,8 @@ async def _annual_renewal(
     )
 
 
-# Without the fees: the family's «Pagamenti», whose fees are on «Iscrizioni».
+# Without the fees: the family's «Pagamenti», whose fees are on «Iscrizioni», but for
+# January's renewal, paid on either.
 async def _response(
     db: AsyncSession,
     member: Member,
@@ -492,7 +509,8 @@ async def _response(
     student = await db.get(Student, member.tax_code) is not None
     blocked = await bookings_block.blocked_at(db, member.tax_code) if student else None
     paying = await online_payments.paying(db, member.tax_code, now_in_rome())
-    fees = await member_fees(db, member.tax_code) if with_fees else []
+    all_fees = await member_fees(db, member.tax_code)
+    fees = all_fees if with_fees else []
     balances = [
         balance
         for balance in await member_balances(db, member.tax_code)
@@ -534,6 +552,16 @@ async def _response(
         else member.payment_method_other
     )
     rows = [_history_row(row) for row in found.history] if found is not None else []
+
+    if not with_fees:
+        rows += [
+            _renewal_row(membership, insurance)
+            for membership, insurance in annual_renewal.renewals_paid(
+                member.memberships,
+                all_fees,
+            )
+        ]
+
     paid_rows = [row for row in found.history if row.payment] if found else []
     history = _interleaved(
         _with_balances(
@@ -558,7 +586,7 @@ async def _response(
     opening = found.opening if found is not None else None
     opening_day = found.opening_day if found is not None else None
     weekend_rate = found.rates.weekend_online_cents if found is not None else None
-    renewal = await _annual_renewal(db, member) if with_fees else None
+    renewal = await _annual_renewal(db, member)
     bookable = bookings_block.lessons_in_order(
         payment,
         balances,

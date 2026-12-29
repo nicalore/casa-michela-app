@@ -3,6 +3,7 @@ import '../../../core/utils/money.dart';
 import '../../../core/utils/week_range.dart';
 import '../../association/tabs/tariffs/tariffs_strings.dart' show kInsuranceFee, kMembershipFee;
 import '../models/student_payments_item.dart';
+import 'renewal_strings.dart' show renewalItemTitle;
 
 String get kPaymentsSection => tr('Pagamenti', 'Payments');
 
@@ -691,6 +692,11 @@ String feeDueSince(DateTime day) => tr('Dovuta ${fromDayInSentence(day)}', 'Due 
 // An annual fee and its membership year, as the creation wizard names it.
 String annualFeeTitle(PaymentHistoryRow row)
 {
+  if (row.year case final int year when row.withInsurance)
+  {
+    return renewalItemTitle(year);
+  }
+
   final String name = row.kind == 'MEMBERSHIP_FEE' ? kMembershipFee : kInsuranceFee;
 
   return '$name ${row.year ?? ''}'.trim();

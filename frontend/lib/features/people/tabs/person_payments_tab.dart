@@ -346,7 +346,7 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
     );
   }
 
-  // January's renewal, by the administrator in its window: the family and the member pay it on «Iscrizioni».
+  // January's renewal, by the administrator in its window: a family pays it with its «PAGA».
   void _renewEnrolment(StudentPaymentsItem payments)
   {
     _openFresh(
@@ -762,6 +762,9 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
     final bool exportAlone = !own && dense && !tariffActions && payments.history.isNotEmpty;
     final AnnualRenewalItem? renewal = payments.renewal;
 
+    // The card under the renewal, whose «PAGA» pays a family's renewal too.
+    final bool payable = payments.tariffToAgree || payments.openingPending || payments.state != null;
+
     final List<Widget> blocks = [
       // The pupil's tariff, none while it is to be agreed; each payment says its own method.
       if (payments.student && !payments.tariffToAgree)
@@ -790,7 +793,11 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
       // January: the new year's fees, under the tariff and its buttons, right above the state.
       if (renewal != null) ...[
         SizedBox(height: gap),
-        _RenewalCard(renewal: renewal, metrics: metrics, onPressed: () => _renewEnrolment(payments)),
+        _RenewalCard(
+          renewal: renewal,
+          metrics: metrics,
+          onPressed: own ? (payable ? null : () => _settle(payments)) : () => _renewEnrolment(payments),
+        ),
       ],
       if (payments.tariffToAgree) ...[
         SizedBox(height: gap),
@@ -840,7 +847,8 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
         ),
         ..._history(payments, gap),
       ]
-      else if (!payments.student) ...[
+      // No tariff yet: a renewal paid still shows.
+      else if (!payments.student || payments.history.isNotEmpty) ...[
         ..._history(payments, gap),
       ],
     ];
@@ -1242,7 +1250,9 @@ class _RenewalCard extends StatelessWidget
 {
   final AnnualRenewalItem renewal;
   final _Metrics metrics;
-  final VoidCallback onPressed;
+
+  // Null: told alone, paid from the card below.
+  final VoidCallback? onPressed;
 
   const _RenewalCard({required this.renewal, required this.metrics, required this.onPressed});
 
@@ -1252,7 +1262,10 @@ class _RenewalCard extends StatelessWidget
     return _Card(
       metrics: metrics,
       child: _WithActions(
-        actions: [tabActionButton(label: kPayLabel, icon: Icons.payments_outlined, onPressed: onPressed)],
+        actions: [
+          if (onPressed case final VoidCallback onPressed)
+            tabActionButton(label: kPayLabel, icon: Icons.payments_outlined, onPressed: onPressed),
+        ],
         child: Row(
           children: [
             Container(

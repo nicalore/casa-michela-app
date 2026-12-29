@@ -284,6 +284,9 @@ class PaymentHistoryRow
   // Annual fees: the day the fee was recorded.
   final DateTime? recordedOn;
 
+  // January's renewal in the family's history: the enrolment with its insurance, one row.
+  final bool withInsurance;
+
   // A lesson of another row of its kind falls between its first and last day.
   final bool interleaved;
 
@@ -324,6 +327,7 @@ class PaymentHistoryRow
     this.year,
     this.feeId,
     this.recordedOn,
+    this.withInsurance = false,
     this.interleaved = false,
     this.paymentId,
     this.refundsInApp = false,
@@ -418,6 +422,7 @@ class PaymentHistoryRow
       year: json['year'] as int?,
       feeId: json['fee_id'] as int?,
       recordedOn: json['recorded_on'] == null ? null : DateTime.parse(json['recorded_on'] as String),
+      withInsurance: json['with_insurance'] as bool? ?? false,
       interleaved: json['interleaved'] as bool? ?? false,
       paymentId: json['payment_id'] as int?,
       refundsInApp: json['in_app_refund'] as bool? ?? false,
