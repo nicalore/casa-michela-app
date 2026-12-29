@@ -369,6 +369,9 @@ class BandScheduleField<T> extends StatelessWidget
 
   final BandScheduleTour? tour;
 
+  // Under an open band's hours.
+  final Widget? Function(TimeBucket bucket)? below;
+
   const BandScheduleField({
     super.key,
     required this.schedule,
@@ -383,6 +386,7 @@ class BandScheduleField<T> extends StatelessWidget
     this.bands,
     this.fixed = false,
     this.tour,
+    this.below,
   });
 
   void _report(void Function() change)
@@ -468,6 +472,7 @@ class BandScheduleField<T> extends StatelessWidget
             onTap: () => _report(() => schedule.addStretch(bucket, window)),
           ),
         ],
+        ?below?.call(bucket),
       ],
     );
   }

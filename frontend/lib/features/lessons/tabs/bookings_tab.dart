@@ -22,6 +22,7 @@ import '../../people/models/person_item.dart';
 import '../models/booking_summary_item.dart';
 import '../models/presence_group.dart';
 import '../models/presence_item.dart';
+import '../models/subject_request.dart';
 import '../utils/booking_window.dart';
 import '../utils/opening_window.dart';
 import '../widgets/band_note_parts.dart';
@@ -336,16 +337,18 @@ class _BookingsTabState extends State<BookingsTab>
     );
   }
 
-  void _showPresenceWizard({
+  // True once an edit is saved.
+  Future<bool> _showPresenceWizard({
     PresenceItem? presence,
     String? onlyMode,
     TimeBucket? band,
     bool openOnSubjects = false,
     bool onlyFreeBands = false,
     SubjectChange? changing,
-  })
+    SubjectRequestDraft? carried,
+  }) async
   {
-    showBlurredDialog(
+    final bool? saved = await showBlurredDialog<bool>(
       context: context,
       barrierLabel: 'RequestWizard',
       builder: (context) => PresenceWizardDialog(
@@ -369,8 +372,12 @@ class _BookingsTabState extends State<BookingsTab>
         onReplaceLessonRequest: widget.onReplaceLessonRequest,
         changing: changing?.booking,
         onChangeSubject: changing?.save,
+        hoursOnly: carried != null,
+        carried: carried,
       ),
     );
+
+    return saved ?? false;
   }
 
   @override
@@ -471,13 +478,15 @@ class _BookingsTabState extends State<BookingsTab>
       studyPrograms: widget.studyPrograms,
       teachers: widget.teachers,
       openingDays: widget.openingDays,
-      onEditMode: (mode, {TimeBucket? subjectsOf, bool freeBands = false, SubjectChange? changing}) => _showPresenceWizard(
+      onEditMode: (mode, {TimeBucket? subjectsOf, bool freeBands = false, SubjectChange? changing, SubjectRequestDraft? hoursWith}) =>
+          _showPresenceWizard(
         presence: follow.value.first,
         onlyMode: mode,
-        band: subjectsOf,
+        band: subjectsOf ?? hoursWith?.band,
         openOnSubjects: subjectsOf != null,
         onlyFreeBands: freeBands,
         changing: changing,
+        carried: hoursWith,
       ),
       onDelete: () => widget.onDeleteGroup(follow.value.slots),
       onDeleteMode: (mode) => _deleteMode(follow.value, mode),

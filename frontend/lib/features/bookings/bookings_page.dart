@@ -42,6 +42,7 @@ import '../lessons/models/presence_item.dart';
 import '../lessons/models/subject_request.dart';
 import '../lessons/utils/booking_window.dart';
 import '../lessons/utils/booking_wizard_strings.dart' show BookingPupil;
+import '../lessons/utils/lesson_lengths.dart' show hoursCanGrow;
 import '../lessons/utils/opening_window.dart';
 import '../lessons/utils/study_program_lookup.dart';
 import '../lessons/widgets/band_note_parts.dart';
@@ -566,7 +567,8 @@ class _BookingsPageState extends State<BookingsPage>
     );
   }
 
-  void _showWizard(
+  // True once saved.
+  Future<bool> _showWizard(
     DateTime day,
     BookingLane lane,
     String mode, {
@@ -575,9 +577,10 @@ class _BookingsPageState extends State<BookingsPage>
     TimeBucket? band,
     bool onlyFreeBands = false,
     ({BookingSummaryItem booking, Future<bool> Function(SubjectRequestDraft draft) save})? changing,
-  })
+    SubjectRequestDraft? carried,
+  }) async
   {
-    showBlurredDialog(
+    final bool? saved = await showBlurredDialog<bool>(
       context: context,
       barrierLabel: 'PresenceWizard',
       builder: (context) => PresenceWizardDialog(
@@ -604,8 +607,11 @@ class _BookingsPageState extends State<BookingsPage>
         onReplaceLessonRequest: _executeReplaceLessonRequest,
         changing: changing?.booking,
         onChangeSubject: changing?.save,
+        carried: carried,
       ),
     );
+
+    return saved ?? false;
   }
 
   BookingMovePlanner get _planner => BookingMovePlanner(openingDays: _openingDays, presences: _presences, now: _now);
@@ -678,6 +684,7 @@ class _BookingsPageState extends State<BookingsPage>
     // The catalogue comes already vetted by the server.
     final teachers = askableTeachers(_teachers, group.notPreferredTeacherTaxCodes);
     final offered = {for (final teacher in teachers) teacher.fiscalCode};
+    final TimeBucket? band = bucketFor(slot.startTime);
 
     // The picker shows only these, so drop the rest from the draft or they could never be removed.
     showBlurredDialog(
@@ -685,7 +692,7 @@ class _BookingsPageState extends State<BookingsPage>
       barrierLabel: 'SubjectRequestWizard',
       builder: (context) => SubjectRequestWizard(
         mode: slot.mode,
-        draft: _draftOf(existing, band: bucketFor(slot.startTime))..preferredTeacherTaxCodes.retainWhere(offered.contains),
+        draft: _draftOf(existing, band: band)..preferredTeacherTaxCodes.retainWhere(offered.contains),
         ministrySubjects: _offeredSubjectsFor(lane.pupil),
         teachers: teachers,
         studentStudyProgramId: currentStudyProgramId(lane.pupil),
@@ -695,10 +702,13 @@ class _BookingsPageState extends State<BookingsPage>
         isEditing: true,
         // The wizard counts [existing] itself; a booked lesson changes band only by moving.
         bands: [
-          for (final offer in groupBandOffers(group, slot.mode, skip: existing, isOpen: (band) => !haveBookingsClosed(group.date, band, _now)))
-            if (offer.band == bucketFor(slot.startTime)) offer,
+          for (final offer in groupBandOffers(group, slot.mode, skip: existing, isOpen: (other) => !haveBookingsClosed(group.date, other, _now)))
+            if (offer.band == band) offer,
         ],
         toured: true,
+        onEditHours: hoursCanGrow(_openingDays, group, slot.mode, band)
+            ? (draft) => _showWizard(group.date, lane, slot.mode, hoursOnly: true, band: band, carried: draft)
+            : null,
         onSave: (draft) => _writeLesson(group, slot, existing, draft),
       ),
     );

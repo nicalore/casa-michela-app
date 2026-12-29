@@ -31,6 +31,7 @@ import '../../../features/lessons/models/presence_group.dart';
 import '../../../features/lessons/models/presence_item.dart';
 import '../../../features/lessons/models/subject_request.dart';
 import '../../../features/lessons/utils/booking_window.dart';
+import '../../../features/lessons/utils/lesson_lengths.dart' show hoursCanGrow;
 import '../../../features/lessons/utils/opening_window.dart';
 import '../../../features/lessons/utils/study_program_lookup.dart';
 import '../../../features/lessons/widgets/calendar_lesson_block.dart';
@@ -544,6 +545,7 @@ class _MobileBookingsPageState extends State<MobileBookingsPage>
     bool onlyFreeBands = false,
     BookingSummaryItem? changing,
     Future<bool> Function(SubjectRequestDraft draft)? onChangeSubject,
+    SubjectRequestDraft? carried,
   }) async
   {
     final MobileBookingDraft draft = MobileBookingDraft(
@@ -557,6 +559,7 @@ class _MobileBookingsPageState extends State<MobileBookingsPage>
       day: day.date,
       existing: day.group?.first,
       changing: changing,
+      carried: carried,
       hoursOnly: hoursOnly,
       subjectsOnly: openOnSubjects,
       band: band,
@@ -932,6 +935,9 @@ class _MobileBookingsPageState extends State<MobileBookingsPage>
           if (offer.band == band) offer,
       ],
       tourFor: _tourFor,
+      onEditHours: hoursCanGrow(_openingDays, group, mode, band)
+          ? (page, draft) => _openWizard(day, pupil, mode, from: page, hoursOnly: true, band: band, carried: draft)
+          : null,
     );
 
     final bool saved = await showMobileSubjectSheet(

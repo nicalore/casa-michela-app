@@ -8,6 +8,7 @@ import '../../../core/language/app_language.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_colours.dart';
 import '../../../features/lessons/utils/booking_window.dart';
+import '../../../shared/widgets/unfolding_parts.dart';
 import '../../../shared/widgets/whole_words.dart';
 import '../mobile_line_breaks.dart';
 import '../mobile_palette.dart';
@@ -404,12 +405,12 @@ class _MobileStepPagerState extends State<MobileStepPager>
 
           return SizedBox(height: ui.lerpDouble(from, to, page - low), child: child);
         },
-        child: _buildPages(),
+        child: _buildPages(constraints.maxHeight),
       ),
     );
   }
 
-  Widget _buildPages()
+  Widget _buildPages(double room)
   {
     final List<String> keys = widget.keys;
 
@@ -430,11 +431,14 @@ class _MobileStepPagerState extends State<MobileStepPager>
         key: PageStorageKey(keys[index]),
         child: MobileHeightReporter(
           onHeight: (height) => _measured(keys[index], height),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(MobileSheet.sidePadding, 20, MobileSheet.sidePadding, 6),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: widget.pageBuilder(index),
+          child: UnfoldingRoom(
+            atMost: room,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(MobileSheet.sidePadding, 20, MobileSheet.sidePadding, 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: widget.pageBuilder(index),
+              ),
             ),
           ),
         ),

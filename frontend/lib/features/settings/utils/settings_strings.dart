@@ -265,7 +265,7 @@ String get kCookieTitle => tr('Cookie policy', 'Cookie policy');
 
 String get kDocumentOpenFailed => tr('Non è stato possibile aprire il documento.', "Couldn't open the document.");
 
-const String kAppVersion = '1.1.1';
+const String kAppVersion = '1.2.0';
 
 String appCredits(int year) => '${appCopyright(year)}\n$kAppVersionLabel';
 

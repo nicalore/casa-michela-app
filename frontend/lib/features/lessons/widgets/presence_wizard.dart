@@ -20,6 +20,7 @@ import '../../../shared/widgets/desktop_tour.dart';
 import '../../../shared/widgets/dialog_components.dart';
 import '../../../shared/widgets/scroll_edge_fade.dart';
 import '../../../shared/widgets/snackbar.dart';
+import '../../../shared/widgets/unfolding_parts.dart';
 import '../../association/models/association_subject_item.dart';
 import '../../association/models/ministry_subject_item.dart';
 import '../../association/models/opening_day_item.dart';
@@ -36,12 +37,14 @@ import '../models/presence_item.dart';
 import '../models/subject_request.dart';
 import '../utils/booking_window.dart';
 import '../utils/booking_wizard_strings.dart';
+import '../utils/lesson_lengths.dart';
 import '../utils/opening_window.dart';
 import '../utils/study_program_lookup.dart';
 import '../utils/subject_change.dart';
 import '../utils/subject_search.dart';
 import 'band_schedule.dart';
 import 'lesson_day_field.dart';
+import 'lesson_lengths_field.dart';
 import 'lessons_form_fields.dart';
 import 'subject_pick_row.dart';
 import 'subject_request_tile.dart' show ministrySubjectName;
@@ -127,6 +130,9 @@ class PresenceWizardDialog extends StatefulWidget
   // Subjects whose lesson has begun: sent back as they are, never edited.
   final Set<int> begunBookingIds;
 
+  // A stored lesson as changed in its own window, saved with the hours.
+  final SubjectRequestDraft? carried;
+
   final Future<bool> Function(String studentTaxCode, DateTime date, List<Map<String, dynamic>> modes, Function(String) onError) onCreateLessonRequest;
 
   final Future<bool> Function(String studentTaxCode, DateTime date, List<Map<String, dynamic>> modes, Function(String) onError) onReplaceLessonRequest;
@@ -157,6 +163,7 @@ class PresenceWizardDialog extends StatefulWidget
     this.band,
     this.onlyFreeBands = false,
     this.begunBookingIds = const {},
+    this.carried,
     required this.onCreateLessonRequest,
     required this.onReplaceLessonRequest,
     this.changing,
@@ -231,6 +238,11 @@ class PresenceWizardDialogState extends State<PresenceWizardDialog>
 
   // The changed subject written: the window goes with the lesson's.
   bool _changed = false;
+
+  final FoundLengths _foundLengths = FoundLengths();
+
+  // Each band's minutes when its slider was taken; the lessons below follow at the release, so the window stays still.
+  Map<TimeBucket, int>? _heldMinutes;
 
   final Map<SubjectRequestDraft, TextEditingController> _topicControllers = {};
   final Map<SubjectRequestDraft, TextEditingController> _notesControllers = {};
@@ -704,6 +716,13 @@ class PresenceWizardDialogState extends State<PresenceWizardDialog>
           continue;
         }
 
+        if (widget.carried case final SubjectRequestDraft carried when carried.existing?.id == booking.id)
+        {
+          requests.add(carried.copy());
+
+          continue;
+        }
+
         requests.add(SubjectRequestDraft.fromBooking(
           booking,
           ministrySubjectName: ministrySubjectName(
@@ -1098,6 +1117,11 @@ class PresenceWizardDialogState extends State<PresenceWizardDialog>
             continue;
           }
 
+          if (_lengthsIn(group, mode, band)?.refusal case final String refusal)
+          {
+            return refusal;
+          }
+
           return hours.bands.length > 1
               ? bandStayExceeded(band, days, isSelf: _isSelf, whose: _whose)
               : stayExceeded(days, isSelf: _isSelf, whose: _whose);
@@ -1252,7 +1276,7 @@ class PresenceWizardDialogState extends State<PresenceWizardDialog>
 
     if (_isEditing || _isOwn)
     {
-      Navigator.of(context).pop();
+      Navigator.of(context).pop(true);
     }
     else
     {
@@ -1436,26 +1460,122 @@ class PresenceWizardDialogState extends State<PresenceWizardDialog>
         if (!open)
           _buildHint(modeShutAllDay(mode))
         else ...[
-          BandScheduleField<PresenceItem>(
-            schedule: _answersOf(group).hours[mode]!,
-            bands: _scopeBands,
-            windowFor: (bucket) => _windowFor(group, mode, bucket),
-            offLabel: kNotPresent,
-            minimumMinutes: kMinimumBandMinutes,
-            disabledLabelFor: (bucket) => _shutLabelFor(group, mode, bucket),
-            frozen: _isEditing ? _frozen[mode]! : const {},
-            onChanged: ()
-            {
-              setState(_dropSubjectsWithoutHours);
-              _tellHours();
-              _startToursSoon();
-            },
-            tour: _toured
-                ? (yesNo: kTourBookingsSwitch, hours: kTourBookingsHours, add: kTourBookingsHoursAdd, bin: kTourBookingsHoursBin)
-                : null,
+          Listener(
+            onPointerDown: (_) => _heldMinutes = _minutesNow(group, mode),
+            onPointerUp: (_) => _releaseHours(group, mode),
+            onPointerCancel: (_) => _releaseHours(group, mode),
+            child: BandScheduleField<PresenceItem>(
+              schedule: _answersOf(group).hours[mode]!,
+              bands: _scopeBands,
+              windowFor: (bucket) => _windowFor(group, mode, bucket),
+              offLabel: kNotPresent,
+              minimumMinutes: kMinimumBandMinutes,
+              disabledLabelFor: (bucket) => _shutLabelFor(group, mode, bucket),
+              frozen: _isEditing ? _frozen[mode]! : const {},
+              below: (band) => _buildLengths(group, mode, band),
+              onChanged: ()
+              {
+                setState(()
+                {
+                  _dropSubjectsWithoutHours();
+
+                  if (_heldMinutes == null)
+                  {
+                    _followHours(group, mode);
+                  }
+                });
+                _tellHours();
+                _startToursSoon();
+              },
+              tour: _toured
+                  ? (yesNo: kTourBookingsSwitch, hours: kTourBookingsHours, add: kTourBookingsHoursAdd, bin: kTourBookingsHoursBin)
+                  : null,
+            ),
           ),
         ],
       ],
+    );
+  }
+
+  Map<TimeBucket, int> _minutesNow(_DayGroup group, String mode)
+  {
+    return {for (final band in TimeBucket.values) band: _answersOf(group).hours[mode]!.minutesIn(band)};
+  }
+
+  void _followHours(_DayGroup group, String mode)
+  {
+    for (final band in TimeBucket.values)
+    {
+      _lengthsIn(group, mode, band)?.follow();
+    }
+  }
+
+  void _releaseHours(_DayGroup group, String mode)
+  {
+    if (mounted && _heldMinutes != null)
+    {
+      setState(()
+      {
+        _heldMinutes = null;
+        _followHours(group, mode);
+      });
+    }
+  }
+
+  int _storedMinutes(String mode, TimeBucket band)
+  {
+    return _seenRows
+        .where((presence) =>
+            presence.studentTaxCode == _selectedStudentTaxCode &&
+            presence.mode == mode &&
+            isSameDate(presence.date, _editedGroup.days.single) &&
+            bucketFor(presence.startTime) == band)
+        .fold(0, (sum, presence) => sum + minutesOfTimeOfDay(presence.endTime) - minutesOfTimeOfDay(presence.startTime));
+  }
+
+  // Null for a band with no lesson booked before: its hours are still being asked.
+  // [total]: the hours to go by, when not those of now.
+  LessonLengths? _lengthsIn(_DayGroup group, String mode, TimeBucket band, {int? total})
+  {
+    final List<SubjectRequestDraft> lessons = [
+      for (final request in _answersOf(group).requests[mode]!) if (request.band == band) request,
+    ];
+
+    if (!_isEditing || !lessons.any((lesson) => lesson.existing != null))
+    {
+      return null;
+    }
+
+    final bool over = _isOver(group, mode, band);
+
+    return LessonLengths(
+      lessons: lessons,
+      isFixed: (lesson) => over || widget.begunBookingIds.contains(lesson.existing?.id),
+      found: _foundLengths,
+      total: total ?? _answersOf(group).hours[mode]!.minutesIn(band),
+      before: _storedMinutes(mode, band),
+    );
+  }
+
+  Widget? _buildLengths(_DayGroup group, String mode, TimeBucket band)
+  {
+    final LessonLengths? lengths = _lengthsIn(group, mode, band, total: _heldMinutes?[band]);
+
+    if (lengths == null)
+    {
+      return null;
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(top: 18),
+      padding: const EdgeInsets.only(top: 16),
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: AppTheme.trialLine))),
+      child: LessonLengthsField(
+        lengths: lengths,
+        ministrySubjects: widget.ministrySubjects,
+        overStay: durationOverStay(mode: mode, isSelf: _isSelf, name: _selectedStudent?.firstName),
+        onPicked: (lesson, minutes) => setState(() => lesson.duration = minutes),
+      ),
     );
   }
 
@@ -2219,7 +2339,7 @@ class PresenceWizardDialogState extends State<PresenceWizardDialog>
           ? _buildFixedFacts()
           : (_isOwn ? _buildOwnWho() : _buildWho()),
       _Step.modes => _buildModesCard(card.group!),
-      _Step.hours => _buildHours(card.group!, card.mode!),
+      _Step.hours => UnfoldingRoom(child: _buildHours(card.group!, card.mode!)),
       _Step.subjects => _buildSubjectsCard(card.group!, card.mode!, card.band!),
     };
   }

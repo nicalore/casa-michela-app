@@ -15,6 +15,7 @@ import '../../../features/lessons/models/presence_item.dart';
 import '../../../features/lessons/models/subject_request.dart';
 import '../../../features/lessons/utils/booking_window.dart';
 import '../../../features/lessons/utils/booking_wizard_strings.dart';
+import '../../../features/lessons/utils/lesson_lengths.dart';
 import '../../../features/lessons/utils/opening_window.dart';
 import '../../../features/lessons/widgets/band_schedule.dart';
 import '../../../features/lessons/widgets/subject_request_tile.dart' show ministrySubjectName;
@@ -67,6 +68,8 @@ class MobileBookingDraft
   // A booked lesson whose subject is being changed: out of its band, its time free for the new one.
   final BookingSummaryItem? changing;
 
+  final FoundLengths _foundLengths = FoundLengths();
+
   Set<DateTime> _days = {};
 
   // Keyed by opening signature, so answers survive adding or removing days.
@@ -96,6 +99,8 @@ class MobileBookingDraft
     required DateTime day,
     this.existing,
     this.changing,
+    // A stored lesson as changed in its own window, saved with the hours.
+    SubjectRequestDraft? carried,
     this.isSelf = false,
     this.hoursOnly = false,
     this.subjectsOnly = false,
@@ -157,6 +162,13 @@ class MobileBookingDraft
       {
         if (booking.id == changing?.id)
         {
+          continue;
+        }
+
+        if (carried != null && carried.existing?.id == booking.id)
+        {
+          requestsOf(group).add(carried.copy());
+
           continue;
         }
 
@@ -404,6 +416,52 @@ class MobileBookingDraft
     }
   }
 
+  int _storedMinutes(TimeBucket band)
+  {
+    return presences
+        .where((presence) =>
+            presence.studentTaxCode == pupil.fiscalCode &&
+            presence.mode == mode &&
+            isPicked(presence.date) &&
+            bucketFor(presence.startTime) == band)
+        .fold(0, (sum, presence) => sum + minutesOfTimeOfDay(presence.endTime) - minutesOfTimeOfDay(presence.startTime));
+  }
+
+  // Null for a band with no lesson booked before: its hours are still being asked.
+  // [total]: the hours to go by, when not those of now.
+  LessonLengths? lengthsIn(MobileBookingGroup group, TimeBucket band, {int? total})
+  {
+    final List<SubjectRequestDraft> lessons = [
+      for (final request in requestsOf(group)) if (request.band == band) request,
+    ];
+
+    if (!isEditing || !lessons.any((lesson) => lesson.existing != null))
+    {
+      return null;
+    }
+
+    return LessonLengths(
+      lessons: lessons,
+      // A band closes before it begins.
+      isFixed: (_) => false,
+      found: _foundLengths,
+      total: total ?? hoursOf(group).minutesIn(band),
+      before: _storedMinutes(band),
+    );
+  }
+
+  // Once the hours of some band rest where they were moved.
+  void followHours()
+  {
+    for (final group in groups)
+    {
+      for (final band in bands)
+      {
+        lengthsIn(group, band)?.follow();
+      }
+    }
+  }
+
   void dropRequest(MobileBookingGroup group, int index)
   {
     requestsOf(group).removeAt(index);
@@ -586,6 +644,11 @@ class MobileBookingDraft
         if (minutesAsked(group, band: band) <= hours.minutesIn(band))
         {
           continue;
+        }
+
+        if (lengthsIn(group, band)?.refusal case final String refusal)
+        {
+          return refusal;
         }
 
         return hours.bands.length > 1

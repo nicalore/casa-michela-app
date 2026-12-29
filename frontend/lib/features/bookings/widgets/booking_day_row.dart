@@ -21,7 +21,7 @@ import '../../people/models/person_item.dart';
 import '../../lessons/models/booking_summary_item.dart';
 import '../../lessons/models/presence_group.dart';
 import '../../lessons/models/presence_item.dart';
-import '../../lessons/utils/booking_wizard_strings.dart' show bandNoteAction, kChangeSubjectLabel, kDeleteBandNote;
+import '../../lessons/utils/booking_wizard_strings.dart' show bandNoteAction, kChangeSubjectLabel, kDeleteBandNote, kEditHoursLabel;
 import '../../lessons/utils/opening_window.dart';
 import '../../lessons/utils/subject_change.dart';
 import '../../lessons/widgets/band_note_parts.dart';
@@ -1381,7 +1381,7 @@ class _ModeBlockState extends State<_ModeBlock>
           litBy: _actionsTour,
           icon: Icons.schedule_rounded,
           color: AppTheme.trialTealDeepText,
-          tooltip: tr('Modifica gli orari', 'Edit the hours'),
+          tooltip: kEditHoursLabel,
           onTap: widget.onEditHours,
         ),
         const SizedBox(width: 2),

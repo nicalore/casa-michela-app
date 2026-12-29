@@ -18,11 +18,13 @@ import '../../../../features/lessons/models/booking_summary_item.dart';
 import '../../../../features/lessons/models/presence_item.dart';
 import '../../../../features/lessons/models/subject_request.dart';
 import '../../../../features/lessons/utils/booking_wizard_strings.dart';
+import '../../../../features/lessons/utils/lesson_lengths.dart';
 import '../../../../features/lessons/utils/opening_window.dart';
 import '../../../../features/lessons/utils/study_program_lookup.dart';
 import '../../../../features/lessons/utils/subject_change.dart';
 import '../../../../features/lessons/utils/subject_search.dart';
 import '../../../../features/people/models/person_item.dart';
+import '../../../../shared/widgets/folding_switcher.dart';
 import '../../../../services/api_service.dart';
 import '../../../shared/widgets/mobile_band_editor.dart';
 import '../../../shared/widgets/mobile_choice_chips.dart';
@@ -39,6 +41,7 @@ import '../../../shared/widgets/mobile_wizard_parts.dart';
 import '../mobile_booking_draft.dart';
 import '../mobile_bookings_tour.dart';
 import 'mobile_booking_parts.dart';
+import 'mobile_lesson_lengths.dart';
 import 'mobile_subject_flow.dart';
 
 const Duration _turn = Duration(milliseconds: 340);
@@ -52,6 +55,9 @@ const double _settled = 0.001;
 
 // A tour counts the hours as changed once they rest this long.
 const Duration _hoursRest = Duration(milliseconds: 700);
+
+// The lessons under the hours follow them once they rest this long, so nothing moves under a tapping thumb.
+const Duration _lengthsRest = Duration(milliseconds: 500);
 
 const EdgeInsets _tourDaysInflate = EdgeInsets.fromLTRB(8, -6, 8, 8);
 const double _tourDaysRadius = 18;
@@ -141,6 +147,11 @@ class _WizardState extends State<_Wizard>
   final BookingWizardTourPulse _tourPulse = BookingWizardTourPulse();
   Timer? _hoursQuiet;
 
+  Timer? _lengthsQuiet;
+
+  // Each band's minutes when its hours last rested: its lessons go by these.
+  final Map<TimeBucket, int> _rested = {};
+
   MobileBookingDraft get _draft => widget.draft;
 
   MobileBookingCatalogue get _catalogue => widget.catalogue;
@@ -152,6 +163,7 @@ class _WizardState extends State<_Wizard>
   {
     super.initState();
     _opened = _draft.fingerprint;
+    _restHours();
 
     if (widget.tourFor != null)
     {
@@ -165,6 +177,7 @@ class _WizardState extends State<_Wizard>
   void dispose()
   {
     _hoursQuiet?.cancel();
+    _lengthsQuiet?.cancel();
     mobileTourChanges.removeListener(_tourLater);
     _pages.dispose();
 
@@ -290,8 +303,42 @@ class _WizardState extends State<_Wizard>
     _tourLater();
   }
 
+  void _restHours()
+  {
+    _lengthsQuiet?.cancel();
+
+    if (_draft.isEditing)
+    {
+      _draft.followHours();
+
+      final MobileBookingGroup group = _draft.groups.single;
+
+      for (final band in _draft.bands)
+      {
+        _rested[band] = _draft.hoursOf(group).minutesIn(band);
+      }
+    }
+  }
+
+  void _onHours()
+  {
+    setState(_draft.dropRequestsWithoutHours);
+
+    if (_draft.isEditing)
+    {
+      _lengthsQuiet?.cancel();
+      _lengthsQuiet = Timer(_lengthsRest, () => setState(_restHours));
+    }
+  }
+
   void _onBandUsed(MobileBandPart part)
   {
+    // Only the hours are tapped in a row; the rest moves the band at once.
+    if (part != MobileBandPart.hours)
+    {
+      setState(_restHours);
+    }
+
     switch (part)
     {
       case MobileBandPart.hours:
@@ -418,6 +465,8 @@ class _WizardState extends State<_Wizard>
       return;
     }
 
+    setState(_restHours);
+
     final String? problem = _draft.problem;
 
     if (problem != null)
@@ -515,7 +564,7 @@ class _WizardState extends State<_Wizard>
           shutLabel: _draft.shutLabelFor(group, bucket),
           held: _draft.isEditing ? _draft.frozen[bucket]! : const [],
           offLabel: kNotPresent,
-          onChanged: () => setState(_draft.dropRequestsWithoutHours),
+          onChanged: _onHours,
           tour: MobileBandTour(
             yesNo: bookingWizardTourTarget(BookingWizardMark.yesNo, page),
             hours: bookingWizardTourTarget(BookingWizardMark.hours, page),
@@ -524,8 +573,30 @@ class _WizardState extends State<_Wizard>
             onUsed: _onBandUsed,
           ),
         ),
+        _buildLengths(group, bucket),
       ],
     ];
+  }
+
+  Widget _buildLengths(MobileBookingGroup group, TimeBucket band)
+  {
+    final LessonLengths? lengths = _draft.lengthsIn(group, band, total: _rested[band]);
+
+    return FoldingSwitcher(
+      shadowRoom: MobileLessonLengths.shadowRoom,
+      child: lengths == null
+          ? null
+          : Padding(
+              key: const ValueKey('lengths'),
+              padding: const EdgeInsets.only(top: 12),
+              child: MobileLessonLengths(
+                lengths: lengths,
+                ministrySubjects: _catalogue.ministrySubjects,
+                overStay: durationOverStay(mode: _draft.mode, isSelf: _draft.isSelf, name: _pupil.firstName),
+                onPicked: (lesson, minutes) => setState(() => lesson.duration = minutes),
+              ),
+            ),
+    );
   }
 
   List<MinistrySubjectItem> get _programmeSubjects

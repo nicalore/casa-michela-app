@@ -39,7 +39,8 @@ import 'person_avatar.dart';
 import 'subject_request_tile.dart';
 import 'subject_request_wizard.dart';
 import '../utils/booking_window.dart';
-import '../utils/booking_wizard_strings.dart' show bandNoteAction, kDeleteBandNote;
+import '../utils/booking_wizard_strings.dart' show bandNoteAction, kDeleteBandNote, kEditHoursLabel;
+import '../utils/lesson_lengths.dart' show hoursCanGrow;
 import '../utils/opening_window.dart';
 
 const double _dialogButtonHeight = 52;
@@ -60,7 +61,14 @@ String _timeRangeLabel(PresenceItem presence)
 // A wizard over the details for one mode: all its hours, [subjectsOf]'s new subjects, or with [freeBands] the free bands.
 // With [changing], [subjectsOf]'s subjects in place of that booking's, written by its [SubjectChange.save].
 typedef SubjectChange = ({BookingSummaryItem booking, Future<bool> Function(SubjectRequestDraft draft) save});
-typedef RequestModeEditor = void Function(String mode, {TimeBucket? subjectsOf, bool freeBands, SubjectChange? changing});
+// With [hoursWith], the hours of that lesson's band alone, saved with the lesson as it stands there.
+typedef RequestModeEditor = Future<bool> Function(
+  String mode, {
+  TimeBucket? subjectsOf,
+  bool freeBands,
+  SubjectChange? changing,
+  SubjectRequestDraft? hoursWith,
+});
 
 class PresenceCard extends StatefulWidget
 {
@@ -834,7 +842,7 @@ class _RequestDetailsDialogContentState extends State<_RequestDetailsDialogConte
     }
 
     return [
-      _buildModeAction(Icons.schedule_rounded, AppTheme.trialTealDeepText, tr('Modifica gli orari', 'Edit the times'), () => widget.onEditMode(mode)),
+      _buildModeAction(Icons.schedule_rounded, AppTheme.trialTealDeepText, kEditHoursLabel, () => widget.onEditMode(mode)),
       // With one mode alone it would do what the footer's ELIMINA does.
       if (_isBooked(_otherMode(mode)))
         _buildModeAction(
@@ -935,6 +943,9 @@ class _RequestDetailsDialogContentState extends State<_RequestDetailsDialogConte
           for (final offer in groupBandOffers(group, mode, skip: existing))
             if (offer.band == _bandOf(existing)) offer,
         ],
+        onEditHours: hoursCanGrow(widget.openingDays, group, mode, _bandOf(existing))
+            ? (draft) => widget.onEditMode(mode, hoursWith: draft)
+            : null,
         onSave: (draft) => _writeSubject(existing, draft),
       ),
     );

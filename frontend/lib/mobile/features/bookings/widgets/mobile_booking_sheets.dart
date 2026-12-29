@@ -259,7 +259,7 @@ Future<void> showMobileModeSheet({
         if (mode.changeable)
           _ActionRow(
             icon: Icons.schedule_rounded,
-            label: tr('Modifica gli orari', 'Change the times'),
+            label: kEditHoursLabel,
             onTap: () => act(MobileEditHours(mode.mode)),
           ),
         if (mode.changeable)

@@ -459,6 +459,70 @@ String get kDurationLabel => tr('Durata', 'Duration');
 
 // Nothing chosen yet reads «0», never «0m».
 String durationText(int minutes) => minutes == 0 ? '0' : formatMinutes(minutes);
+
+// "1h 30m di 2h".
+String askedOfTotal(int asked, int total)
+{
+  return tr('${durationText(asked)} di ${formatMinutes(total)}', '${durationText(asked)} of ${formatMinutes(total)}');
+}
+
+// A band's lessons listed under its hours.
+String lessonsHeading(int count) => count == 1 ? tr('Lezione', 'Lesson') : tr('Lezioni', 'Lessons');
+
+String lengthenQuestion({required bool lone})
+{
+  return tr(
+    'Vuoi allungare anche ${lone ? 'la lezione' : 'le lezioni'}?',
+    'Would you like to make the ${lone ? 'lesson' : 'lessons'} longer too?',
+  );
+}
+
+String get kOnlyHoursHint => tr('Puoi anche modificare solo gli orari.', 'You can also change just the times.');
+
+String lessonsOverHours(int minutes, {required bool lone})
+{
+  final String over = formatMinutes(minutes);
+
+  return lone
+      ? tr('La lezione supera i nuovi orari di $over.', 'The lesson goes over the new times by $over.')
+      : tr('Le lezioni superano i nuovi orari di $over.', 'The lessons go over the new times by $over.');
+}
+
+String shortenHint({required bool lone})
+{
+  return tr('${lone ? 'Accorciala' : 'Accorciale'} per poter salvare.', 'Shorten ${lone ? 'it' : 'them'} to save.');
+}
+
+String lessonsFitHours({required bool lone})
+{
+  return lone
+      ? tr('La lezione rientra nei nuovi orari.', 'The lesson fits the new times.')
+      : tr('Le lezioni rientrano nei nuovi orari.', 'The lessons fit the new times.');
+}
+
+String get kNowYouCanSave => tr('Ora puoi salvare.', 'You can save now.');
+
+String shortenToSave(int minutes, {required bool lone})
+{
+  final String over = formatMinutes(minutes);
+
+  return tr(
+    'Accorcia ${lone ? 'la lezione' : 'le lezioni'} di $over per salvare i nuovi orari.',
+    'Shorten the ${lone ? 'lesson' : 'lessons'} by $over to save the new times.',
+  );
+}
+
+String lessonsNeedAtLeast(int count, int minutes)
+{
+  final String least = formatMinutes(minutes);
+
+  return tr('Con $count lezioni servono almeno $least.', '$count lessons need at least $least.');
+}
+
+String lengthBefore(int minutes) => tr('prima ${formatMinutes(minutes)}', 'was ${formatMinutes(minutes)}');
+
+String get kEditHoursLabel => tr('Modifica gli orari', 'Edit the times');
+String get kLongerLessonQuestion => tr('Vuoi una lezione più lunga?', 'Would you like a longer lesson?');
 String get kTeacherNotesLabel => tr('Note per il docente', 'Notes for the teacher');
 String get kTeacherNotesExample => tr('Es. Guardare gli esercizi su Classroom', 'E.g. Look at the exercises on Classroom');
 

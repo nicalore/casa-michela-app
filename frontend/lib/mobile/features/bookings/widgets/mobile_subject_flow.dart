@@ -30,6 +30,7 @@ import '../../../shared/widgets/mobile_tour.dart';
 import '../../../shared/widgets/mobile_wizard_parts.dart';
 import '../mobile_bookings_tour.dart';
 import 'mobile_booking_parts.dart';
+import 'mobile_lesson_lengths.dart';
 
 const Duration _turn = Duration(milliseconds: 340);
 const Curve _turnCurve = Curves.easeInOutCubic;
@@ -92,6 +93,9 @@ class MobileSubjectFlow
   // Whose tour explains the flow, null for none.
   final String? tourFor;
 
+  // A booked lesson's way to its band's hours, with the answers given here.
+  final void Function(BuildContext page, SubjectRequestDraft draft)? onEditHours;
+
   MobileSubjectFlow({
     required SubjectRequestDraft from,
     this.replacing,
@@ -104,6 +108,7 @@ class MobileSubjectFlow
     required this.studyProgramId,
     required this.bands,
     this.tourFor,
+    this.onEditHours,
   }) : draft = from.copy()
   {
     final Set<String> codes = {for (final teacher in offered) teacher.fiscalCode};
@@ -326,12 +331,7 @@ class MobileSubjectFlow
     return [
       MobileFieldHead(
         kDurationLabel,
-        count: available == null
-            ? null
-            : tr(
-                '${durationText(minutesTaken)} di ${formatMinutes(available)}',
-                '${durationText(minutesTaken)} of ${formatMinutes(available)}',
-              ),
+        count: available == null ? null : askedOfTotal(minutesTaken, available),
         over: exceeds,
         countTourTarget: subjectFlowTourTarget(SubjectFlowMark.count),
       ),
@@ -339,6 +339,10 @@ class MobileSubjectFlow
         SubjectFlowMark.durations,
         Builder(builder: (context) => _durationChips(context, onChanged)),
       ),
+      if (onEditHours case final open?) ...[
+        const SizedBox(height: 18),
+        Builder(builder: (context) => MobileLongerLessonRow(onTap: () => open(context, finish()))),
+      ],
     ];
   }
 

@@ -1,5 +1,6 @@
 import '../../../core/language/app_language.dart';
 import '../../../core/utils/time_bucket.dart';
+import '../../association/models/ministry_subject_item.dart';
 import 'booking_summary_item.dart';
 import 'lesson_item.dart';
 
@@ -177,4 +178,19 @@ class SubjectRequestDraft
       },
     };
   }
+}
+
+// As [bookingHeading], also for a subject not saved yet.
+({String heading, String? subject}) requestHeading(SubjectRequestDraft request, List<MinistrySubjectItem> ministrySubjects)
+{
+  if (request.existing case final BookingSummaryItem booking)
+  {
+    return bookingHeading(booking, ministrySubjects);
+  }
+
+  final String? discipline = subjectDisciplineName(ministrySubjects, request.ministrySubjectId, request.associationSubjectIds);
+
+  return discipline == null
+      ? (heading: request.displayName, subject: null)
+      : (heading: discipline, subject: request.displayName);
 }

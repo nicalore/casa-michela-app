@@ -31,6 +31,7 @@ import '../utils/booking_wizard_strings.dart';
 import '../utils/opening_window.dart';
 import '../utils/teacher_fit.dart';
 import 'booking_fields_section.dart';
+import 'lesson_lengths_field.dart';
 import 'subject_request_tile.dart';
 
 typedef _Step = SubjectRequestStep;
@@ -77,6 +78,9 @@ class SubjectRequestWizard extends StatefulWidget
   // A subject still being booked, which can be taken back out.
   final VoidCallback? onRemove;
 
+  // A booked lesson's way to its band's hours, with the answers given here; true once both are saved.
+  final Future<bool> Function(SubjectRequestDraft draft)? onEditHours;
+
   // A parent or a student booking: each card's parts are shown around the first time.
   final bool toured;
 
@@ -88,6 +92,7 @@ class SubjectRequestWizard extends StatefulWidget
     required this.teachers,
     required this.onSave,
     this.onRemove,
+    this.onEditHours,
     this.studentStudyProgramId,
     this.studentName,
     this.isSelf = false,
@@ -307,6 +312,22 @@ class _SubjectRequestWizardState extends State<SubjectRequestWizard>
     return true;
   }
 
+  void _readTexts()
+  {
+    _draft.topic = _topicController.text.trim();
+    _draft.notes = _notesController.text.trim();
+  }
+
+  Future<void> _editHours(Future<bool> Function(SubjectRequestDraft draft) open) async
+  {
+    _readTexts();
+
+    if (await open(_draft) && mounted)
+    {
+      Navigator.of(context).pop();
+    }
+  }
+
   Future<void> _save() async
   {
     if (_isSaving || !_canSave())
@@ -314,8 +335,7 @@ class _SubjectRequestWizardState extends State<SubjectRequestWizard>
       return;
     }
 
-    _draft.topic = _topicController.text.trim();
-    _draft.notes = _notesController.text.trim();
+    _readTexts();
 
     setState(() => _isSaving = true);
 
@@ -453,10 +473,7 @@ class _SubjectRequestWizardState extends State<SubjectRequestWizard>
                 DesktopTourTarget(
                   id: _tour(kTourBookingsSubjectCount),
                   child: Text(
-                    tr(
-                      '${durationText(_minutesTaken)} di ${formatMinutes(available)}',
-                      '${durationText(_minutesTaken)} of ${formatMinutes(available)}',
-                    ),
+                    askedOfTotal(_minutesTaken, available),
                     style: GoogleFonts.plusJakartaSans(
                       color: _exceeds ? AppTheme.trialDangerText : AppTheme.trialTealDeepText,
                       fontWeight: FontWeight.w700,
@@ -471,6 +488,10 @@ class _SubjectRequestWizardState extends State<SubjectRequestWizard>
           id: _tour(kTourBookingsSubjectDurations),
           child: _buildDurationChips(),
         ),
+        if (widget.onEditHours case final open?) ...[
+          const SizedBox(height: 18),
+          LongerLessonRow(action: kEditHoursLabel, onTap: () => _editHours(open)),
+        ],
       ],
     );
   }
