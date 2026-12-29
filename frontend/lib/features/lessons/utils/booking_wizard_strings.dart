@@ -115,6 +115,30 @@ WizardGuide presenceSubjectsGuide(String mode, {required bool isSelf, String? na
   );
 }
 
+String get kChangeSubjectLabel => tr('Cambia materia', 'Change subject');
+
+// [what] names the lesson given up, as its removal does: "Algebra - Matematica".
+WizardGuide changeSubjectGuide(String mode, String what, {required bool isSelf, String? name, required bool named})
+{
+  final String hint = presenceSubjectsGuide(mode, isSelf: isSelf, name: name, named: named).hint;
+
+  if (isSelf)
+  {
+    return (
+      question: tr('Che lezione vuoi fare al posto di $what?', 'Which lesson would you like instead of $what?'),
+      hint: hint,
+    );
+  }
+
+  final String who = named ? ' ${_who(name)}' : '';
+  final String english = named ? _who(name) : 'the student';
+
+  return (
+    question: tr('Che lezione vuole fare$who al posto di $what?', 'Which lesson would $english like instead of $what?'),
+    hint: hint,
+  );
+}
+
 String get kPickDayToGoOn => tr('Scegli almeno un giorno per andare avanti.', 'Choose at least one day to continue.');
 String get kPickSubjectToGoOn => tr('Scegli almeno una materia per andare avanti.', 'Choose at least one subject to continue.');
 

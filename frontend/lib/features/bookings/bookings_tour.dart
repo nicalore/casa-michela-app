@@ -104,7 +104,7 @@ const Map<BookingsTourMark, int> _markVersions = {
   BookingsTourMark.lesson: 1,
   BookingsTourMark.topic: 1,
   BookingsTourMark.notes: 2,
-  BookingsTourMark.lessonActions: 1,
+  BookingsTourMark.lessonActions: 2,
   BookingsTourMark.bandActions: 3,
   BookingsTourMark.dayBin: 1,
 };
@@ -323,9 +323,10 @@ Map<BookingsTourMark, DesktopTourStep> get _marks => {
     targets: const [kTourBookingsLessonActions],
     text: tr(
       'Passando con il mouse su una materia compaiono i pulsanti con cui puoi modificarne la prenotazione, '
-          'eliminarla, oppure cambiare giorno, fascia oraria e/o modalità (online o in presenza).',
-      'Hovering over a subject shows the buttons to change its booking, delete it, or change its day, '
-          'time slot and/or mode (online or in person).',
+          "sostituirla con un'altra materia, eliminarla, oppure cambiare giorno, fascia oraria e/o modalità (online o "
+          'in presenza).',
+      'Hovering over a subject shows the buttons to change its booking, swap it for another subject, delete it, or '
+          'change its day, time slot and/or mode (online or in person).',
     ),
     sides: _over,
     pad: 4,

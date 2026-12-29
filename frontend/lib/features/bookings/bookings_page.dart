@@ -574,6 +574,7 @@ class _BookingsPageState extends State<BookingsPage>
     bool hoursOnly = false,
     TimeBucket? band,
     bool onlyFreeBands = false,
+    ({BookingSummaryItem booking, Future<bool> Function(SubjectRequestDraft draft) save})? changing,
   })
   {
     showBlurredDialog(
@@ -601,6 +602,8 @@ class _BookingsPageState extends State<BookingsPage>
         onlyFreeBands: onlyFreeBands,
         onCreateLessonRequest: _executeCreateLessonRequest,
         onReplaceLessonRequest: _executeReplaceLessonRequest,
+        changing: changing?.booking,
+        onChangeSubject: changing?.save,
       ),
     );
   }
@@ -625,6 +628,31 @@ class _BookingsPageState extends State<BookingsPage>
       booking,
       ministrySubjectName: ministrySubjectName(_ministrySubjects, booking.ministrySubjectId, fallback: ''),
       band: band,
+    );
+  }
+
+  // The band's subjects, the lesson's own left out: the pick is written over it.
+  void _changeLesson(BookingLane lane, BookingSummaryItem booking)
+  {
+    final held = _whereItHangs(booking);
+    final PresenceGroup? group = lane.group;
+
+    if (held == null || group == null)
+    {
+      return;
+    }
+
+    _showWizard(
+      group.date,
+      lane,
+      held.slot.mode,
+      openOnSubjects: true,
+      band: bucketFor(held.slot.startTime),
+      // A change never moves the lesson: it stays in its own band.
+      changing: (
+        booking: held.booking,
+        save: (draft) => _writeLesson(group, held.slot, held.booking, draft..band = bucketFor(held.slot.startTime)),
+      ),
     );
   }
 
@@ -1297,6 +1325,7 @@ class _BookingsPageState extends State<BookingsPage>
               onConfirmed: () => _writeBandNote(day, lane, band, null),
             ),
             onEditLesson: _editLesson,
+            onChangeLesson: _changeLesson,
             canMoveLesson: (lane, booking) => _canMoveLesson(day, lane, booking),
             onMoveLesson: (lane, booking) => _showMoveLesson(day, lane, booking),
             blockMoveRefusal: (lane, mode, band) => _blockMoveRefusal(day, lane, mode, band),

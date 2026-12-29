@@ -10,6 +10,7 @@ import '../../../features/association/models/ministry_subject_item.dart';
 import '../../../features/association/models/opening_day_item.dart';
 import '../../../features/bookings/utils/booking_replacement.dart' show withLeftOut;
 import '../../../features/lessons/models/band_offer.dart';
+import '../../../features/lessons/models/booking_summary_item.dart';
 import '../../../features/lessons/models/presence_item.dart';
 import '../../../features/lessons/models/subject_request.dart';
 import '../../../features/lessons/utils/booking_window.dart';
@@ -63,6 +64,9 @@ class MobileBookingDraft
   // Set when the day has a row: the day is then edited, never created.
   final PresenceItem? existing;
 
+  // A booked lesson whose subject is being changed: out of its band, its time free for the new one.
+  final BookingSummaryItem? changing;
+
   Set<DateTime> _days = {};
 
   // Keyed by opening signature, so answers survive adding or removing days.
@@ -91,6 +95,7 @@ class MobileBookingDraft
     required this.now,
     required DateTime day,
     this.existing,
+    this.changing,
     this.isSelf = false,
     this.hoursOnly = false,
     this.subjectsOnly = false,
@@ -150,6 +155,11 @@ class MobileBookingDraft
 
       for (final booking in presence.bookings)
       {
+        if (booking.id == changing?.id)
+        {
+          continue;
+        }
+
         (closed ? frozenRequests : requestsOf(group)).add(SubjectRequestDraft.fromBooking(
           booking,
           ministrySubjectName: ministrySubjectName(ministrySubjects, booking.ministrySubjectId, fallback: ''),

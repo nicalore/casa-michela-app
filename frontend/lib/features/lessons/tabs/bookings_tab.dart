@@ -342,6 +342,7 @@ class _BookingsTabState extends State<BookingsTab>
     TimeBucket? band,
     bool openOnSubjects = false,
     bool onlyFreeBands = false,
+    SubjectChange? changing,
   })
   {
     showBlurredDialog(
@@ -366,6 +367,8 @@ class _BookingsTabState extends State<BookingsTab>
         begunBookingIds: widget.begunBookingIds,
         onCreateLessonRequest: widget.onCreateLessonRequest,
         onReplaceLessonRequest: widget.onReplaceLessonRequest,
+        changing: changing?.booking,
+        onChangeSubject: changing?.save,
       ),
     );
   }
@@ -468,12 +471,13 @@ class _BookingsTabState extends State<BookingsTab>
       studyPrograms: widget.studyPrograms,
       teachers: widget.teachers,
       openingDays: widget.openingDays,
-      onEditMode: (mode, {TimeBucket? subjectsOf, bool freeBands = false}) => _showPresenceWizard(
+      onEditMode: (mode, {TimeBucket? subjectsOf, bool freeBands = false, SubjectChange? changing}) => _showPresenceWizard(
         presence: follow.value.first,
         onlyMode: mode,
         band: subjectsOf,
         openOnSubjects: subjectsOf != null,
         onlyFreeBands: freeBands,
+        changing: changing,
       ),
       onDelete: () => widget.onDeleteGroup(follow.value.slots),
       onDeleteMode: (mode) => _deleteMode(follow.value, mode),

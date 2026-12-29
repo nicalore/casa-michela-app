@@ -21,8 +21,9 @@ import '../../people/models/person_item.dart';
 import '../../lessons/models/booking_summary_item.dart';
 import '../../lessons/models/presence_group.dart';
 import '../../lessons/models/presence_item.dart';
-import '../../lessons/utils/booking_wizard_strings.dart' show bandNoteAction, kDeleteBandNote;
+import '../../lessons/utils/booking_wizard_strings.dart' show bandNoteAction, kChangeSubjectLabel, kDeleteBandNote;
 import '../../lessons/utils/opening_window.dart';
+import '../../lessons/utils/subject_change.dart';
 import '../../lessons/widgets/band_note_parts.dart';
 import '../../lessons/widgets/booking_fields_section.dart' show bookingTagLabels;
 import '../../lessons/widgets/calendar_lesson_block.dart' show lessonModeIcon;
@@ -66,8 +67,8 @@ const double _actionSize = 30;
 const double _actionIconSize = 21;
 const double _actionGap = 4;
 
-// Two marks plus pencil, move and bin.
-const double _trailingWidth = 2 * (_markSize + 2) + 3 * _actionSize + 2 * 2 + _actionGap;
+// Two marks plus pencil, change of subject, move and bin.
+const double _trailingWidth = 2 * (_markSize + 2) + 4 * _actionSize + 3 * 2 + _actionGap;
 
 const Duration _hoverFade = Duration(milliseconds: 150);
 
@@ -130,7 +131,7 @@ const double _denseActionSize = 28;
 const double _denseActionIconSize = 19;
 const double _denseMarkSize = 28;
 const double _denseMarkIconSize = 18;
-const double _denseTrailingWidth = 2 * (_denseMarkSize + 2) + 3 * _denseActionSize + 2 * 2 + _actionGap;
+const double _denseTrailingWidth = 2 * (_denseMarkSize + 2) + 4 * _denseActionSize + 3 * 2 + _actionGap;
 const double _denseMarksWidth = 2 * _denseMarkSize + 2;
 
 class BookingLane
@@ -326,6 +327,7 @@ class BookingDayRow extends StatefulWidget
   final void Function(BookingLane lane, String mode, TimeBucket band) onDeleteNote;
 
   final void Function(BookingLane lane, BookingSummaryItem booking) onEditLesson;
+  final void Function(BookingLane lane, BookingSummaryItem booking) onChangeLesson;
 
   final bool Function(BookingLane lane, BookingSummaryItem booking) canMoveLesson;
   final void Function(BookingLane lane, BookingSummaryItem booking) onMoveLesson;
@@ -357,6 +359,7 @@ class BookingDayRow extends StatefulWidget
     required this.onEditNote,
     required this.onDeleteNote,
     required this.onEditLesson,
+    required this.onChangeLesson,
     required this.canMoveLesson,
     required this.onMoveLesson,
     required this.onDeleteLesson,
@@ -569,6 +572,7 @@ class _BookingDayRowState extends State<BookingDayRow>
       onDeleteNote: (mode, band) => widget.onDeleteNote(lane, mode, band),
       onDeleteBand: (mode, band) => widget.onDeleteBand(lane, mode, band),
       onEditLesson: (booking) => widget.onEditLesson(lane, booking),
+      onChangeLesson: (booking) => widget.onChangeLesson(lane, booking),
       canMoveLesson: (booking) => widget.canMoveLesson(lane, booking),
       onMoveLesson: (booking) => widget.onMoveLesson(lane, booking),
       onDeleteLesson: (booking) => widget.onDeleteLesson(lane, booking),
@@ -927,6 +931,7 @@ class _LaneView extends StatefulWidget
   final void Function(String mode, TimeBucket band) onDeleteNote;
   final void Function(String mode, TimeBucket band) onDeleteBand;
   final ValueChanged<BookingSummaryItem> onEditLesson;
+  final ValueChanged<BookingSummaryItem> onChangeLesson;
   final bool Function(BookingSummaryItem booking) canMoveLesson;
   final ValueChanged<BookingSummaryItem> onMoveLesson;
   final ValueChanged<BookingSummaryItem> onDeleteLesson;
@@ -955,6 +960,7 @@ class _LaneView extends StatefulWidget
     required this.onDeleteNote,
     required this.onDeleteBand,
     required this.onEditLesson,
+    required this.onChangeLesson,
     required this.canMoveLesson,
     required this.onMoveLesson,
     required this.onDeleteLesson,
@@ -1191,6 +1197,7 @@ class _LaneViewState extends State<_LaneView>
                 onDeleteNote: () => widget.onDeleteNote(mode, band),
                 onDelete: () => widget.onDeleteBand(mode, band),
                 onEditLesson: widget.onEditLesson,
+                onChangeLesson: widget.onChangeLesson,
                 canMoveLesson: widget.canMoveLesson,
                 onMoveLesson: widget.onMoveLesson,
                 onDeleteLesson: widget.onDeleteLesson,
@@ -1232,6 +1239,7 @@ class _ModeBlock extends StatefulWidget
   final VoidCallback onDeleteNote;
   final VoidCallback onDelete;
   final ValueChanged<BookingSummaryItem> onEditLesson;
+  final ValueChanged<BookingSummaryItem> onChangeLesson;
   final bool Function(BookingSummaryItem booking) canMoveLesson;
   final ValueChanged<BookingSummaryItem> onMoveLesson;
   final ValueChanged<BookingSummaryItem> onDeleteLesson;
@@ -1258,6 +1266,7 @@ class _ModeBlock extends StatefulWidget
     required this.onDeleteNote,
     required this.onDelete,
     required this.onEditLesson,
+    required this.onChangeLesson,
     required this.canMoveLesson,
     required this.onMoveLesson,
     required this.onDeleteLesson,
@@ -1489,6 +1498,7 @@ class _ModeBlockState extends State<_ModeBlock>
           ministrySubjects: widget.ministrySubjects,
           teachers: widget.teachers,
           onEdit: () => widget.onEditLesson(booking),
+          onChange: () => widget.onChangeLesson(booking),
           onMove: () => widget.onMoveLesson(booking),
           onDelete: () => widget.onDeleteLesson(booking),
         ),
@@ -1612,6 +1622,7 @@ class _LessonRow extends StatefulWidget
   final List<PersonItem> teachers;
 
   final VoidCallback onEdit;
+  final VoidCallback onChange;
   final VoidCallback onMove;
   final VoidCallback onDelete;
 
@@ -1626,6 +1637,7 @@ class _LessonRow extends StatefulWidget
     required this.ministrySubjects,
     required this.teachers,
     required this.onEdit,
+    required this.onChange,
     required this.onMove,
     required this.onDelete,
   });
@@ -1803,6 +1815,16 @@ class _LessonRowState extends State<_LessonRow>
                   color: AppTheme.trialTealDeepText,
                   tooltip: tr('Modifica la lezione', 'Edit the lesson'),
                   onTap: widget.onEdit,
+                ),
+                const SizedBox(width: 2),
+                _HoverAction(
+                  visible: shown,
+                  litBy: lit,
+                  dense: widget.dense,
+                  icon: kChangeSubjectIcon,
+                  color: AppTheme.trialTealDeepText,
+                  tooltip: kChangeSubjectLabel,
+                  onTap: widget.onChange,
                 ),
                 if (widget.movable) ...[
                   const SizedBox(width: 2),

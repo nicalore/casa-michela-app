@@ -38,6 +38,7 @@ import '../utils/booking_window.dart';
 import '../utils/booking_wizard_strings.dart';
 import '../utils/opening_window.dart';
 import '../utils/study_program_lookup.dart';
+import '../utils/subject_change.dart';
 import '../utils/subject_search.dart';
 import 'band_schedule.dart';
 import 'lesson_day_field.dart';
@@ -130,6 +131,10 @@ class PresenceWizardDialog extends StatefulWidget
 
   final Future<bool> Function(String studentTaxCode, DateTime date, List<Map<String, dynamic>> modes, Function(String) onError) onReplaceLessonRequest;
 
+  // A booked lesson whose subject is being changed: out of its band here, the pick written over it.
+  final BookingSummaryItem? changing;
+  final Future<bool> Function(SubjectRequestDraft draft)? onChangeSubject;
+
   const PresenceWizardDialog({
     super.key,
     this.existingPresence,
@@ -154,6 +159,8 @@ class PresenceWizardDialog extends StatefulWidget
     this.begunBookingIds = const {},
     required this.onCreateLessonRequest,
     required this.onReplaceLessonRequest,
+    this.changing,
+    this.onChangeSubject,
   });
 
   @override
@@ -222,10 +229,15 @@ class PresenceWizardDialogState extends State<PresenceWizardDialog>
   // Skipped when a failed save is retried.
   final Set<DateTime> _saved = {};
 
+  // The changed subject written: the window goes with the lesson's.
+  bool _changed = false;
+
   final Map<SubjectRequestDraft, TextEditingController> _topicControllers = {};
   final Map<SubjectRequestDraft, TextEditingController> _notesControllers = {};
 
   bool get _isEditing => widget.existingPresence != null;
+
+  bool get _isChanging => widget.changing != null;
 
   // Snapshot at open: the wizard shows and writes against these even if the page reloads.
   late final List<PresenceItem> _seenRows = [...widget.presences];
@@ -687,6 +699,11 @@ class PresenceWizardDialogState extends State<PresenceWizardDialog>
 
       for (final booking in presence.bookings)
       {
+        if (booking.id == widget.changing?.id)
+        {
+          continue;
+        }
+
         requests.add(SubjectRequestDraft.fromBooking(
           booking,
           ministrySubjectName: ministrySubjectName(
@@ -1666,6 +1683,11 @@ class PresenceWizardDialogState extends State<PresenceWizardDialog>
   // Booked subjects are edited from their own row, so adding to a band lists only new ones.
   bool _listed(_DayGroup group, String mode, TimeBucket band, bool Function(SubjectRequestDraft request) matches)
   {
+    if (isChangedSubject(widget.changing, matches))
+    {
+      return false;
+    }
+
     return !widget.openOnSubjects || _chosen(group, mode, band, matches)?.existing == null;
   }
 
@@ -1733,7 +1755,9 @@ class PresenceWizardDialogState extends State<PresenceWizardDialog>
   {
     return !widget.openOnSubjects ||
         disciplinesFound(subject, _subjectQueries[mode]![_ministryCategory])
-            .any((discipline) => _bookedDiscipline(group, mode, band, subject.id, discipline.id)?.existing == null);
+            .any((discipline) =>
+                !isChangedDiscipline(widget.changing, subject.id, discipline.id) &&
+                _bookedDiscipline(group, mode, band, subject.id, discipline.id)?.existing == null);
   }
 
   void _pickDiscipline(
@@ -1821,6 +1845,8 @@ class PresenceWizardDialogState extends State<PresenceWizardDialog>
               )
             else
               const SizedBox.shrink()
+          else if (isChangedDiscipline(widget.changing, subject.id, discipline.id))
+            const SizedBox.shrink()
           else
             SubjectPickRow(
               key: ValueKey(discipline.id),
@@ -1950,11 +1976,21 @@ class PresenceWizardDialogState extends State<PresenceWizardDialog>
     );
     final offered = {for (final teacher in teachers) teacher.fiscalCode};
     final _Answers answers = _answersOf(group);
+    final int? studyProgramId = switch (_selectedStudent)
+    {
+      final student? => currentStudyProgramId(student),
+      null => null,
+    };
+
+    if (widget.changing case final BookingSummaryItem old?)
+    {
+      carryLessonOver(old, draft, teachers: teachers, studyProgramId: studyProgramId);
+    }
 
     // The picker shows only these, so drop the rest here or they could never be removed.
     draft.preferredTeacherTaxCodes.retainWhere(offered.contains);
 
-    showBlurredDialog(
+    final Future<void> shown = showBlurredDialog(
       context: context,
       barrierLabel: 'SubjectRequestWizard',
       builder: (context) => SubjectRequestWizard(
@@ -1962,15 +1998,11 @@ class PresenceWizardDialogState extends State<PresenceWizardDialog>
         draft: draft,
         ministrySubjects: widget.ministrySubjects,
         teachers: teachers,
-        studentStudyProgramId: switch (_selectedStudent)
-        {
-          final student? => currentStudyProgramId(student),
-          null => null,
-        },
+        studentStudyProgramId: studyProgramId,
         studentName: _selectedStudent?.firstName,
         isSelf: _isSelf,
         studentGender: _selectedStudent?.gender,
-        isEditing: editing,
+        isEditing: editing || _isChanging,
         onRemove: onRemove,
         bands: [
           for (final offer in _bandOffers(group, mode, skip: editing ? draft : null))
@@ -1979,6 +2011,13 @@ class PresenceWizardDialogState extends State<PresenceWizardDialog>
         toured: _toured,
         onSave: (saved) async
         {
+          if (widget.onChangeSubject case final change?)
+          {
+            _changed = await change(saved);
+
+            return _changed;
+          }
+
           setState(()
           {
             final requests = answers.requests[mode]!;
@@ -2002,6 +2041,15 @@ class PresenceWizardDialogState extends State<PresenceWizardDialog>
         },
       ),
     );
+
+    // A changed subject is written at once: this window leaves with the lesson's own.
+    shown.then((_)
+    {
+      if (_changed && mounted)
+      {
+        Navigator.of(context).pop();
+      }
+    });
   }
 
   void _dropSubjectsWithoutHours()
@@ -2139,7 +2187,17 @@ class PresenceWizardDialogState extends State<PresenceWizardDialog>
             ),
       _Step.modes => presenceModesGuide(isSelf: _isSelf, name: name, named: named),
       _Step.hours => presenceHoursGuide(card.mode!, isSelf: _isSelf, name: name, named: named, female: female),
-      _Step.subjects => presenceSubjectsGuide(card.mode!, isSelf: _isSelf, name: name, named: named),
+      _Step.subjects => switch (widget.changing)
+      {
+        final booking? => changeSubjectGuide(
+            card.mode!,
+            bookingRemovalName(booking, widget.ministrySubjects),
+            isSelf: _isSelf,
+            name: name,
+            named: named,
+          ),
+        null => presenceSubjectsGuide(card.mode!, isSelf: _isSelf, name: name, named: named),
+      },
     };
   }
 
@@ -2183,12 +2241,15 @@ class PresenceWizardDialogState extends State<PresenceWizardDialog>
       eyebrow: cards.length > 1
           ? tr('Passo ${_cardIndex + 1} di ${cards.length}', 'Step ${_cardIndex + 1} of ${cards.length}')
           : (_isEditing ? formatAvailableDayLabel(widget.defaultDate) : ''),
-      title: _isOwn
-          ? (_isEditing ? kEditBookingTitle : kNewBookingTitle)
-          : (_isEditing ? tr('Modifica richiesta', 'Edit request') : tr('Nuova richiesta', 'New request')),
+      title: _isChanging
+          ? kChangeSubjectLabel
+          : _isOwn
+              ? (_isEditing ? kEditBookingTitle : kNewBookingTitle)
+              : (_isEditing ? tr('Modifica richiesta', 'Edit request') : tr('Nuova richiesta', 'New request')),
       onClose: _closeDialog,
       maxWidth: _stackMaxWidth,
-      footer: AppDialogFooter.single(
+      // A change is saved by the new subject's own steps.
+      footer: _isChanging ? null : AppDialogFooter.single(
         DesktopTourTarget(
           id: _toured ? kTourBookingsWizardSave : null,
           child: AppGradientButton(
@@ -2219,7 +2280,7 @@ class PresenceWizardDialogState extends State<PresenceWizardDialog>
           canGoBack: _cardIndex > 0,
           canGoForward: _cardIndex < cards.length - 1,
           // Alone while nothing is chosen yet: the cards that follow hang on the answer.
-          showArrows: cards.length > 1 || _blockedReason(card) != null,
+          showArrows: !_isChanging && (cards.length > 1 || _blockedReason(card) != null),
           forwardBlockedReason: _blockedReason(card),
           onBack: () => _goToCard(_cardIndex - 1),
           onForward: () => _goToCard(_cardIndex + 1),

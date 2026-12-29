@@ -142,7 +142,7 @@ class BookingTourPicks
   final (int, int)? addLesson;
   final (int, int)? edit;
 
-  // Its sheet shows "Modifica", "Sposta" and "Elimina".
+  // Its sheet shows "Modifica", "Cambia materia", "Sposta" and "Elimina".
   final bool lessonEditable;
 
   const BookingTourPicks({
@@ -527,16 +527,16 @@ enum LessonSheetMark { details, actions }
 
 const Map<LessonSheetMark, int> _lessonVersions = {
   LessonSheetMark.details: 2,
-  LessonSheetMark.actions: 1,
+  LessonSheetMark.actions: 2,
 };
 
 Map<LessonSheetMark, String> get _lessonTexts => {
   LessonSheetMark.details: tr('Qui puoi vedere i dettagli della prenotazione.', 'Here you can see the details of the booking.'),
   LessonSheetMark.actions: tr(
-    'Puoi modificare la prenotazione della materia, eliminarla, oppure cambiare giorno, fascia oraria e/o modalità '
-        '(online o in presenza).',
-    'You can change the booking of the subject, delete it, or change the day, time slot and/or mode '
-        '(online or in person).',
+    "Puoi modificare la prenotazione della materia, sostituirla con un'altra materia, eliminarla, oppure cambiare "
+        'giorno, fascia oraria e/o modalità (online o in presenza).',
+    'You can change the booking of the subject, swap it for another subject, delete it, or change the day, time slot '
+        'and/or mode (online or in person).',
   ),
 };
 

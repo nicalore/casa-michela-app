@@ -58,7 +58,9 @@ String _timeRangeLabel(PresenceItem presence)
 }
 
 // A wizard over the details for one mode: all its hours, [subjectsOf]'s new subjects, or with [freeBands] the free bands.
-typedef RequestModeEditor = void Function(String mode, {TimeBucket? subjectsOf, bool freeBands});
+// With [changing], [subjectsOf]'s subjects in place of that booking's, written by its [SubjectChange.save].
+typedef SubjectChange = ({BookingSummaryItem booking, Future<bool> Function(SubjectRequestDraft draft) save});
+typedef RequestModeEditor = void Function(String mode, {TimeBucket? subjectsOf, bool freeBands, SubjectChange? changing});
 
 class PresenceCard extends StatefulWidget
 {
@@ -1006,6 +1008,13 @@ class _RequestDetailsDialogContentState extends State<_RequestDetailsDialogConte
         teachers: widget.teachers,
         studentGender: widget.studentGender,
         onEdit: locked ? null : (index) => _showSubjectWizard(context, mode, existing: stored[index]),
+        onChange: locked
+            ? null
+            : (index) => widget.onEditMode(
+                  mode,
+                  subjectsOf: band,
+                  changing: (booking: stored[index], save: (draft) => _writeSubject(stored[index], draft..band = band)),
+                ),
         onRemove: locked ? null : (index) => _showSubjectDeletion(stored[index]),
         removalRefusal: (index) => stored.length == 1 ? kBookingKeepsALesson : null,
         isLocked: (index) => widget.begunBookingIds.contains(stored[index].id),

@@ -11,6 +11,7 @@ import '../../../shared/widgets/app_dialog_footer.dart';
 import '../../../shared/widgets/app_dialog_stack.dart';
 import '../../../shared/widgets/app_gradient_button.dart';
 import '../../../shared/widgets/app_search_field.dart';
+import '../../../shared/widgets/app_tooltip.dart';
 import '../../../shared/widgets/desktop_tour.dart';
 import '../../../shared/widgets/dialog_components.dart';
 import '../../../shared/widgets/overflow_tooltip_text.dart';
@@ -22,6 +23,7 @@ import '../../people/models/person_item.dart';
 import '../models/booking_summary_item.dart';
 import '../models/subject_request.dart';
 import '../utils/booking_wizard_strings.dart';
+import '../utils/subject_change.dart';
 import 'booking_fields_section.dart';
 import 'person_avatar.dart';
 import 'subject_pick_row.dart';
@@ -83,6 +85,9 @@ class SubjectRequestList extends StatelessWidget
 
   final void Function(int index)? onEdit;
 
+  // Another subject in the row's place, same booking.
+  final void Function(int index)? onChange;
+
   // Rows shown without their actions, as a subject whose lesson has begun.
   final bool Function(int index)? isLocked;
 
@@ -100,6 +105,7 @@ class SubjectRequestList extends StatelessWidget
     this.emptyLabel,
     this.onAdd,
     this.onEdit,
+    this.onChange,
     this.isLocked,
     this.removalRefusal,
   });
@@ -136,6 +142,7 @@ class SubjectRequestList extends StatelessWidget
             onDelete: onRemove == null || (isLocked?.call(index) ?? false) ? null : () => onRemove!(index),
             deleteRefusal: removalRefusal?.call(index),
             onEdit: onEdit == null || (isLocked?.call(index) ?? false) ? null : () => onEdit!(index),
+            onChange: onChange == null || (isLocked?.call(index) ?? false) ? null : () => onChange!(index),
           ),
         if (onAdd != null) ...[
           const SizedBox(height: 4),
@@ -156,6 +163,7 @@ class SubjectRequestTile extends StatefulWidget
 
   final VoidCallback? onDelete;
   final VoidCallback? onEdit;
+  final VoidCallback? onChange;
 
   // Set when the delete is refused: touching it says why.
   final String? deleteRefusal;
@@ -169,6 +177,7 @@ class SubjectRequestTile extends StatefulWidget
     this.onDelete,
     this.offeredSubjects,
     this.onEdit,
+    this.onChange,
     this.deleteRefusal,
   });
 
@@ -331,6 +340,16 @@ class _SubjectRequestTileState extends State<SubjectRequestTile>
                 color: AppTheme.trialTealDeepText,
                 hoverColor: AppTheme.trialGoldSurface,
                 onTap: widget.onEdit!,
+              ),
+            if (widget.onChange case final change?)
+              AppTooltip(
+                message: kChangeSubjectLabel,
+                child: FadeHoverIconButton(
+                  icon: kChangeSubjectIcon,
+                  color: AppTheme.trialTealDeepText,
+                  hoverColor: AppTheme.trialGoldSurface,
+                  onTap: change,
+                ),
               ),
             if (widget.onDelete case final delete?)
               FadeHoverIconButton(

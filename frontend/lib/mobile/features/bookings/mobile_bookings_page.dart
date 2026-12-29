@@ -542,6 +542,8 @@ class _MobileBookingsPageState extends State<MobileBookingsPage>
     bool hoursOnly = false,
     TimeBucket? band,
     bool onlyFreeBands = false,
+    BookingSummaryItem? changing,
+    Future<bool> Function(SubjectRequestDraft draft)? onChangeSubject,
   }) async
   {
     final MobileBookingDraft draft = MobileBookingDraft(
@@ -554,6 +556,7 @@ class _MobileBookingsPageState extends State<MobileBookingsPage>
       now: widget.clock(),
       day: day.date,
       existing: day.group?.first,
+      changing: changing,
       hoursOnly: hoursOnly,
       subjectsOnly: openOnSubjects,
       band: band,
@@ -565,6 +568,7 @@ class _MobileBookingsPageState extends State<MobileBookingsPage>
       draft: draft,
       catalogue: _catalogue,
       tourFor: _tourFor,
+      onChangeSubject: onChangeSubject,
     );
 
     if (done && from != null && from.mounted)
@@ -602,6 +606,9 @@ class _MobileBookingsPageState extends State<MobileBookingsPage>
         {
           case MobileEditLesson():
             await _editLesson(sheet, day, pupil, lesson);
+
+          case MobileChangeLesson():
+            await _changeLesson(sheet, day, pupil, lesson);
 
           case MobileMoveLesson():
             await _move(sheet, day, pupil, BookingMove.one(group, lesson.slot, lesson.booking), title: lesson.named);
@@ -827,6 +834,69 @@ class _MobileBookingsPageState extends State<MobileBookingsPage>
     return _write(() => _apiService.deleteBooking(booking.id), done: kLessonDeleted);
   }
 
+  // The band's subjects, the lesson's own left out: the pick is written over it, in the same band.
+  Future<void> _changeLesson(BuildContext sheet, MobileBookingDay day, PersonItem pupil, MobileBookingLesson lesson)
+  {
+    final PresenceGroup? group = day.group;
+    final held = _planner.whereItHangs(lesson.booking);
+
+    if (group == null || held == null)
+    {
+      return Future<void>.value();
+    }
+
+    final TimeBucket? band = bucketFor(held.slot.startTime);
+
+    return _openWizard(
+      day,
+      pupil,
+      held.slot.mode,
+      from: sheet,
+      openOnSubjects: true,
+      band: band,
+      changing: held.booking,
+      onChangeSubject: (draft) => _writeLesson(group, held.slot, held.booking, draft..band = band),
+    );
+  }
+
+  Future<bool> _writeLesson(PresenceGroup group, PresenceItem slot, BookingSummaryItem booking, SubjectRequestDraft draft) async
+  {
+    if (!draft.isComplete)
+    {
+      MobileNotice.show(context, kLessonIncomplete, error: true);
+
+      return false;
+    }
+
+    try
+    {
+      final TimeBucket? band = bucketFor(slot.startTime);
+      final PresenceItem? onto = draft.band == band ? null : group.slotsFor(slot.mode, band: draft.band).firstOrNull;
+
+      await _apiService.updateBooking(
+        id: booking.id,
+        subject: {...draft.toJson(), 'presence_id': ?onto?.id},
+        expectedUpdatedAt: booking.updatedAt,
+      );
+    }
+    catch (e)
+    {
+      if (mounted)
+      {
+        MobileNotice.show(context, readableApiError(e), error: true);
+      }
+
+      return false;
+    }
+
+    if (mounted)
+    {
+      MobileNotice.show(context, kLessonEdited);
+    }
+
+    return true;
+  }
+
   Future<void> _editLesson(BuildContext sheet, MobileBookingDay day, PersonItem pupil, MobileBookingLesson lesson) async
   {
     final PresenceGroup? group = day.group;
@@ -867,43 +937,7 @@ class _MobileBookingsPageState extends State<MobileBookingsPage>
     final bool saved = await showMobileSubjectSheet(
       context: sheet,
       flow: flow,
-      onSave: (draft) async
-      {
-        if (!draft.isComplete)
-        {
-          MobileNotice.show(context, kLessonIncomplete, error: true);
-
-          return false;
-        }
-
-        try
-        {
-          final PresenceItem? onto =
-              draft.band == band ? null : group.slotsFor(mode, band: draft.band).firstOrNull;
-
-          await _apiService.updateBooking(
-            id: booking.id,
-            subject: {...draft.toJson(), 'presence_id': ?onto?.id},
-            expectedUpdatedAt: booking.updatedAt,
-          );
-        }
-        catch (e)
-        {
-          if (mounted)
-          {
-            MobileNotice.show(context, readableApiError(e), error: true);
-          }
-
-          return false;
-        }
-
-        if (mounted)
-        {
-          MobileNotice.show(context, kLessonEdited);
-        }
-
-        return true;
-      },
+      onSave: (draft) => _writeLesson(group, held.slot, booking, draft),
     );
 
     if (saved)

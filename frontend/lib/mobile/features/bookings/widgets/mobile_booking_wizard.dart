@@ -20,6 +20,7 @@ import '../../../../features/lessons/models/subject_request.dart';
 import '../../../../features/lessons/utils/booking_wizard_strings.dart';
 import '../../../../features/lessons/utils/opening_window.dart';
 import '../../../../features/lessons/utils/study_program_lookup.dart';
+import '../../../../features/lessons/utils/subject_change.dart';
 import '../../../../features/lessons/utils/subject_search.dart';
 import '../../../../features/people/models/person_item.dart';
 import '../../../../services/api_service.dart';
@@ -81,16 +82,18 @@ class MobileBookingCatalogue
 
 // True once something was saved; leaving with answers given asks first.
 // [tourFor]: whose tour explains the wizard, null for none.
+// With [draft]'s lesson being changed, [onChangeSubject] writes the subject picked over it.
 Future<bool> showMobileBookingWizard({
   required BuildContext context,
   required MobileBookingDraft draft,
   required MobileBookingCatalogue catalogue,
   String? tourFor,
+  Future<bool> Function(SubjectRequestDraft draft)? onChangeSubject,
 }) async
 {
   final bool? saved = await showMobileSheet<bool>(
     context: context,
-    builder: (context) => _Wizard(draft: draft, catalogue: catalogue, tourFor: tourFor),
+    builder: (context) => _Wizard(draft: draft, catalogue: catalogue, tourFor: tourFor, onChangeSubject: onChangeSubject),
   );
 
   return saved ?? false;
@@ -101,8 +104,9 @@ class _Wizard extends StatefulWidget
   final MobileBookingDraft draft;
   final MobileBookingCatalogue catalogue;
   final String? tourFor;
+  final Future<bool> Function(SubjectRequestDraft draft)? onChangeSubject;
 
-  const _Wizard({required this.draft, required this.catalogue, required this.tourFor});
+  const _Wizard({required this.draft, required this.catalogue, required this.tourFor, this.onChangeSubject});
 
   @override
   State<_Wizard> createState() => _WizardState();
@@ -558,16 +562,25 @@ class _WizardState extends State<_Wizard>
   {
     FocusManager.instance.primaryFocus?.unfocus();
 
+    final List<PersonItem> offered = askableTeachers(_catalogue.teachers, _pupil.notPreferredTeacherTaxCodes);
+    final int? studyProgramId = currentStudyProgramId(_pupil);
+    final BookingSummaryItem? changing = _draft.changing;
+
+    if (changing != null)
+    {
+      carryLessonOver(changing, request, teachers: offered, studyProgramId: studyProgramId);
+    }
+
     final MobileSubjectFlow flow = MobileSubjectFlow(
       from: request,
       replacing: editing ? request : null,
       mode: _draft.mode,
       pupil: _pupil,
       isSelf: _draft.isSelf,
-      isEditing: editing,
+      isEditing: editing || changing != null,
       ministrySubjects: _catalogue.ministrySubjects,
-      offered: askableTeachers(_catalogue.teachers, _pupil.notPreferredTeacherTaxCodes),
-      studyProgramId: currentStudyProgramId(_pupil),
+      offered: offered,
+      studyProgramId: studyProgramId,
       bands: [
         for (final offer in _draft.bandOffers(group, skip: editing ? request : null))
           if (offer.band == band) offer,
@@ -581,6 +594,19 @@ class _WizardState extends State<_Wizard>
         flow: flow,
         onDone: (draft) async
         {
+          // A changed subject is written at once, and the wizard goes with it.
+          if (widget.onChangeSubject case final change?)
+          {
+            final bool written = await change(draft..band = band);
+
+            if (written && mounted)
+            {
+              finishMobileSheet(context, true);
+            }
+
+            return written;
+          }
+
           if (mounted)
           {
             setState(() => _draft.keepRequest(group, draft, replacing: flow.replacing));
@@ -654,6 +680,11 @@ class _WizardState extends State<_Wizard>
   // Lists only what the band has not booked yet; booked lessons change from their own sheet.
   bool _listed(MobileBookingGroup group, TimeBucket band, bool Function(SubjectRequestDraft request) matches)
   {
+    if (isChangedSubject(_draft.changing, matches))
+    {
+      return false;
+    }
+
     return !_draft.subjectsOnly || _chosen(group, band, matches)?.existing == null;
   }
 
@@ -673,7 +704,9 @@ class _WizardState extends State<_Wizard>
   bool _offersSome(MobileBookingGroup group, TimeBucket band, MinistrySubjectItem subject)
   {
     return !_draft.subjectsOnly ||
-        disciplinesFound(subject, _query).any((discipline) => _bookedDiscipline(group, band, subject.id, discipline.id)?.existing == null);
+        disciplinesFound(subject, _query).any((discipline) =>
+            !isChangedDiscipline(_draft.changing, subject.id, discipline.id) &&
+            _bookedDiscipline(group, band, subject.id, discipline.id)?.existing == null);
   }
 
   void _pickDiscipline(MobileBookingGroup group, TimeBucket band, MinistrySubjectItem subject, AssociationSubjectOption discipline)
@@ -747,6 +780,8 @@ class _WizardState extends State<_Wizard>
               )
             else
               const SizedBox.shrink()
+          else if (isChangedDiscipline(_draft.changing, subject.id, discipline.id))
+            const SizedBox.shrink()
           else
             MobileSelectRow(
               key: ValueKey(discipline.id),
@@ -903,7 +938,17 @@ class _WizardState extends State<_Wizard>
 
   List<Widget> _buildSubjects(MobileBookingGroup group, TimeBucket band, String page, {required bool named})
   {
-    final WizardGuide guide = presenceSubjectsGuide(_draft.mode, isSelf: _draft.isSelf, name: _pupil.firstName, named: named);
+    final WizardGuide guide = switch (_draft.changing)
+    {
+      final booking? => changeSubjectGuide(
+          _draft.mode,
+          bookingRemovalName(booking, _catalogue.ministrySubjects),
+          isSelf: _draft.isSelf,
+          name: _pupil.firstName,
+          named: named,
+        ),
+      null => presenceSubjectsGuide(_draft.mode, isSelf: _draft.isSelf, name: _pupil.firstName, named: named),
+    };
     final BandOffer? offer = _draft.bandOffers(group).where((offer) => offer.band == band).firstOrNull;
 
     return [
@@ -1027,14 +1072,14 @@ class _WizardState extends State<_Wizard>
     {
       return MobileSheet(
         eyebrow: _eyebrow(),
-        title: _draft.isEditing ? kEditBookingTitle : kNewBookingTitle,
+        title: _title,
         body: [MobileQuietLine(modeShutAllDay(_draft.mode))],
       );
     }
 
     return MobileSheet(
       eyebrow: _eyebrow(),
-      title: _draft.isEditing ? kEditBookingTitle : kNewBookingTitle,
+      title: _title,
       aboveKeyboard: true,
       unsaved: () => _draft.fingerprint == _opened ? MobileUnsaved.none : MobileUnsaved.choices,
       saving: _busy,
@@ -1046,9 +1091,12 @@ class _WizardState extends State<_Wizard>
         onPageChanged: (index) => setState(() => _step = index),
         blockedReason: (index) => _draft.blockedReason(steps[index]),
       ),
-      footer: _buildFooter(steps),
+      // A change is saved by the new subject's own steps.
+      footer: _draft.changing == null ? _buildFooter(steps) : null,
     );
   }
+
+  String get _title => _draft.changing != null ? kChangeSubjectLabel : (_draft.isEditing ? kEditBookingTitle : kNewBookingTitle);
 
   String _modeWord() => tr(modeLabel(_draft.mode).toLowerCase(), modeLabel(_draft.mode));
 

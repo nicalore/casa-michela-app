@@ -11,13 +11,13 @@ import '../../../../features/bookings/utils/booking_strings.dart' show deleteBan
 import '../../../../features/lessons/utils/booking_window.dart';
 import '../../../../features/lessons/utils/booking_wizard_strings.dart';
 import '../../../../features/lessons/utils/opening_window.dart';
+import '../../../../features/lessons/utils/subject_change.dart';
 import '../../../../features/lessons/widgets/band_note_parts.dart' show kBandNoteIcon;
 import '../../../../features/lessons/widgets/calendar_lesson_block.dart';
 import '../../../../features/people/models/person_item.dart';
 import '../../../../features/people/widgets/person_detail_widgets.dart' show DetailRowData;
 import '../../../shared/mobile_palette.dart';
 import '../../../shared/widgets/mobile_danger_button.dart';
-import '../../../shared/widgets/mobile_dismiss_button.dart';
 import '../../../shared/widgets/mobile_gold_button.dart';
 import '../../../shared/widgets/mobile_notice.dart';
 import '../../../shared/widgets/mobile_sheet.dart';
@@ -77,6 +77,11 @@ class MobileDeleteDay extends MobileBookingAction
 class MobileEditLesson extends MobileBookingAction
 {
   const MobileEditLesson();
+}
+
+class MobileChangeLesson extends MobileBookingAction
+{
+  const MobileChangeLesson();
 }
 
 class MobileMoveLesson extends MobileBookingAction
@@ -181,17 +186,31 @@ Future<void> showMobileLessonSheet({
                   radius: _tourButtonsRadius,
                   child: Column(
                     children: [
-                      MobileGoldButton(
-                        label: tr('Modifica', 'Edit'),
-                        icon: Icons.edit_outlined,
-                        onPressed: () => act(const MobileEditLesson()),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: MobileGoldButton(
+                              label: tr('Modifica', 'Edit'),
+                              icon: Icons.edit_outlined,
+                              onPressed: () => act(const MobileEditLesson()),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: MobileGoldButton(
+                              label: kChangeSubjectLabel,
+                              icon: kChangeSubjectIcon,
+                              onPressed: () => act(const MobileChangeLesson()),
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 12),
                       Row(
                         children: [
                           if (movable) ...[
                             Expanded(
-                              child: MobileDismissButton(
+                              child: MobileGoldButton(
                                 label: tr('Sposta', 'Move'),
                                 icon: Icons.swap_horiz_rounded,
                                 onPressed: () => act(const MobileMoveLesson()),
