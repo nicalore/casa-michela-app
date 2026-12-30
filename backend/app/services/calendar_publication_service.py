@@ -27,12 +27,6 @@ from app.repositories.calendar_band_lock_repository import (
 from app.repositories.calendar_publication_repository import (
     CalendarPublicationRepository,
 )
-from app.repositories.calendar_teacher_exclusion_repository import (
-    CalendarTeacherExclusionRepository,
-)
-from app.repositories.calendar_teacher_note_repository import (
-    CalendarTeacherNoteRepository,
-)
 from app.repositories.lesson_repository import LessonRepository
 from app.repositories.person_repository import PersonRepository
 from app.repositories.presence_repository import PresenceRepository
@@ -48,7 +42,7 @@ from app.services.calendar_freeze import (
     assert_started_unchanged,
     started_rows,
 )
-from app.services.calendar_snapshot import differs, restore, snapshot_of
+from app.services.calendar_snapshot import differs, picture_of, restore
 from app.services.lesson_guard import assert_band_claimed
 from app.services.room_occupancy import (
     capacity_warnings,
@@ -381,29 +375,7 @@ class CalendarPublicationService:
 
     # Full snapshot of the band, so leaving the draft can restore it.
     async def picture_of(self, day: date, band: str) -> dict:
-        lessons = await self.lessons.list_for_band(day, band)
-        assignments = await self.assignments.list_for_day(day)
-        supervisions = await self.supervisions.list_for_day(day)
-        activities = await CalendarActivityRepository(self.session).list_for_band(
-            day,
-            band,
-        )
-        exclusions = await CalendarTeacherExclusionRepository(
-            self.session,
-        ).list_for_band(day, band)
-        notes = await CalendarTeacherNoteRepository(self.session).list_for_band(
-            day,
-            band,
-        )
-
-        return snapshot_of(
-            lessons,
-            assignments,
-            supervisions,
-            activities,
-            exclusions,
-            notes,
-        )
+        return await picture_of(self.session, day, band)
 
     # Unassigned activities become unreachable once the band is published.
     async def _assert_activities_assigned(self, day: date, band: str) -> None:

@@ -17,6 +17,20 @@ from app.models.person import Person
 from app.models.room_supervision import RoomSupervision
 from app.models.teacher import Teacher
 from app.models.teacher_room_assignment import MIDNIGHT, TeacherRoomAssignment
+from app.repositories.calendar_activity_repository import (
+    CalendarActivityRepository,
+)
+from app.repositories.calendar_teacher_exclusion_repository import (
+    CalendarTeacherExclusionRepository,
+)
+from app.repositories.calendar_teacher_note_repository import (
+    CalendarTeacherNoteRepository,
+)
+from app.repositories.lesson_repository import LessonRepository
+from app.repositories.room_supervision_repository import RoomSupervisionRepository
+from app.repositories.teacher_room_assignment_repository import (
+    TeacherRoomAssignmentRepository,
+)
 
 # Full row snapshot (not a hash) so closing a draft without publishing can
 # recreate the band; rows carry no ids because they are recreated, not resurrected.
@@ -157,6 +171,18 @@ def snapshot_of(
     }
 
 
+# The whole band as it stands: whatever this missed, leaving the draft would delete.
+async def picture_of(session: AsyncSession, day: date, band: str) -> dict[str, Any]:
+    return snapshot_of(
+        await LessonRepository(session).list_for_band(day, band),
+        await TeacherRoomAssignmentRepository(session).list_for_day(day),
+        await RoomSupervisionRepository(session).list_for_day(day),
+        await CalendarActivityRepository(session).list_for_band(day, band),
+        await CalendarTeacherExclusionRepository(session).list_for_band(day, band),
+        await CalendarTeacherNoteRepository(session).list_for_band(day, band),
+    )
+
+
 # Keeps a draft restorable once the teacher no longer exists, without their tax code.
 def without_teacher(snapshot: dict[str, Any], tax_code: str) -> dict[str, Any]:
     def others(key: str) -> list[dict[str, Any]]:
@@ -209,8 +235,8 @@ def without_teacher(snapshot: dict[str, Any], tax_code: str) -> dict[str, Any]:
     }
 
 
-# Exclusions were never published, and notes go out to no one again: neither
-# counts toward "changed".
+# Exclusions were never published: they do not count toward "changed". Notes do, by
+# what the teacher reads; a picture taken without them has nothing to compare.
 def _as_published(snapshot: dict[str, Any]) -> dict[str, Any]:
     return {
         key: value
@@ -219,7 +245,18 @@ def _as_published(snapshot: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _notes_read(snapshot: dict[str, Any]) -> dict[str, str]:
+    return {row["teacher_tax_code"]: row["text"] for row in snapshot[_NOTES]}
+
+
 def differs(before: dict[str, Any], after: dict[str, Any]) -> bool:
+    if (
+        _NOTES in before
+        and _NOTES in after
+        and _notes_read(before) != _notes_read(after)
+    ):
+        return True
+
     return _as_published(_with_stretches(before)) != _as_published(
         _with_stretches(after),
     )

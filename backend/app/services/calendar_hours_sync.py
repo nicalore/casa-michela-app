@@ -15,14 +15,9 @@ from app.core.time_band import DAY_END, DAY_START, band_of
 from app.models.calendar_publication import CalendarPublication
 from app.models.lesson import Lesson
 from app.models.opening_day import OpeningDay
-from app.repositories.lesson_repository import LessonRepository
-from app.repositories.room_supervision_repository import RoomSupervisionRepository
-from app.repositories.teacher_room_assignment_repository import (
-    TeacherRoomAssignmentRepository,
-)
 from app.services.availability_cleanup import PurgedHours
 from app.services.bilingual import Bilingual
-from app.services.calendar_snapshot import snapshot_of
+from app.services.calendar_snapshot import picture_of
 
 # Opening hours vs a published band: moved hours -> draft, removed hours -> deleted.
 
@@ -227,14 +222,6 @@ async def _openings_of(
     return openings
 
 
-async def _picture_of(session: AsyncSession, day: date, band: str) -> dict:
-    return snapshot_of(
-        await LessonRepository(session).list_for_band(day, band),
-        await TeacherRoomAssignmentRepository(session).list_for_day(day),
-        await RoomSupervisionRepository(session).list_for_day(day),
-    )
-
-
 def _modes_of(opening: BandOpening | None) -> set[str]:
     return {mode for mode, _, _ in opening or frozenset()}
 
@@ -369,7 +356,7 @@ class CalendarHoursWatch:
 
             # Hours only moved: back to draft, nothing lost.
             if publication.draft_snapshot is None:
-                publication.draft_snapshot = await _picture_of(
+                publication.draft_snapshot = await picture_of(
                     self.session,
                     publication.date,
                     publication.band,

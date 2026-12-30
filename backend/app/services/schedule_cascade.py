@@ -7,22 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.calendar_activity import CalendarActivity
 from app.models.calendar_publication import CalendarPublication
 from app.models.lesson import Lesson
-from app.repositories.calendar_activity_repository import (
-    CalendarActivityRepository,
-)
-from app.repositories.calendar_teacher_exclusion_repository import (
-    CalendarTeacherExclusionRepository,
-)
-from app.repositories.calendar_teacher_note_repository import (
-    CalendarTeacherNoteRepository,
-)
-from app.repositories.lesson_repository import LessonRepository
-from app.repositories.room_supervision_repository import RoomSupervisionRepository
-from app.repositories.teacher_room_assignment_repository import (
-    TeacherRoomAssignmentRepository,
-)
 from app.services.calendar_freeze import assert_untouched
-from app.services.calendar_snapshot import snapshot_of
+from app.services.calendar_snapshot import picture_of
 
 
 async def _settled_pictures(
@@ -43,14 +29,7 @@ async def _settled_pictures(
         if settled is None:
             continue
 
-        pictures[(day, band)] = snapshot_of(
-            await LessonRepository(session).list_for_band(day, band),
-            await TeacherRoomAssignmentRepository(session).list_for_day(day),
-            await RoomSupervisionRepository(session).list_for_day(day),
-            await CalendarActivityRepository(session).list_for_band(day, band),
-            await CalendarTeacherExclusionRepository(session).list_for_band(day, band),
-            await CalendarTeacherNoteRepository(session).list_for_band(day, band),
-        )
+        pictures[(day, band)] = await picture_of(session, day, band)
 
     return pictures
 

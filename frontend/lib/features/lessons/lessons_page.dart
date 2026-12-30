@@ -948,16 +948,27 @@ class _LessonsPageState extends State<LessonsPage>
     required Function(String) onError,
   }) async
   {
+    List<CalendarTeacherNoteItem>? kept;
+    String? failure;
+
     try
     {
-      return await _apiService.replaceCalendarTeacherNotes(day: day, band: band, notes: notes);
+      kept = await _apiService.replaceCalendarTeacherNotes(day: day, band: band, notes: notes);
     }
     catch (e)
     {
-      onError(readableApiError(e));
-
-      return null;
+      failure = readableApiError(e);
     }
+
+    // In a draft the notes are a change to publish: the publication says so.
+    await _refreshDay(day);
+
+    if (failure != null)
+    {
+      onError(failure);
+    }
+
+    return kept;
   }
 
   Future<bool> _executeSaveRoomPlan({
