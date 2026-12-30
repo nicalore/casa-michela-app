@@ -7,11 +7,12 @@
 #
 # source: restores a dump into casamichela_past_source, migrates it to this code
 #   and strips contacts, notes and sessions (--copy-of takes a local database).
-#   Every teacher gets the disciplines their lessons show they have taught.
 #   Run again on a newer dump, it takes the place of the source before.
 # open: copies the source into casamichela_past_<day>, takes away that day's
 #   calendar and all that came after, then serves API and web app with database,
 #   server and browser clocks on that morning (--at 08:00, --fresh starts over).
+#   A day still to come opens too, its bookings as the dump left them.
+#   Teachers with few disciplines on record get those they taught before it.
 # drop: removes every copy.
 #
 # The web app is built once, and again when the frontend changes:
@@ -128,7 +129,8 @@ _WAIVERS: Final[str] = (
     "where p.date >= :day)"
 )
 
-# Who taught which discipline to a pupil of which programme, in any lesson.
+# Who taught which discipline to a pupil of which programme: each pupil's own,
+# not that of who shared the lesson.
 _TAUGHT: Final[str] = (
     "create temporary table past_taught on commit drop as "
     "select distinct a.teacher_tax_code, d.association_subject_id, "
@@ -138,15 +140,30 @@ _TAUGHT: Final[str] = (
     "join lesson_bookings k on k.lesson_id = l.id "
     "join bookings b on b.id = k.booking_id "
     "join presences p on p.id = b.presence_id "
+    "left join subjects_requested r on r.booking_id = b.id "
     "join lateral (select s.study_program_id from school_enrollments s "
     "where s.student_tax_code = p.student_tax_code "
-    "order by s.start_year desc limit 1) e on true"
+    "order by s.start_year desc limit 1) e on true "
+    "where d.association_subject_id = "
+    "coalesce(b.association_subject_id, r.association_subject_id)"
 )
 
 _TAUGHT_ROW: Final[str] = (
     "c.teacher_tax_code = t.teacher_tax_code "
     "and c.association_subject_id = t.association_subject_id "
     "and c.study_program_id = t.study_program_id"
+)
+
+# As band_data._FEW_DISCIPLINES, whose import would load the server's settings
+# before they point at the copy.
+_FEW_DISCIPLINES: Final[int] = 25
+
+# With enough on record only the records count, as in the generation.
+_ON_RECORD: Final[str] = (
+    "delete from past_taught t where (select count(distinct "
+    "c.association_subject_id) from teaching_competences c "
+    "where c.teacher_tax_code = t.teacher_tax_code "
+    "and c.valid_to is null) >= :enough"
 )
 
 
@@ -323,8 +340,8 @@ def _in_container(command: str, *, dump: Path | None = None) -> None:
         subprocess.run(call, check=True, stdin=stream)
 
 
-# The records fall short of what the teachers do: a discipline taught is held
-# from the first day on record, so every day opened has it. Returns how many
+# Few records fall short of what a teacher does: a discipline taught is held
+# too. After the rewind, so only lessons before the day count. Returns how many
 # were missing.
 def _grant_taught(db: Connection) -> int:
     since = db.execute(
@@ -338,6 +355,7 @@ def _grant_taught(db: Connection) -> int:
         return 0
 
     db.execute(text(_TAUGHT))
+    db.execute(text(_ON_RECORD), {"enough": _FEW_DISCIPLINES})
     missing = db.execute(
         text(
             "select count(*) from past_taught t where not exists (select 1 "
@@ -365,7 +383,7 @@ def _grant_taught(db: Connection) -> int:
     return missing
 
 
-def _fill_source(name: str, dump: Path | None, copy_of: str | None) -> int:
+def _fill_source(name: str, dump: Path | None, copy_of: str | None) -> None:
     user = _local_url().username
 
     if dump is not None:
@@ -394,11 +412,7 @@ def _fill_source(name: str, dump: Path | None, copy_of: str | None) -> int:
             if table in known:
                 db.execute(text(statement))
 
-        granted = _grant_taught(db)
-
     engine.dispose()
-
-    return granted
 
 
 def make_source(dump: Path | None, copy_of: str | None) -> None:
@@ -419,7 +433,7 @@ def make_source(dump: Path | None, copy_of: str | None) -> None:
     _create(_SOURCE_NEXT)
 
     try:
-        granted = _fill_source(_SOURCE_NEXT, dump, copy_of)
+        _fill_source(_SOURCE_NEXT, dump, copy_of)
 
     except BaseException:
         # Never left half done: it would still hold what the scrub takes away.
@@ -435,7 +449,6 @@ def make_source(dump: Path | None, copy_of: str | None) -> None:
     origin = (taken, "" if dump is None else str(dump.resolve()))
     _stamp(_SOURCE, *origin)
     print(f"{_SOURCE} is ready, without contacts, notes and sessions: {_told(origin)}.")
-    print(f"Disciplines taught that were not on record, now on it: {granted}.")
 
     stale = [
         name
@@ -465,6 +478,7 @@ def _prepare(name: str, day: date) -> None:
     try:
         with engine.begin() as db:
             _rewind(db, day)
+            granted = _grant_taught(db)
 
             for statement in _CLOCK:
                 db.exec_driver_sql(statement)
@@ -486,6 +500,8 @@ def _prepare(name: str, day: date) -> None:
 
     if origin is not None:
         _stamp(name, *origin)
+
+    print(f"Disciplines taught before the day, now on record: {granted}.")
 
 
 # What the copy about to open does not hold, and how to get it in.
@@ -576,10 +592,8 @@ def open_day(day: date, at: time, *, fresh: bool) -> None:
     notes = _behind(name)
     held = _told(_origin(name))
     moment = datetime.combine(day, at, tzinfo=_ROME)
+    # Negative for a day still to come: the clocks then run ahead.
     shift = datetime.now(UTC) - moment
-
-    if shift.total_seconds() <= 0:
-        raise SystemExit(f"{day} is not a past day.")
 
     # Right after the shift is read: the three clocks then agree to the instant.
     time_machine.travel(moment, tick=True).start()
