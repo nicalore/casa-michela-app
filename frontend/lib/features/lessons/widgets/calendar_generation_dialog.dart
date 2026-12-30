@@ -675,7 +675,7 @@ String _runningStepSaid(String? step)
         'Sto abbinando ogni studente al docente più adatto',
         'Matching each student with the best teacher',
       ),
-    'paid' => tr('Sto contenendo le ore dei docenti retribuiti', "Keeping paid teachers' hours down"),
+    'paid' => tr('Sto contenendo le ore dei docenti', "Keeping teachers' hours down"),
     'balance' => tr('Sto bilanciando le ore tra i docenti', 'Balancing hours among teachers'),
     'remedies' => tr('Sto cercando soluzioni alternative', 'Looking for alternative solutions'),
     'writing' => tr('Sto scrivendo le lezioni nel calendario', 'Writing the lessons into the calendar'),
