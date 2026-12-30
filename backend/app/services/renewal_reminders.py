@@ -7,12 +7,13 @@ from typing import Final
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.labels import month_name
 from app.models.account import Account
 from app.models.notification import Notification, NotificationKindEnum
 from app.models.student_payment import HoursKindEnum
 from app.models.student_tariff import TariffKindEnum
 from app.services import push
-from app.services.bilingual import Bilingual
+from app.services.bilingual import Bilingual, by_count
 from app.services.booking_notifications import family_readers
 from app.services.enrollment_spans import EnrolledSpan, enrolled_days
 from app.services.notifications import (
@@ -97,6 +98,56 @@ _HOURS_BODY: Final[Bilingual] = Bilingual(
     "You can settle {them} by going to the Association or directly in the app",
 )
 
+# A package or a month's fee not renewed while the lessons go on.
+_STILL_PACKAGE_TITLE: Final[Bilingual] = Bilingual(
+    "Il pacchetto di {name} è ancora da rinnovare",
+    "{name}'s package is still to be renewed",
+)
+_OWN_STILL_PACKAGE_TITLE: Final[Bilingual] = Bilingual(
+    "Il pacchetto è ancora da rinnovare",
+    "The package is still to be renewed",
+)
+_STILL_PACKAGE_BODY: Final[Bilingual] = Bilingual(
+    "Ore svolte con pacchetto esaurito: {hours}. Puoi rinnovarlo recandoti in "
+    "Associazione o direttamente dall'app",
+    "Hours done with the package used up: {hours}. You can renew it by going to the "
+    "Association or directly in the app",
+)
+# By how many months are to pay: one, or several.
+_STILL_FEE_TITLES: Final[tuple[Bilingual, Bilingual]] = (
+    Bilingual(
+        "La quota di {month} di {name} è ancora da pagare",
+        "{name}'s {month} fee is still due",
+    ),
+    Bilingual(
+        "Le quote di {month} di {name} sono ancora da pagare",
+        "{name}'s {month} fees are still due",
+    ),
+)
+_OWN_STILL_FEE_TITLES: Final[tuple[Bilingual, Bilingual]] = (
+    Bilingual(
+        "La quota di {month} è ancora da pagare",
+        "The {month} fee is still due",
+    ),
+    Bilingual(
+        "Le quote di {month} sono ancora da pagare",
+        "The {month} fees are still due",
+    ),
+)
+_STILL_FEE_BODIES: Final[tuple[Bilingual, Bilingual]] = (
+    Bilingual(
+        "Puoi pagarla recandoti in Associazione o direttamente dall'app",
+        "You can pay it by going to the Association or directly in the app",
+    ),
+    Bilingual(
+        "Puoi pagarle recandoti in Associazione o direttamente dall'app",
+        "You can pay them by going to the Association or directly in the app",
+    ),
+)
+
+# Marks a renewal still due among the reminders without a package or a month.
+_RENEWAL_KEY: Final[str] = "renewal"
+
 # Told when what is left of the package falls under two hours.
 _PACKAGE_LEFT: Final[int] = 120
 
@@ -107,14 +158,10 @@ _MONTH_AT: Final[time] = time(10)
 # A package used up longer ago is no news: nothing is told of it.
 _ENDED_FRESH: Final[int] = 7
 
-# Every hour to pay: by the hour, online at the weekend, past a package or a fee.
+# Hours to pay: by the hour, online at the weekend. Those past a package or without
+# a fee wait for the renewal, which has its own reminder.
 _DUE_LINES: Final[frozenset[HoursKindEnum]] = frozenset(
-    {
-        HoursKindEnum.HOURLY,
-        HoursKindEnum.WEEKEND_ONLINE,
-        HoursKindEnum.OVER_PACKAGE,
-        HoursKindEnum.OVER_FEE,
-    },
+    {HoursKindEnum.HOURLY, HoursKindEnum.WEEKEND_ONLINE},
 )
 
 # Hours still due and none new: told again a week after the last time.
@@ -124,8 +171,9 @@ _REMIND_EVERY: Final[timedelta] = timedelta(days=7)
 _DAY_STARTS: Final[time] = time(8)
 _DAY_ENDS: Final[time] = time(21)
 
-# Kind, account, package, month, and the pupil for hours due (neither of the two).
-_Key = tuple[NotificationKindEnum, str, int | None, date | None, str | None]
+# Kind, account, package, month, and, for what has neither (hours due, a renewal
+# still due), the pupil and whether it is the renewal.
+_Key = tuple[NotificationKindEnum, str, int | None, date | None, str | None, bool]
 
 
 @dataclass(frozen=True)
@@ -140,8 +188,10 @@ class _Wanted:
     ends: datetime | None = None
     # Whether it may be told now, the night apart; once told it holds while due.
     sendable: bool = True
-    # Hours due: the lessons they come from, so new ones are told again.
+    # Hours due, or done without a renewal: their lessons, so new ones are told again.
     lessons: frozenset[int] = frozenset()
+    # Hours done without a renewal, rather than hours due.
+    renewal: bool = False
 
     @property
     def key(self) -> _Key:
@@ -153,6 +203,7 @@ class _Wanted:
             self.package_id,
             self.month,
             self.pupil if hours else None,
+            self.renewal,
         )
 
 
@@ -164,7 +215,8 @@ def _hours_due_row(row: Notification) -> bool:
     )
 
 
-# Hours due and a package used up are told by episodes: one ends (expires_at set)
+# Hours due, a renewal still due and a package used up are told by episodes: one
+# ends (expires_at set)
 # when paid, renewed or no longer due, and the next one is news, even deleted.
 def _episode_row(row: Notification) -> bool:
     return row.kind == _PAYMENT and row.calendar_date is None
@@ -177,6 +229,44 @@ def _key(row: Notification) -> _Key:
         row.student_payment_id,
         row.calendar_date,
         row.pupil_tax_code if _hours_due_row(row) else None,
+        _RENEWAL_KEY in (row.known or {}),
+    )
+
+
+# The renewal the pupil's lessons go on without: the package's hours, or the months.
+def _still_due(
+    name: str | None,
+    minutes: int,
+    months: Sequence[date],
+) -> tuple[Bilingual, Bilingual]:
+    said = {} if name is None else {"name": name}
+
+    if not months:
+        title = _OWN_STILL_PACKAGE_TITLE if name is None else _STILL_PACKAGE_TITLE
+
+        return (
+            title.format(**said),
+            _STILL_PACKAGE_BODY.format(hours=_minutes_said(minutes)),
+        )
+
+    titles = by_count(
+        _OWN_STILL_FEE_TITLES if name is None else _STILL_FEE_TITLES,
+        len(months),
+    )
+
+    def filled(language: str, conjunction: str) -> str:
+        names = [month_name(month.month, language) for month in months]
+        listed = (
+            names[0]
+            if len(names) == 1
+            else f"{', '.join(names[:-1])} {conjunction} {names[-1]}"
+        )
+
+        return titles.to(language).format(month=listed, **said)
+
+    return (
+        Bilingual(filled("it", "e"), filled("en", "and")),
+        by_count(_STILL_FEE_BODIES, len(months)),
     )
 
 
@@ -300,7 +390,7 @@ def _package_ending(status: PaymentStatus, today: date) -> int | None:
 
 
 # In the month's last three days: the next month, when its fee is not bought yet,
-# no change waits and the pupil is still enrolled in it.
+# none before it is to pay, no change waits and the pupil is still enrolled in it.
 def _month_to_renew(
     status: PaymentStatus,
     spans: Sequence[EnrolledSpan],
@@ -312,6 +402,7 @@ def _month_to_renew(
         (after - today).days > _MONTH_DAYS
         or status.tariff.kind != TariffKindEnum.MONTHLY
         or status.queued is not None
+        or status.fees_due
         or status.started_on > today
         or enrolled_days(spans, after, month_after(after)) == 0
     ):
@@ -346,10 +437,34 @@ def _package_used_up(status: PaymentStatus, today: date) -> tuple[int, bool] | N
 
 # This month's fee not bought while the pupil is enrolled in it: the month.
 def _month_unpaid(status: PaymentStatus, today: date) -> date | None:
-    if status.tariff.kind != TariffKindEnum.MONTHLY or status.state != "RENEW":
+    month = today.replace(day=1)
+
+    if status.tariff.kind != TariffKindEnum.MONTHLY or month not in status.fees_due:
         return None
 
-    return today.replace(day=1)
+    return month
+
+
+# Hours done past the package or without the month's fee, and whether to tell of
+# them: a package that just ended has its own notice, until a lesson of another day
+# or a week later.
+def _renewal_missed(
+    status: PaymentStatus,
+    today: date,
+) -> tuple[int, frozenset[int], bool]:
+    package = status.package
+    ended = None if package is None else package.ended_on
+
+    return (
+        sum(part.minutes for part in status.over),
+        frozenset(part.lesson_id for part in status.over),
+        status.queued != "CHANGE"
+        and (
+            ended is None
+            or (today - ended).days >= _ENDED_FRESH
+            or any(part.day > ended for part in status.over)
+        ),
+    )
 
 
 # The hours still to pay, in minutes, and the lessons they come from.
@@ -375,6 +490,10 @@ class _PupilState:
     unpaid: date | None = None
     due_minutes: int = 0
     due_lessons: frozenset[int] = frozenset()
+    # Done without the renewal: minutes, lessons and the months to pay.
+    missed_minutes: int = 0
+    missed_lessons: frozenset[int] = frozenset()
+    missed_months: tuple[date, ...] = ()
 
 
 # One per account for the month, naming the children; its tap opens the first.
@@ -440,13 +559,19 @@ async def _wanted(
             states[pupil] = _PupilState(due_minutes=minutes, due_lessons=lessons)
             continue
 
+        missed, missed_lessons, tell = _renewal_missed(status, today)
+        still = missed > 0 and tell
         states[pupil] = _PupilState(
             ending=_package_ending(status, today),
             to_renew=_month_to_renew(status, found.spans, today),
-            used_up=_package_used_up(status, today),
+            # Lessons gone on without it: the reminder below takes its place.
+            used_up=None if still else _package_used_up(status, today),
             unpaid=_month_unpaid(status, today),
             due_minutes=minutes,
             due_lessons=lessons,
+            missed_minutes=missed if still else 0,
+            missed_lessons=missed_lessons,
+            missed_months=tuple(status.fees_due),
         )
 
     renew_from = datetime.combine(
@@ -490,6 +615,24 @@ async def _wanted(
                         _PACKAGE_BODY,
                         package_id=package_id,
                         sendable=fresh,
+                    ),
+                )
+
+            if state.missed_minutes:
+                title, body = _still_due(
+                    name,
+                    state.missed_minutes,
+                    state.missed_months,
+                )
+                wanted.append(
+                    _Wanted(
+                        _PAYMENT,
+                        account,
+                        pupil,
+                        title,
+                        body,
+                        lessons=state.missed_lessons,
+                        renewal=True,
                     ),
                 )
 
@@ -655,6 +798,7 @@ async def sync(
                     pupil_tax_code=item.pupil,
                     student_payment_id=item.package_id,
                     item_ids=sorted(item.lessons) if item.lessons else None,
+                    known={_RENEWAL_KEY: True} if item.renewal else None,
                 ),
             )
 

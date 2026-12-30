@@ -187,11 +187,13 @@ class Notification(CreatedAtMixin, Base):
                 "kind = 'PAYMENT_REMINDER' AND calendar_date IS NOT NULL"
             ),
         ),
-        # Hours due: one per account and pupil until they are paid, even deleted.
+        # Hours due, and a package or a fee still to renew: one each per account and
+        # pupil until they are paid, even deleted.
         Index(
             "uq_notifications_hours_due",
             "account_tax_code",
             "pupil_tax_code",
+            text("coalesce(known ? 'renewal', false)"),
             unique=True,
             postgresql_where=text(
                 "kind = 'PAYMENT_REMINDER' AND student_payment_id IS NULL "

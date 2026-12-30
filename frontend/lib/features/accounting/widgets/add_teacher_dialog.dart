@@ -58,7 +58,7 @@ class _AddTeacherDialog extends StatefulWidget
   final TimeBucket band;
   final List<PersonItem> teachers;
 
-  // Already in the summary, or on their way to it: listed greyed, never picked.
+  // Already in the summary: listed greyed, never picked.
   final Set<String> present;
 
   const _AddTeacherDialog({

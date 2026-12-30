@@ -292,8 +292,13 @@ def revoked_payment(
     )
 
 
-def revoked_fee(fee: MembershipFee, balances: Sequence[PaymentBalance]) -> Revoked:
-    return _revoked((_FEE, fee.id), fee.cash_cents, fee.online_payment_id, balances)
+# January's two fees, always whole and revoked together.
+def revoked_fees(fees: Sequence[MembershipFee]) -> Revoked:
+    return Revoked(
+        items=tuple((_FEE, fee.id) for fee in fees),
+        cents=sum(fee.cash_cents for fee in fees),
+        in_app=any(fee.online_payment_id is not None for fee in fees),
+    )
 
 
 def revoked_balance(

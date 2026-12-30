@@ -1,22 +1,21 @@
 import '../../../core/utils/time_bucket.dart';
 import '../models/teacher_hours_items.dart' show TeacherHoursStatus;
 
-// The band a day's summary opens on, from the statuses of TimeBucket.values in order:
-// the last with lessons done still to confirm, else the last confirmed, else none.
-TimeBucket? bandToReview(List<TeacherHoursStatus> statuses)
-{
-  TimeBucket? lastOf(Set<TeacherHoursStatus> wanted)
-  {
-    for (var index = statuses.length - 1; index >= 0; index--)
-    {
-      if (wanted.contains(statuses[index]))
-      {
-        return TimeBucket.values[index];
-      }
-    }
+typedef BandProgress = ({TeacherHoursStatus status, bool lessonsOver});
 
-    return null;
+// The band a day's summary opens on, from those of TimeBucket.values in order:
+// the last with lessons done still to confirm, else the last confirmed, else none.
+TimeBucket? bandToReview(List<BandProgress> bands)
+{
+  TimeBucket? lastWhere(bool Function(BandProgress band) test)
+  {
+    final int index = bands.lastIndexWhere(test);
+
+    return index < 0 ? null : TimeBucket.values[index];
   }
 
-  return lastOf({TeacherHoursStatus.live, TeacherHoursStatus.ready}) ?? lastOf({TeacherHoursStatus.confirmed});
+  return lastWhere(
+        (band) => band.status == TeacherHoursStatus.ready || (band.status == TeacherHoursStatus.live && band.lessonsOver),
+      ) ??
+      lastWhere((band) => band.status == TeacherHoursStatus.confirmed);
 }

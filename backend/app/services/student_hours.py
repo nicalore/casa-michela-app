@@ -34,6 +34,7 @@ from app.services.teacher_hours import (
     SUMMARY_BOUNDS,
     BandStatus,
     assert_apart,
+    band_timing,
     confirm_from_error,
 )
 from app.services.worked_hours import (
@@ -71,16 +72,6 @@ _NOT_IN_BAND_ERRORS: Final[dict[GenderEnum, Bilingual]] = {
     GenderEnum.F: Bilingual(
         "La studentessa non è nel riepilogo di questa fascia.",
         "The student is not in this time slot's summary.",
-    ),
-}
-_NOT_ARRIVED_ERRORS: Final[dict[GenderEnum, Bilingual]] = {
-    GenderEnum.M: Bilingual(
-        "Le ore dello studente si correggono quando finisce la sua ultima lezione.",
-        "The student's hours can be corrected once their last lesson ends.",
-    ),
-    GenderEnum.F: Bilingual(
-        "Le ore della studentessa si correggono quando finisce la sua ultima lezione.",
-        "The student's hours can be corrected once their last lesson ends.",
     ),
 }
 _NOT_ENROLLED_ERRORS: Final[dict[GenderEnum, Bilingual]] = {
@@ -170,14 +161,11 @@ class PupilBandSummary:
     band: str
     status: BandStatus
     rows: list[PupilRow]
-    # Pupils whose last lesson is still to end, named.
-    waiting: list[str]
-    # The same, for whoever adds a pupil: they cannot be added twice.
-    waiting_tax_codes: list[str]
-    first_end: int | None
     last_end: int | None
-    # Today only: when the next row comes in.
-    next_arrival: int | None
+    # A lesson is over at least: there is something to look at.
+    lessons_over: bool
+    # Today only: when the status changes by itself.
+    next_change: int | None
     reopened: bool
 
 
@@ -210,17 +198,9 @@ def _conflict(detail: str) -> HTTPException:
     return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
 
 
-def _minute_of(moment: datetime) -> int:
-    return moment.hour * 60 + moment.minute
-
-
 # Unless chosen otherwise: online hours apart at the weekend, in the tariff on weekdays.
 def _apart_by_default(day: date) -> bool:
     return day.weekday() >= _SATURDAY
-
-
-def _arrived(day: date, end: int, now: datetime) -> bool:
-    return day < now.date() or (day == now.date() and end <= _minute_of(now))
 
 
 # A gap between two lessons is not a lesson: stretches stay apart.
@@ -399,33 +379,6 @@ def _row(
     )
 
 
-def _status(
-    confirmation: StudentConfirmedBand | None,
-    planned: bool,
-    rows: Sequence[PupilRow],
-    last_end: int | None,
-    day: date,
-    now: datetime,
-) -> BandStatus:
-    if confirmation is not None and not confirmation.reopened:
-        return BandStatus.CONFIRMED
-
-    # Reopened and emptied, it still owes a confirmation; till then the old hours count.
-    if confirmation is not None and not rows:
-        return BandStatus.READY
-
-    if not planned and not rows:
-        return BandStatus.EMPTY
-
-    if not rows:
-        return BandStatus.WAITING
-
-    if last_end is not None and not _arrived(day, last_end, now):
-        return BandStatus.LIVE
-
-    return BandStatus.READY
-
-
 async def band_summary(
     db: AsyncSession,
     day: date,
@@ -443,27 +396,16 @@ async def band_summary(
     }
     confirmation = await db.get(StudentConfirmedBand, (day, band))
 
-    arrivals = {
-        tax_code: max(minutes_of(end) for _, _, end in stretches)
-        for tax_code, stretches in calendar.items()
-    }
     added = [
         tax_code
         for tax_code, correction in corrections.items()
         if correction.added and tax_code not in calendar
     ]
 
-    shown = [
-        tax_code
-        for tax_code, end in arrivals.items()
-        if _arrived(day, end, now)
-        or (confirmation is not None and not confirmation.reopened)
-    ]
-
     is_confirmed = confirmation is not None and not confirmation.reopened
     stored = await _confirmed_spans(db, day, band) if is_confirmed else {}
     # Whoever was confirmed and no longer shows from the calendar still counts.
-    kept = [tax_code for tax_code in stored if tax_code not in {*shown, *added}]
+    kept = [tax_code for tax_code in stored if tax_code not in {*calendar, *added}]
     names = await _names(db, [*calendar, *added, *kept])
 
     rows = [
@@ -477,34 +419,33 @@ async def band_summary(
             band,
             stored.get(tax_code, _NO_WORK) if is_confirmed else None,
         )
-        for tax_code in [*shown, *added, *kept]
+        for tax_code in [*calendar, *added, *kept]
     ]
     rows.sort(key=lambda row: (row.first_name.casefold(), row.last_name.casefold()))
 
-    # Hours written by hand count too: none is confirmed before it is over.
-    ends = [
-        *arrivals.values(),
-        *(max(end for _, end in row.work) for row in rows if row.work),
-    ]
-    still = [end for end in ends if not _arrived(day, end, now)]
-    last_end = max(ends, default=None)
+    timing = band_timing(
+        day,
+        now,
+        [
+            *(
+                (minutes_of(start), minutes_of(end))
+                for stretches in calendar.values()
+                for _, start, end in stretches
+            ),
+            *(span for row in rows for span in row.work),
+        ],
+        has_rows=bool(rows),
+        reopened=None if confirmation is None else confirmation.reopened,
+    )
 
     return PupilBandSummary(
         day=day,
         band=band,
-        status=_status(confirmation, bool(calendar), rows, last_end, day, now),
+        status=timing.status,
         rows=rows,
-        waiting=sorted(
-            " ".join(names.get(tax_code, ("", ""))).strip()
-            for tax_code in arrivals
-            if tax_code not in shown
-        ),
-        waiting_tax_codes=sorted(
-            tax_code for tax_code in arrivals if tax_code not in shown
-        ),
-        first_end=min(arrivals.values()) if arrivals else None,
-        last_end=last_end,
-        next_arrival=min(still) if still and day == now.date() else None,
+        last_end=timing.last_end,
+        lessons_over=timing.lessons_over,
+        next_change=timing.next_change,
         reopened=confirmation is not None and confirmation.reopened,
     )
 
@@ -590,14 +531,17 @@ async def _band_work(
         return (await _confirmed_spans(db, day, band)).get(tax_code, _NO_WORK)[1]
 
     correction = await db.get(StudentHoursCorrection, (day, band, tax_code))
+    planned_rows = (await pupil_band_rows(db, day, band)).get(tax_code)
+
+    # Taken out of the calendar after being corrected: no longer in the band.
+    if not planned_rows and (correction is None or not correction.added):
+        return []
 
     if correction is not None and correction.absent:
         return []
 
     if correction is not None and correction.work is not None:
         return _load(correction.work)
-
-    planned_rows = (await pupil_band_rows(db, day, band)).get(tax_code)
 
     return _planned_of(planned_rows)[1] if planned_rows else []
 
@@ -624,7 +568,6 @@ async def update_row(
     day: date,
     band: str,
     tax_code: str,
-    now: datetime,
     *,
     work: Sequence[Span] | _Unset = UNSET,
     absent: bool | _Unset = UNSET,
@@ -638,11 +581,6 @@ async def update_row(
 
     if planned_rows is not None:
         mode, planned = _planned_of(planned_rows)
-
-        if not _arrived(day, max(end for _, end in planned), now):
-            gender = await PersonRepository(db).gender(tax_code)
-
-            raise _conflict(_NOT_ARRIVED_ERRORS[gender].for_request())
 
         if correction is None:
             correction = StudentHoursCorrection(
@@ -716,9 +654,10 @@ async def add_row(
 
         raise _conflict(_NOT_ENROLLED_ERRORS[gender].for_request())
 
-    if tax_code in await pupil_band_rows(db, day, band) or await db.get(
-        StudentHoursCorrection,
-        (day, band, tax_code),
+    left = await db.get(StudentHoursCorrection, (day, band, tax_code))
+
+    if tax_code in await pupil_band_rows(db, day, band) or (
+        left is not None and left.added
     ):
         gender = await PersonRepository(db).gender(tax_code)
 
@@ -726,6 +665,12 @@ async def add_row(
 
     ordered = _check_work(work)
     await _assert_apart_from_other_bands(db, day, band, tax_code, ordered)
+
+    # Corrected ahead, then taken out of the calendar: nothing of it stays.
+    if left is not None:
+        await db.delete(left)
+        await db.flush()
+
     db.add(
         StudentHoursCorrection(
             date=day,

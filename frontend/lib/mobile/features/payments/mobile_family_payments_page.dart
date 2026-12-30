@@ -19,8 +19,10 @@ import '../../../features/people/models/person_item.dart';
 import '../../../features/people/models/student_payments_item.dart';
 import '../../../features/people/person_jump.dart';
 import '../../../features/people/utils/payments_strings.dart';
-import '../../../features/people/widgets/family_pay_choice.dart' show familyCanPay, renewInsteadLine;
+import '../../../features/people/widgets/family_pay_choice.dart' show familyCanPay;
+import '../../../features/people/widgets/month_labels.dart';
 import '../../../features/people/widgets/person_detail_widgets.dart' show DetailRowData;
+import '../../../features/people/widgets/settle_items.dart';
 import '../../../features/people/widgets/student_payment_history.dart' show PaymentDueFlag, ToAgreeFlag, hoursUse;
 import '../../../services/api_service.dart';
 import '../../../shared/widgets/whole_words.dart';
@@ -118,7 +120,8 @@ TextStyle _amountStyle(PaymentHistoryRow row, {double size = 17}) => GoogleFonts
     );
 
 // Hours with no price yet: «Da concordare» in place of «Da pagare».
-Widget _toAgree({bool tablet = false}) => ToAgreeFlag(height: tablet ? 28 : 26, fontSize: tablet ? 13 : 12.5);
+Widget _toAgree(PaymentHistoryRow row, {bool tablet = false}) =>
+    ToAgreeFlag(row: row, height: tablet ? 28 : 26, fontSize: tablet ? 13 : 12.5);
 
 Widget _due({bool tablet = false}) => PaymentDueFlag(height: tablet ? 28 : 26, fontSize: tablet ? 13 : 12.5);
 
@@ -775,6 +778,10 @@ class _PaymentsView extends StatelessWidget
         else if (payments.state != null) ...[
           if (summary || payments.renewal != null) const SizedBox(height: _gap),
           _tourCard(kFamilyTourStatus, _StatusCard(payments: payments, tablet: tablet)),
+          if (owedApartOf(payments) case final owed when owed.isNotEmpty) ...[
+            const SizedBox(height: _gap),
+            _OwedCard(items: owed, tablet: tablet),
+          ],
         ],
         // Anything to pay: «PAGA» under the state, on the sea like the page's other buttons.
         if (familyCanPay(payments)) ...[
@@ -913,9 +920,9 @@ class _StateLine extends StatelessWidget
   @override
   Widget build(BuildContext context)
   {
-    final bool ok = payments.state == PaymentState.ok;
+    final bool ok = tariffInOrder(payments);
     final double badge = tablet ? 50 : 44;
-    final String? instead = renewInsteadLine(payments);
+    final String? instead = overHoursLine(payments);
 
     return Row(
       children: [
@@ -1036,6 +1043,75 @@ List<Widget> _details(StudentPaymentsItem payments, bool tablet)
       _HoursBar(used: weekend.usedMinutes, total: weekend.totalMinutes, tablet: tablet),
     ],
   ];
+}
+
+// Owed besides the package or the fee: «PAGA» under it pays both.
+class _OwedCard extends StatelessWidget
+{
+  final List<SettleItem> items;
+  final bool tablet;
+
+  const _OwedCard({required this.items, required this.tablet});
+
+  @override
+  Widget build(BuildContext context)
+  {
+    final double badge = tablet ? 50 : 44;
+
+    return MobileGlassPanel(
+      padding: tablet ? const EdgeInsets.fromLTRB(24, 18, 24, 20) : const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      borderRadius: const BorderRadius.all(Radius.circular(_cardRadius)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: badge,
+                height: badge,
+                decoration: BoxDecoration(shape: BoxShape.circle, gradient: AppTheme.goldGradient),
+                child: Icon(Icons.receipt_long_rounded, size: badge * 0.54, color: Colors.white),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: WholeWords(
+                  child: Text(
+                    withoutOrphans(toPay(owedApartCents(items))),
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: tablet ? 24 : 21,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.modifiedAccent,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const _Hairline(),
+          for (final (index, item) in items.indexed) ...[
+            if (index > 0) const SizedBox(height: 6),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: _PartLine(owedApartName(item), tablet: tablet)),
+                if (items.length > 1) ...[
+                  const SizedBox(width: 12),
+                  Text(
+                    formatAmount(item.cents),
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: tablet ? 15 : 14,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.modifiedAccent,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 }
 
 // Back to collaborating by a booking: the rate waits for the Association, the family is told to call.
@@ -1184,13 +1260,6 @@ class _MonthStrip extends StatelessWidget
 
   static const double _monthGap = 5;
 
-  static String _short(DateTime month)
-  {
-    final String name = formatMonthName(month);
-
-    return '${name[0].toUpperCase()}${name.substring(1, 3)}';
-  }
-
   @override
   Widget build(BuildContext context)
   {
@@ -1199,12 +1268,24 @@ class _MonthStrip extends StatelessWidget
       {
         final double cell = (constraints.maxWidth - _monthGap * (months.length - 1)) / months.length;
         final bool words = cell >= 58;
+        final TextStyle style = monthTextStyle(
+          context,
+          GoogleFonts.plusJakartaSans(fontSize: tablet ? 13 : 11.5, fontWeight: FontWeight.w700),
+          [for (final month in months) shortMonthLabel(month.month)],
+          cell - kMonthLabelRoom,
+        );
+        final TextStyle wordStyle = monthTextStyle(
+          context,
+          GoogleFonts.plusJakartaSans(fontSize: 9.5, fontWeight: FontWeight.w700),
+          MonthState.values.map(_monthWord),
+          cell - kMonthWordRoom,
+        );
 
         return Row(
           children: [
             for (final (index, month) in months.indexed) ...[
               if (index > 0) const SizedBox(width: _monthGap),
-              Expanded(child: _MonthCell(month: month, label: _short(month.month), words: words, tablet: tablet)),
+              Expanded(child: _MonthCell(month: month, style: style, wordStyle: words ? wordStyle : null, tablet: tablet)),
             ],
           ],
         );
@@ -1213,14 +1294,24 @@ class _MonthStrip extends StatelessWidget
   }
 }
 
+String _monthWord(MonthState state) => switch (state)
+{
+  MonthState.paid => kMonthPaid,
+  MonthState.partPaid => kMonthPartShort,
+  MonthState.unpaid => kMonthUnpaidShort,
+  _ => kFeeNotPaid,
+};
+
 class _MonthCell extends StatelessWidget
 {
   final MonthStateItem month;
-  final String label;
-  final bool words;
+  final TextStyle style;
+
+  // Null where the state's word has no room.
+  final TextStyle? wordStyle;
   final bool tablet;
 
-  const _MonthCell({required this.month, required this.label, required this.words, required this.tablet});
+  const _MonthCell({required this.month, required this.style, required this.wordStyle, required this.tablet});
 
   @override
   Widget build(BuildContext context)
@@ -1230,7 +1321,7 @@ class _MonthCell extends StatelessWidget
     final Color accent = state == MonthState.paid ? AppTheme.trialTealDeepText : AppTheme.modifiedAccent;
 
     return Container(
-      height: words ? 62 : (tablet ? 56 : 50),
+      height: wordStyle != null ? 62 : (tablet ? 56 : 50),
       decoration: BoxDecoration(
         color: switch (state)
         {
@@ -1244,13 +1335,10 @@ class _MonthCell extends StatelessWidget
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Text(
-            label,
+            shortMonthLabel(month.month),
             maxLines: 1,
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: tablet ? 13 : 11.5,
-              fontWeight: FontWeight.w700,
-              color: marked ? AppTheme.trialOceanText : ThemeColours.fixed(0xFFA9B7BF),
-            ),
+            softWrap: false,
+            style: style.copyWith(color: marked ? AppTheme.trialOceanText : ThemeColours.fixed(0xFFA9B7BF)),
           ),
           if (marked) ...[
             const SizedBox(height: 3),
@@ -1260,23 +1348,17 @@ class _MonthCell extends StatelessWidget
               {
                 MonthState.paid || MonthState.partPaid => Icons.check_rounded,
                 MonthState.unpaid => Icons.warning_amber_rounded,
-                _ => Icons.autorenew_rounded,
+                _ => Icons.close_rounded,
               },
               size: tablet ? 16 : 14,
               color: accent,
             ),
-            if (words) ...[
+            if (wordStyle case final TextStyle style) ...[
               const SizedBox(height: 2),
               Text(
-                switch (state)
-                {
-                  MonthState.paid => kMonthPaid,
-                  MonthState.partPaid => kMonthPartShort,
-                  MonthState.unpaid => kMonthUnpaidShort,
-                  _ => kFeeNotPaid,
-                },
+                _monthWord(state),
                 maxLines: 1,
-                style: GoogleFonts.plusJakartaSans(fontSize: 9.5, fontWeight: FontWeight.w700, color: accent),
+                style: style.copyWith(color: accent),
               ),
             ],
           ],
@@ -1420,7 +1502,7 @@ class _PhoneTiles extends StatelessWidget
             ],
             if (!row.isPaid) ...[
               const SizedBox(height: 7),
-              Align(alignment: Alignment.centerLeft, child: row.isToAgree ? _toAgree() : _due()),
+              Align(alignment: Alignment.centerLeft, child: row.isToAgree ? _toAgree(row) : _due()),
             ],
           ],
         ),
@@ -1577,7 +1659,7 @@ class _TabletTable extends StatelessWidget
                           _amount(row, size: 16),
                           row.isPaid
                               ? WholeWords(child: Text(formatWeekdayColumnLabel(row.paidOn!), style: cell))
-                              : (row.isToAgree ? _toAgree(tablet: true) : _due(tablet: true)),
+                              : (row.isToAgree ? _toAgree(row, tablet: true) : _due(tablet: true)),
                           // Still to pay: no way yet, as on the computer.
                           WholeWords(
                             child: Text(
@@ -1731,7 +1813,7 @@ class _PaymentSheetState extends State<_PaymentSheet>
         if (day == null)
           DetailRowData.drawn(
             kPaidOnLabel,
-            Align(alignment: Alignment.centerLeft, child: row.isToAgree ? _toAgree() : _due()),
+            Align(alignment: Alignment.centerLeft, child: row.isToAgree ? _toAgree(row) : _due()),
           )
         else ...[
           DetailRowData(kPaidOnLabel, '${formatWeekdayColumnLabel(day)} ${day.year}'),

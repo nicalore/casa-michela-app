@@ -1,5 +1,6 @@
 import '../../../core/language/app_language.dart';
 import '../../../core/utils/money.dart';
+import '../../../core/utils/rome_clock.dart';
 import '../../../core/utils/week_range.dart';
 import '../../association/tabs/tariffs/tariffs_strings.dart' show kInsuranceFee, kMembershipFee;
 import '../models/student_payments_item.dart';
@@ -119,12 +120,10 @@ String hoursLineUnit(String kind, int minutes)
 String get kMonthPaid => tr('Pagata', 'Paid');
 
 // The buttons between the summary and the status.
-String get kRenewLabel => tr('RINNOVA', 'RENEW');
 String get kChangeTariffLabel => tr('CAMBIA TARIFFA', 'CHANGE RATE');
 String get kGiveTariffLabel => tr('ASSEGNA TARIFFA', 'ASSIGN RATE');
 String get kChangeRateLabel => tr('CAMBIA COSTO ORARIO', 'CHANGE HOURLY COST');
 String get kSettleLabel => tr('SALDA', 'SETTLE');
-String get kPayAheadLabel => tr('PAGA IN ANTICIPO', 'PAY IN ADVANCE');
 String get kCancelPaymentLabel => tr('REVOCA PAGAMENTO', 'REVOKE PAYMENT');
 // A package or a month bought and not paid: nothing paid to revoke, the purchase goes.
 String get kCancelPackageLabel => tr('REVOCA PACCHETTO', 'REVOKE PACKAGE');
@@ -169,8 +168,6 @@ String _from(DateTime day)
 }
 
 // Dialogs.
-String get kPackageEyebrow => tr('Pacchetto', 'Hours package');
-String get kMonthlyEyebrow => tr('Quota mensile', 'Monthly fee');
 String get kTariffEyebrow => tr('Tariffa', 'Rate');
 String get kPaymentEyebrow => tr('Pagamento', 'Payment');
 
@@ -412,59 +409,8 @@ String cancelPaymentMessage(PaymentHistoryRow row)
         );
 }
 
-String get kDoneStillToSettle =>
-    tr('Le ore già svolte sono ancora da pagare.', 'The hours already done are still due.');
-String get kDoneTakenByPackage => tr(
-  'Le ore già svolte verranno scalate dal pacchetto.',
-  'The hours already done will be deducted from the package.',
-);
 String get kUnsettledTakenNow =>
     tr('Le ore non pagate verranno scalate immediatamente.', 'The unpaid hours will be deducted straight away.');
-
-// The renewed package takes at once the hours done since the last one ended.
-String overPackageTakenNow(int minutes, DateTime from)
-{
-  final String hours = formatMinutes(minutes);
-  final String since = fromDayInSentence(from);
-  final String english =
-      'The $hours done since ${formatDayMonthFull(from)} and not yet paid will be deducted from the new package '
-      'straight away.';
-
-  if (_hoursAndMinutes(minutes))
-  {
-    return tr('Le ore svolte $since e non ancora pagate ($hours) verranno scalate subito dal nuovo pacchetto.', english);
-  }
-
-  if (_endsInMinutes(minutes))
-  {
-    return tr('I $hours svolti $since e non ancora pagati verranno scalati subito dal nuovo pacchetto.', english);
-  }
-
-  return _one(minutes)
-      ? tr('La $hours svolta $since e non ancora pagata verrà scalata subito dal nuovo pacchetto.', english)
-      : tr('Le $hours svolte $since e non ancora pagate verranno scalate subito dal nuovo pacchetto.', english);
-}
-
-// Hours paid ahead take at once those already done.
-String doneTakenByAhead(int minutes)
-{
-  final String hours = formatMinutes(minutes);
-  final String english = 'The $hours already done and not yet paid will be deducted from the hours bought straight away.';
-
-  if (_hoursAndMinutes(minutes))
-  {
-    return tr('Le ore già svolte e non ancora pagate ($hours) verranno scalate subito dalle ore acquistate.', english);
-  }
-
-  if (_endsInMinutes(minutes))
-  {
-    return tr('I $hours già svolti e non ancora pagati verranno scalati subito dalle ore acquistate.', english);
-  }
-
-  return _one(minutes)
-      ? tr('La $hours già svolta e non ancora pagata verrà scalata subito dalle ore acquistate.', english)
-      : tr('Le $hours già svolte e non ancora pagate verranno scalate subito dalle ore acquistate.', english);
-}
 
 String aheadKeepsItsPrice(int minutes)
 {
@@ -511,8 +457,30 @@ String historyYearHeading(int year) => '$kHistoryHeading $year';
 String paidInYear(int year) => tr('Pagato nel $year', 'Paid in $year');
 
 // By calendar year, the newest first: a payment by the day it was paid, one to pay by its last lesson.
-Map<int, List<PaymentHistoryRow>> paymentsByYear(List<PaymentHistoryRow> rows, int thisYear)
+// The enrolment and its insurance, paid and revoked together: one row.
+List<PaymentHistoryRow> withFeesTogether(List<PaymentHistoryRow> rows)
 {
+  PaymentHistoryRow? insuranceOf(PaymentHistoryRow fee) => rows
+      .where((row) => row.kind == 'INSURANCE_FEE' && row.year == fee.year && row.paidOn == fee.paidOn)
+      .firstOrNull;
+
+  final Set<PaymentHistoryRow> joined = {
+    for (final row in rows)
+      if (row.kind == 'MEMBERSHIP_FEE' && !row.withInsurance) ?insuranceOf(row),
+  };
+
+  return [
+    for (final row in rows)
+      if (!joined.contains(row))
+        row.kind == 'MEMBERSHIP_FEE' && !row.withInsurance && insuranceOf(row) != null
+            ? row.joining(insuranceOf(row)!)
+            : row,
+  ];
+}
+
+Map<int, List<PaymentHistoryRow>> paymentsByYear(List<PaymentHistoryRow> given, int thisYear)
+{
+  final List<PaymentHistoryRow> rows = withFeesTogether(given);
   final Map<int, List<PaymentHistoryRow>> years = {};
 
   for (final PaymentHistoryRow row in rows)
@@ -614,10 +582,6 @@ String weekendAheadPaidLine(int minutes)
       : tr('$said online nel weekend pagate in anticipo', '$said online at the weekend paid in advance');
 }
 
-// The hours window: lessons by the hour or online at the weekend.
-String get kAheadKindLabel => tr('Tipo di ore', 'Type of hours');
-String get kWeekdaysChoice => tr('In settimana', 'During the week');
-
 // A family's «Altri pagamenti»: online at the weekend beside hours by the hour.
 String get kPayWeekendAheadTitle =>
     tr('Paga in anticipo le ore online nel weekend', 'Pay online hours at the weekend in advance');
@@ -684,6 +648,21 @@ String lessonDaysText(List<DateTime> days, {required bool interleaved})
   }
 
   return '${words.sublist(0, words.length - 1).join(', ')} ${tr('e', 'and')} ${words.last}';
+}
+
+// The year's enrolment and insurance, revoked together and to renew again; paid in the app, refunded too.
+String cancelRenewalMessage(PaymentHistoryRow row)
+{
+  final String amount = formatAmount(row.amountCents).replaceAll(' ', '\u00A0');
+  final int year = row.year!;
+  final String revoked = row.refundsInApp
+      ? tr('Il pagamento di $amount verrà revocato e rimborsato', 'The payment of $amount will be revoked and refunded')
+      : tr('Il pagamento di $amount verrà revocato', 'The payment of $amount will be revoked');
+
+  return tr(
+    '$revoked. Iscrizione e assicurazione $year torneranno da rinnovare entro il 30 gennaio.',
+    '$revoked. The $year enrolment and insurance will have to be renewed again by 30 January.',
+  );
 }
 
 // An annual fee owed: since the day it was recorded.
@@ -863,6 +842,8 @@ String firstPaymentWords({required bool package, required DateTime month}) => pa
     ? tr('il pacchetto', 'the package')
     : tr('la quota di ${formatMonthName(month)}', 'the ${formatMonthName(month)} fee');
 
+String get kAheadWords => tr('le ore in anticipo', 'the hours in advance');
+
 // A day of a line of hours in the settle window, inside the refusal: «le ore di martedì 10 novembre».
 String settleDayWords(DateTime day, {bool opening = false})
 {
@@ -946,6 +927,14 @@ String historyTitle(PaymentHistoryRow row)
     return month == null ? kWaitingFeeTitle : feeTitle(month);
   }
 
+  // Awaiting the renewal: the state card's words.
+  if (row.isOver)
+  {
+    return row.kind == 'OVER_PACKAGE'
+        ? kDonePackageUsedUp
+        : doneFeeNotPaid(several: {for (final lesson in row.lessons) (lesson.day.year, lesson.day.month)}.length > 1);
+  }
+
   return kHoursTitles[row.kind] ?? '';
 }
 
@@ -994,12 +983,72 @@ String paymentStateTitle(StudentPaymentsItem payments)
 {
   return switch (payments.state)
   {
-    // SALDA beside the title pays what is owed, never the renewal: the amount comes first.
-    PaymentState.renew when payments.dueCents > 0 => toPay(payments.dueCents),
     PaymentState.renew => renewTitle(payments),
+    // What else is owed has its own card: here the package or the fee alone.
+    PaymentState.due when byPackageOrMonth(payments) => _tariffTitle(payments),
+    PaymentState.ok when _tariffRunning(payments) => _tariffTitle(payments),
     PaymentState.due => toPay(payments.dueCents),
     _ => kInOrder,
   };
+}
+
+// A package or a monthly fee: anything else to pay is told apart.
+bool byPackageOrMonth(StudentPaymentsItem payments) =>
+    payments.tariff?.isPackage == true || payments.tariff?.isMonthly == true;
+
+// The package or the fee running, not paid or paid in part: it stays with the state, not with what else is owed.
+List<PaymentHistoryRow> tariffOwedRows(StudentPaymentsItem payments)
+{
+  if (payments.state != PaymentState.due || !byPackageOrMonth(payments))
+  {
+    return const [];
+  }
+
+  final String kind = payments.tariff!.isMonthly ? 'MONTH' : 'PACKAGE';
+  final bool package = kind == 'PACKAGE';
+  final Iterable<PaymentHistoryRow> running = payments.history.where(
+    (row) => row.kind == kind && (!package || row.state == PaymentHistoryState.running),
+  );
+
+  return [
+    for (final row in running)
+      if (row.isUnpaidPurchase) row,
+    for (final row in payments.history)
+      if (row.isBalance && !row.isPaid && row.balanceOf == kind &&
+          running.any((bought) => bought.wholeCents != null && bought.paidOn == row.leftByPaidOn))
+        row,
+  ];
+}
+
+// The package or the month's fee in force, of whoever is enrolled: by the hour there is none to name.
+bool _tariffRunning(StudentPaymentsItem payments) =>
+    byPackageOrMonth(payments) &&
+    !payments.readOnly &&
+    (payments.tariff!.isPackage || payments.monthPaid(romeNow()));
+
+// The state's green check: nothing wrong with the tariff itself.
+bool tariffInOrder(StudentPaymentsItem payments) =>
+    payments.state == PaymentState.ok ||
+    (payments.state == PaymentState.due && byPackageOrMonth(payments) && tariffOwedRows(payments).isEmpty);
+
+String _tariffTitle(StudentPaymentsItem payments)
+{
+  final List<PaymentHistoryRow> owed = tariffOwedRows(payments);
+  final bool unpaid = owed.any((row) => row.isUnpaidPurchase);
+
+  if (payments.tariff!.isMonthly)
+  {
+    if (owed.isNotEmpty)
+    {
+      return unpaid ? kFeeNotPaidCell : kFeePartPaidCell;
+    }
+
+    final int paid = (payments.months ?? const []).where((month) => month.state == MonthState.paid).length;
+
+    return paid > 1 ? tr('Quote pagate', 'Fees paid') : kFeePaidCell;
+  }
+
+  return owed.isEmpty ? tr('Pacchetto in corso', 'Package running') : (unpaid ? kPackageNotPaidCell : kPackagePartPaidCell);
 }
 
 // Over the package's bar or the months when renewing is due; what lapsed, should the title tell the amount.
@@ -1012,35 +1061,206 @@ String? renewalLine(StudentPaymentsItem payments, DateTime today)
 
   if (payments.tariff?.isMonthly == true)
   {
-    return feeNotRenewed(today);
+    // Several months: the line above names them all.
+    final List<DateTime> months = feesToPay(payments, today);
+
+    return months.length == 1 && overHoursLine(payments) == null ? feeNotRenewed(months.single) : null;
   }
 
   final DateTime? ended = payments.package?.endedOn;
 
+  // Under «Pacchetto esaurito»: the package is said already.
   if (ended != null)
   {
-    return packageEnded(ended);
+    return tr('Terminato ${dayInSentence(ended)}', 'Ended on ${dayInSentence(ended)}');
   }
 
-  return payments.dueCents > 0 ? renewTitle(payments) : null;
+  return null;
 }
 
-// Under «Da pagare» while hours over the package or fee are owed: renewing takes them instead.
-// [family]: said to whoever pays; an administrator reads it of them.
-String insteadOfSettling(String covers, DateTime month, {bool family = true})
+// «Le 2h», «La 1h», «I 30m», «Le ore … (1h 30m)»: [after] follows the hours, then the verb that agrees.
+String _overHours(int minutes, String after, String one, String many, String masculine, String rest)
 {
-  if (covers == 'OVER_FEE')
-  {
-    final String name = formatMonthName(month);
+  final String hours = formatMinutes(minutes);
 
-    return family
-        ? tr('Oppure puoi pagare la quota di $name', 'Or you can pay the $name fee')
-        : tr('Oppure può pagare la quota di $name', 'Or they can pay the $name fee');
+  if (_hoursAndMinutes(minutes))
+  {
+    return 'Le ore $after ($hours) $many $rest';
   }
 
-  return family
-      ? tr('Oppure puoi rinnovare il pacchetto', 'Or you can renew the package')
-      : tr('Oppure può rinnovare il pacchetto', 'Or they can renew the package');
+  if (_endsInMinutes(minutes))
+  {
+    return 'I $hours $after $masculine $rest';
+  }
+
+  return _one(minutes) ? 'La $hours $after $one $rest' : 'Le $hours $after $many $rest';
+}
+
+String _doneWhen(int minutes, String when) =>
+    '${_hoursAndMinutes(minutes) ? 'svolte' : (_endsInMinutes(minutes) ? 'svolti' : (_one(minutes) ? 'svolta' : 'svolte'))} $when';
+
+// The same words in the state card, the history and the notification.
+String get kDonePackageUsedUp => tr('Ore svolte con pacchetto esaurito', 'Hours done with the package used up');
+
+String doneFeeNotPaid({required bool several}) => several
+    ? tr('Ore svolte con quote non pagate', 'Hours done with fees not paid')
+    : tr('Ore svolte con quota non pagata', 'Hours done with the fee not paid');
+
+// The renewed package takes at once the hours done since the last one ended.
+String overPackageTakenAtOnce(int minutes)
+{
+  final String hours = formatMinutes(minutes);
+  final String english = 'The $hours done before the renewal will be deducted straight away.';
+
+  if (_hoursAndMinutes(minutes))
+  {
+    return tr('Le ore svolte prima del rinnovo ($hours) verranno scalate subito.', english);
+  }
+
+  if (_endsInMinutes(minutes))
+  {
+    return tr('I $hours svolti prima del rinnovo verranno scalati subito.', english);
+  }
+
+  return _one(minutes)
+      ? tr('La $hours svolta prima del rinnovo verrà scalata subito.', english)
+      : tr('Le $hours svolte prima del rinnovo verranno scalate subito.', english);
+}
+
+// «settembre, ottobre e novembre».
+String monthNames(List<DateTime> months)
+{
+  final List<String> names = [for (final month in months) formatMonthName(month)];
+
+  return names.length < 2 ? names.join() : '${names.sublist(0, names.length - 1).join(', ')} ${tr('e', 'and')} ${names.last}';
+}
+
+// Under a month's fee being paid, which names the month itself.
+String doneIncluded(int minutes)
+{
+  final String hours = formatMinutes(minutes);
+  final String english = 'Includes the $hours done before the renewal.';
+
+  if (_hoursAndMinutes(minutes))
+  {
+    return tr('Comprende le ore svolte prima del rinnovo ($hours).', english);
+  }
+
+  if (_endsInMinutes(minutes))
+  {
+    return tr('Comprende i $hours svolti prima del rinnovo.', english);
+  }
+
+  return _one(minutes)
+      ? tr('Comprende la $hours svolta prima del rinnovo.', english)
+      : tr('Comprende le $hours svolte prima del rinnovo.', english);
+}
+
+// «Novembre», where the fee is said already.
+String monthTitle(DateTime month)
+{
+  final String name = formatMonthName(month);
+
+  return '${name[0].toUpperCase()}${name.substring(1)}';
+}
+
+String hoursCount(int hours) => hours == 1 ? tr('1 ora', '1 hour') : tr('$hours ore', '$hours hours');
+
+String get kAwaitingRenewal => tr('In attesa di rinnovo', 'Awaiting renewal');
+String get kRenewalDueBlock => tr('Rinnovo', 'Renewal');
+String get kWhichFeeLabel => tr('Mesi da pagare', 'Months to pay');
+
+// Under a month to pay: «2h svolte», «1h svolta», «30m svolti».
+String doneInMonth(int minutes) => minutes == 0
+    ? tr('Nessuna lezione svolta', 'No lessons done')
+    : tr(
+        '${formatMinutes(minutes)} ${_endsInMinutes(minutes) ? 'svolti' : (_one(minutes) ? 'svolta' : 'svolte')}',
+        '${formatMinutes(minutes)} done',
+      );
+
+// When hours past the old tariff were done: those owed before the accounts start name a last day, no month.
+({String it, String en}) _overWhen(List<LessonPartItem> parts)
+{
+  if (parts.every((part) => part.opening))
+  {
+    final String day = formatDayMonthFull(parts.last.day);
+
+    return (it: 'fino al $day', en: 'up to $day');
+  }
+
+  final Set<DateTime> months = {for (final part in parts) DateTime(part.day.year, part.day.month)};
+  final String names = monthNames(months.toList()..sort());
+
+  return (it: 'a $names', en: 'in $names');
+}
+
+// Hours past the old tariff, the new package takes them all.
+String overTakenByPackage(List<LessonPartItem> parts)
+{
+  final int minutes = parts.fold(0, (sum, part) => sum + part.minutes);
+  final ({String it, String en}) when = _overWhen(parts);
+
+  return tr(
+    '${_overHours(minutes, _doneWhen(minutes, when.it), 'verrà scalata', 'verranno scalate', 'verranno scalati', 'subito')}.',
+    'The ${formatMinutes(minutes)} done ${when.en} will be deducted straight away.',
+  );
+}
+
+// Hours the new tariff does not reach, or all of them once lessons are paid by the hour.
+String overDueByHour(List<LessonPartItem> parts, int? cents)
+{
+  final int minutes = parts.fold(0, (sum, part) => sum + part.minutes);
+  final ({String it, String en}) when = _overWhen(parts);
+  final String price = cents == null ? '' : ': ${formatAmount(cents).replaceAll(' ', '\u00A0')}';
+
+  return tr(
+    '${_overHours(minutes, _doneWhen(minutes, when.it), 'diventa', 'diventano', 'diventano', 'da pagare a ore')}$price.',
+    'The ${formatMinutes(minutes)} done ${when.en} become due by the hour$price.',
+  );
+}
+
+// The months with lessons and no fee, the oldest first.
+List<DateTime> monthsWithoutFee(StudentPaymentsItem payments)
+{
+  final Set<DateTime> months = {
+    for (final part in payments.line('OVER_FEE')?.parts ?? const <LessonPartItem>[]) DateTime(part.day.year, part.day.month),
+  };
+
+  return months.toList()..sort();
+}
+
+// The months to pay, the oldest first: those gone by with lessons, and this one. The next waits for them.
+List<DateTime> feesToPay(StudentPaymentsItem payments, DateTime today)
+{
+  return {
+    ...monthsWithoutFee(payments),
+    // Months outside the school year have no state of their own.
+    if ((payments.monthState(today) ?? MonthState.due) == MonthState.due) DateTime(today.year, today.month),
+  }.toList()..sort();
+}
+
+// Under the state's title: the hours past the package or without a fee, told and never priced.
+String? overHoursLine(StudentPaymentsItem payments)
+{
+  final HoursLineItem? package = payments.line('OVER_PACKAGE');
+  final HoursLineItem? fee = payments.line('OVER_FEE');
+
+  if (payments.state != PaymentState.renew)
+  {
+    final int owed = tariffOwedRows(payments).fold(0, (sum, row) => sum + row.amountCents);
+
+    return owed > 0 ? toPay(owed) : null;
+  }
+
+  if (package != null)
+  {
+    return '$kDonePackageUsedUp: ${hoursText(package.minutes)}';
+  }
+
+  // Singular or plural as the title above it.
+  return fee == null
+      ? null
+      : '${doneFeeNotPaid(several: feesToPay(payments, romeNow()).length > 1)}: ${hoursText(fee.minutes)}';
 }
 
 // Nothing renewed: what lapsed, which renewing is not owed for.
@@ -1048,7 +1268,7 @@ String renewTitle(StudentPaymentsItem payments)
 {
   if (payments.tariff?.isMonthly == true)
   {
-    return kFeeNotPaidCell;
+    return feesToPay(payments, romeNow()).length > 1 ? tr('Quote non pagate', 'Fees not paid') : kFeeNotPaidCell;
   }
 
   return payments.package == null ? kNoActivePackage : kExhaustedBadge;
@@ -1063,19 +1283,7 @@ String? paymentStateLine(StudentPaymentsItem payments, DateTime today)
     return aheadPaidLine(ahead.totalMinutes);
   }
 
-  if (payments.state != PaymentState.renew)
-  {
-    return null;
-  }
-
-  if (payments.tariff?.isMonthly == true)
-  {
-    return feeNotRenewed(today);
-  }
-
-  final DateTime? ended = payments.package?.endedOn;
-
-  return ended == null ? null : packageEnded(ended);
+  return renewalLine(payments, today);
 }
 
 String get kToPayFlag => tr('Da pagare', 'Due');
@@ -1158,14 +1366,11 @@ String paymentsPdfFile(String name, DateTime from, DateTime to) =>
     '${tr('Pagamenti', 'Payments')} $name ${_inSentence(paymentsSpan(from, to))}.pdf';
 
 // Snackbars.
-String get kPackageRenewed => tr('Pacchetto rinnovato.', 'Package renewed.');
-String get kFeeRenewed => tr('Quota rinnovata.', 'Fee renewed.');
 String get kTariffChanged => tr('Tariffa cambiata.', 'Rate changed.');
 String get kTariffGiven => tr('Tariffa assegnata.', 'Rate assigned.');
 String get kTariffSet => tr('Tariffa impostata.', 'Rate set.');
 String get kRateChanged => tr('Costo orario cambiato.', 'Hourly cost changed.');
 String get kSettled => tr('Pagamento registrato.', 'Payment recorded.');
-String get kHoursPaidAhead => tr('Ore pagate in anticipo.', 'Hours paid in advance.');
 String get kPaymentCancelled => tr('Pagamento revocato.', 'Payment revoked.');
 
 String get kRequiredField => tr('Campo obbligatorio', 'Required field');

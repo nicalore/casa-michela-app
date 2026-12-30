@@ -177,9 +177,9 @@ pw.Widget _figure(AccountingPdfStyles styles, String label, String value, {pw.Te
   );
 }
 
-// The box's state line speaks of the period: what is left to pay among its payments; renewing, and
-// the line under it, only when the period reaches today.
-({String title, String? line, bool ok}) periodState(
+// Under the box's figures, which already say what is left to pay: how the package or the fee stands when
+// the period reaches today, else that all is in order. Null: nothing to add.
+({String? title, String? line, bool ok}) periodState(
   StudentPaymentsItem payments,
   List<PaymentHistoryRow> rows,
   DateTime to,
@@ -189,13 +189,24 @@ pw.Widget _figure(AccountingPdfStyles styles, String label, String value, {pw.Te
   final int due = rows.where((row) => !row.isPaid).fold(0, (sum, row) => sum + row.amountCents);
   final bool today = !to.isBefore(DateTime(now.year, now.month, now.day));
   final bool agreeing = today && payments.tariffToAgree;
-  final bool renew = today && !agreeing && payments.state == PaymentState.renew;
+  final String? line = today && !agreeing ? paymentStateLine(payments, now) : null;
 
-  return (
-    title: renew ? renewTitle(payments) : (due > 0 ? toPay(due) : (agreeing ? kToAgreeTariff : kInOrder)),
-    line: today && !agreeing ? paymentStateLine(payments, now) : null,
-    ok: !renew && !agreeing && due == 0,
-  );
+  if (agreeing)
+  {
+    return (title: kToAgreeTariff, line: null, ok: false);
+  }
+
+  if (today && (payments.state == PaymentState.renew || byPackageOrMonth(payments)))
+  {
+    final String title = paymentStateTitle(payments);
+
+    if (title != kInOrder)
+    {
+      return (title: title, line: line, ok: tariffInOrder(payments));
+    }
+  }
+
+  return (title: due > 0 ? null : kInOrder, line: line, ok: due == 0);
 }
 
 pw.Widget _figures(AccountingPdfStyles styles, StudentPaymentsItem payments, List<PaymentHistoryRow> rows, DateTime to)
@@ -242,18 +253,22 @@ pw.Widget _figures(AccountingPdfStyles styles, StudentPaymentsItem payments, Lis
             ),
           ],
         ),
-        pw.Container(margin: const pw.EdgeInsets.only(top: 8, bottom: 6), height: 0.6, color: kPdfLine),
-        pw.RichText(
-          text: pw.TextSpan(
-            children: [
-              pw.TextSpan(
-                text: title,
-                style: styles.figureLineStrong.copyWith(color: ok ? kPdfPresence : kPdfOnline),
-              ),
-              if (line != null) pw.TextSpan(text: ': ${lowerFirst(line)}', style: styles.figureLine),
-            ],
+        if (title != null || line != null) ...[
+          pw.Container(margin: const pw.EdgeInsets.only(top: 8, bottom: 6), height: 0.6, color: kPdfLine),
+          pw.RichText(
+            text: pw.TextSpan(
+              children: [
+                if (title != null)
+                  pw.TextSpan(
+                    text: title,
+                    style: styles.figureLineStrong.copyWith(color: ok ? kPdfPresence : kPdfOnline),
+                  ),
+                if (line != null)
+                  pw.TextSpan(text: title == null ? line : ': ${lowerFirst(line)}', style: styles.figureLine),
+              ],
+            ),
           ),
-        ),
+        ],
       ],
     ),
   );

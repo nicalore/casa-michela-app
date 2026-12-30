@@ -227,15 +227,13 @@ class StudentHoursBand
   final TeacherHoursStatus status;
   final List<StudentHoursRow> rows;
 
-  // Pupils whose last lesson is still to end.
-  final List<String> waiting;
-  final Set<String> waitingTaxCodes;
-
-  final int? firstEnd;
   final int? lastEnd;
 
-  // Today only: when the next row comes in.
-  final int? nextArrival;
+  // A lesson is over at least.
+  final bool lessonsOver;
+
+  // Today only: when the status changes by itself.
+  final int? nextChange;
 
   final bool reopened;
 
@@ -243,11 +241,9 @@ class StudentHoursBand
     required this.date,
     required this.status,
     required this.rows,
-    required this.waiting,
-    this.waitingTaxCodes = const {},
-    required this.firstEnd,
     required this.lastEnd,
-    required this.nextArrival,
+    required this.lessonsOver,
+    required this.nextChange,
     required this.reopened,
   });
 
@@ -259,11 +255,9 @@ class StudentHoursBand
       rows: [
         for (final row in json['rows'] as List<dynamic>) StudentHoursRow.fromJson(row as Map<String, dynamic>),
       ]..sort(compareByName),
-      waiting: [for (final name in json['waiting'] as List<dynamic>) name as String],
-      waitingTaxCodes: {for (final code in json['waiting_tax_codes'] as List<dynamic>? ?? const []) code as String},
-      firstEnd: _clock(json['first_end']),
       lastEnd: _clock(json['last_end']),
-      nextArrival: _clock(json['next_arrival']),
+      lessonsOver: json['lessons_over'] as bool,
+      nextChange: _clock(json['next_change']),
       reopened: json['reopened'] as bool,
     );
   }

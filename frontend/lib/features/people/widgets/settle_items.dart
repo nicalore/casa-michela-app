@@ -1,5 +1,6 @@
 import '../models/student_payments_item.dart';
 import '../utils/payments_strings.dart';
+import '../utils/renewal_strings.dart';
 
 // Half a cent goes up, as the server works it out.
 int settleHourCents(int minutes, int centsPerHour) => (minutes * centsPerHour * 2 + 60) ~/ 120;
@@ -34,6 +35,7 @@ class SettleItem
   final String? period;
   final HoursLineItem? line;
   final List<SettleDay> days;
+  // The enrolment with its insurance.
   final PaymentHistoryRow? fee;
   // What a part payment left: whole, like a fee.
   final PaymentHistoryRow? balance;
@@ -63,6 +65,9 @@ class SettleItem
   bool get isFee => fee != null || const {'MEMBERSHIP_FEE', 'INSURANCE_FEE'}.contains(balance?.balanceOf);
 
   int get cents => line?.cents ?? whole!.amountCents;
+
+  // The two fees of the row, as the server knows them.
+  List<int> get feeIds => [?fee?.feeId, ?fee?.insuranceFeeId];
 }
 
 List<SettleItem> settleItemsOf(StudentPaymentsItem payments)
@@ -71,7 +76,7 @@ List<SettleItem> settleItemsOf(StudentPaymentsItem payments)
     // Hours wait for the initial set-up; fees are paid whatever it says.
     if (!payments.openingPending)
       for (final HoursLineItem line in payments.lines)
-        if (line.cents > 0 && line.parts.isNotEmpty)
+        if (!line.isOver && line.cents > 0 && line.parts.isNotEmpty)
           SettleItem(
             name: kHoursTitles[line.kind] ?? '',
             title: '${kHoursTitles[line.kind] ?? ''}: ${hoursText(line.minutes).replaceAll(' ', ' ')}',
@@ -85,16 +90,44 @@ List<SettleItem> settleItemsOf(StudentPaymentsItem payments)
     for (final PaymentHistoryRow row in payments.history)
       if (row.isBalance && !row.isPaid && row.balanceId != null)
         SettleItem(name: balanceTitle(row), title: balanceTitle(row), period: historyLine(row), balance: row),
-    for (final PaymentHistoryRow row in payments.history)
+    for (final PaymentHistoryRow row in withFeesTogether(payments.history))
       if (row.isFee && !row.isPaid && row.feeId != null)
         SettleItem(
           name: annualFeeTitle(row),
           title: annualFeeTitle(row),
-          period: row.recordedOn == null ? null : feeDueSince(row.recordedOn!),
+          period: row.insuranceCents != null
+              ? renewalAmounts(row.amountCents - row.insuranceCents!, row.insuranceCents!)
+              : (row.recordedOn == null ? null : feeDueSince(row.recordedOn!)),
           fee: row,
         ),
   ];
 }
+
+// Owed besides the package or the fee: a card of its own, «SALDA» in it.
+List<SettleItem> owedApartOf(StudentPaymentsItem payments)
+{
+  if (!byPackageOrMonth(payments))
+  {
+    return const [];
+  }
+
+  final List<PaymentHistoryRow> tariff = tariffOwedRows(payments);
+
+  return [
+    for (final item in settleItemsOf(payments))
+      if (!item.isFee && !tariff.contains(item.whole)) item,
+  ];
+}
+
+// The enrolment and the insurance, always owed together: a card of their own.
+List<SettleItem> owedFeesOf(StudentPaymentsItem payments) =>
+    byPackageOrMonth(payments) ? settleItemsOf(payments).where((item) => item.isFee).toList() : const [];
+
+// «Ore online nel weekend (3h)», «Assicurazione 2026».
+String owedApartName(SettleItem item) =>
+    item.line == null ? item.name : '${item.name} (${hoursText(item.line!.minutes).replaceAll(' ', '\u00A0')})';
+
+int owedApartCents(List<SettleItem> items) => items.fold(0, (sum, item) => sum + item.cents);
 
 // The administrator's window: the fees on top, as the money pays them first.
 List<SettleItem> feesFirst(List<SettleItem> items) => [
@@ -125,5 +158,5 @@ List<SettleDay> _daysOf(HoursLineItem line)
   ];
 }
 
-// Something to settle: the status card shows «SALDA» only then.
+// Something to settle: «PAGA» shows only then.
 bool hasSomethingToSettle(StudentPaymentsItem payments) => settleItemsOf(payments).isNotEmpty;

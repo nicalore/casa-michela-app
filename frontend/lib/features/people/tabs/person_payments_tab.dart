@@ -10,7 +10,6 @@ import '../../../core/theme/theme_colours.dart';
 import '../../../core/utils/error_message.dart';
 import '../../../core/utils/money.dart';
 import '../../../core/utils/rome_clock.dart';
-import '../../../core/utils/week_range.dart';
 import '../../../services/api_service.dart';
 import '../../../shared/widgets/app_empty_card.dart';
 import '../../../shared/widgets/app_gradient_button.dart';
@@ -33,9 +32,11 @@ import '../models/person_item.dart';
 import '../models/student_payments_item.dart';
 import '../utils/payments_strings.dart';
 import '../utils/renewal_strings.dart';
-import '../widgets/annual_renewal_dialog.dart';
 import '../widgets/bookings_block_actions.dart';
 import '../widgets/person_detail_widgets.dart';
+import '../widgets/settle_items.dart';
+import '../widgets/admin_pay_dialog.dart';
+import '../widgets/month_labels.dart';
 import '../widgets/student_payment_dialogs.dart';
 import '../widgets/family_pay_choice.dart';
 import '../widgets/family_pay_dialog.dart';
@@ -44,15 +45,19 @@ import '../widgets/student_payment_history.dart';
 
 const double _contentWidth = 1600;
 
-const double _figureGap = 40;
-const double _figureRunGap = 14;
+// Between a figure and the rule beside it; the rule is the teachers' pay card's.
+const double _figureGap = 12;
+const double _figureRule = 1.5;
 
 const Duration _barFill = Duration(milliseconds: 450);
 
 // Under this a month shows its mark without the word.
 const double _monthWordMinWidth = 64;
 
+// Between two months, closer together as the strip narrows.
 const double _monthGap = 8;
+const double _monthMinGap = 4;
+const double _monthGapShare = 1 / 60;
 
 const double _actionGap = 12;
 
@@ -63,6 +68,9 @@ const double _buttonInner = 8 + 4 + 4;
 const double _exportWidth = 330;
 const double _exportHeight = 52;
 const double _exportRoom = _exportHeight + 40;
+
+// A family's «PAGA» on small windows.
+const double _payWidthDense = 260;
 
 
 // What a pupil pays for Aiuto Compiti and whether it is settled; administrators only.
@@ -276,15 +284,6 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
     await _open(window(fresh), saved);
   }
 
-  void _renew(StudentPaymentsItem payments)
-  {
-    _openFresh(
-      payments,
-      (fresh) => showRenewDialog(context: context, person: widget.person, payments: fresh),
-      payments.tariff?.isPackage == true ? kPackageRenewed : kFeeRenewed,
-    );
-  }
-
   void _changeTariff(StudentPaymentsItem payments)
   {
     _openFresh(
@@ -337,43 +336,7 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
     );
   }
 
-  void _payAhead(StudentPaymentsItem payments)
-  {
-    _openFresh(
-      payments,
-      (fresh) => showPayAheadDialog(context: context, person: widget.person, payments: fresh),
-      kHoursPaidAhead,
-    );
-  }
-
-  // January's renewal, by the administrator in its window: a family pays it with its «PAGA».
-  void _renewEnrolment(StudentPaymentsItem payments)
-  {
-    _openFresh(
-      payments,
-      (fresh)
-      {
-        final AnnualRenewalItem? renewal = fresh.renewal;
-
-        // Renewed meanwhile: the tab is read again.
-        if (renewal == null)
-        {
-          return Future.value();
-        }
-
-        return showAnnualRenewalDialog(
-          context: context,
-          taxCode: widget.person.fiscalCode,
-          name: '${widget.person.firstName} ${widget.person.lastName}',
-          renewal: renewal,
-          method: fresh.paymentMethod,
-        );
-      },
-      kRenewalSaved,
-    );
-  }
-
-  // Everything owed in one window, all ticked.
+  // Everything that can be paid in one window: what is owed or to renew ticked, what is paid ahead not.
   void _settle(StudentPaymentsItem payments)
   {
     // A family pays on Stripe: nothing is written here.
@@ -386,8 +349,30 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
 
     _openFresh(
       payments,
-      (fresh) => showSettleDialog(context: context, person: widget.person, payments: fresh),
+      (fresh) => showAdminPayDialog(context: context, person: widget.person, payments: fresh),
       kSettled,
+    );
+  }
+
+  // A family's, in the middle: everything it can pay, in one window.
+  Widget _payButton(StudentPaymentsItem payments)
+  {
+    final bool dense = AppBreakpoints.of(context).isDense;
+
+    return Center(
+      child: SelectionContainer.disabled(
+        child: DesktopTourTarget(
+          id: widget.tour == FamilyTabTour.child ? kTourFamilyPay : null,
+          child: AppGradientButton(
+            label: kPayLabel,
+            icon: Icons.payments_outlined,
+            width: dense ? _payWidthDense : _exportWidth,
+            height: dense ? 46 : _exportHeight,
+            fontSize: 14,
+            onPressed: () => _settle(payments),
+          ),
+        ),
+      ),
     );
   }
 
@@ -556,17 +541,39 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
     );
   }
 
-  // An enrolled pupil on file without a tariff: nothing else can be done before one is given.
-  Widget _firstTariffAction(StudentPaymentsItem payments)
+  // Owed, to renew or ahead: administrators only, a family's is under the cards.
+  bool _pays(StudentPaymentsItem payments) => !widget.family && familyCanPay(payments);
+
+  // Without a tariff's buttons, in their place: the PDF on small windows, the first tariff, «PAGA».
+  Widget _otherActions(StudentPaymentsItem payments, {required bool exports, required bool firstTariff})
   {
-    return Align(
-      alignment: Alignment.centerRight,
-      child: tabActionButton(
-        label: kGiveTariffLabel,
-        icon: Icons.add_rounded,
-        disabledReason: payments.openingPending ? pendingReason(feminine: widget.person.gender == 'F') : null,
-        onPressed: () => _giveTariff(payments),
-      ),
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (exports) ...[
+          _exportButton(payments),
+          const SizedBox(width: _actionGap),
+        ],
+        Expanded(
+          child: Wrap(
+            alignment: WrapAlignment.end,
+            spacing: _actionGap,
+            runSpacing: _actionGap,
+            children: [
+              // An enrolled pupil on file without a tariff: nothing else can be done before one is given.
+              if (firstTariff)
+                tabActionButton(
+                  label: kGiveTariffLabel,
+                  icon: Icons.add_rounded,
+                  disabledReason: payments.openingPending ? pendingReason(feminine: widget.person.gender == 'F') : null,
+                  onPressed: () => _giveTariff(payments),
+                ),
+              if (_pays(payments))
+                tabActionButton(label: kPayLabel, icon: Icons.payments_outlined, onPressed: () => _settle(payments)),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -659,18 +666,12 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
           null => null,
         };
 
-    // Online at the weekend is paid ahead under any tariff, whatever waits; its window says what is left.
-    final List<(String, IconData, VoidCallback)> tariffSpecs = tariff.isHourly
-        ? [
-            if (changeable) (kChangeTariffLabel, Icons.swap_horiz_rounded, () => _changeTariff(payments)),
-            (kChangeRateLabel, Icons.edit_rounded, () => _changeRate(payments)),
-            (kPayAheadLabel, Icons.more_time_rounded, () => _payAhead(payments)),
-          ]
-        : [
-            if (changeable) (kChangeTariffLabel, Icons.swap_horiz_rounded, () => _changeTariff(payments)),
-            (kRenewLabel, Icons.autorenew_rounded, () => _renew(payments)),
-            (kPayAheadLabel, Icons.more_time_rounded, () => _payAhead(payments)),
-          ];
+    // Whatever waits, «PAGA» stays: its window lists what can be paid.
+    final List<(String, IconData, VoidCallback)> tariffSpecs = [
+      if (changeable) (kChangeTariffLabel, Icons.swap_horiz_rounded, () => _changeTariff(payments)),
+      if (tariff.isHourly) (kChangeRateLabel, Icons.edit_rounded, () => _changeRate(payments)),
+      if (_pays(payments)) (kPayLabel, Icons.payments_outlined, () => _settle(payments)),
+    ];
 
     Widget button((String, IconData, VoidCallback) spec, {double? width})
     {
@@ -680,7 +681,7 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
         label: label,
         icon: icon,
         width: width,
-        disabledReason: label == kPayAheadLabel ? pending : off,
+        disabledReason: label == kPayLabel ? null : off,
         onPressed: onPressed,
       );
     }
@@ -756,14 +757,18 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
     final bool own = widget.family;
     final bool floating = !own && !dense && payments.history.isNotEmpty;
 
-    // A member's tariff buttons; none for fees alone, none for whoever is not enrolled (what is owed is still
-    // settled in the history).
+    // A member's tariff buttons; none for fees alone, none for whoever is not enrolled: «PAGA» alone then.
     final bool tariffActions = !own && payments.tariff != null && !payments.readOnly && !payments.tariffToAgree;
     final bool exportAlone = !own && dense && !tariffActions && payments.history.isNotEmpty;
+    final bool firstTariff =
+        !own && payments.student && payments.tariff == null && !payments.readOnly && !payments.tariffToAgree;
     final AnnualRenewalItem? renewal = payments.renewal;
 
-    // The card under the renewal, whose «PAGA» pays a family's renewal too.
-    final bool payable = payments.tariffToAgree || payments.openingPending || payments.state != null;
+    final List<SettleItem> owedApart = owedApartOf(payments);
+    final List<SettleItem> owedFees = owedFeesOf(payments);
+
+    // A family's one «PAGA», for everything: under the cards, always in the same place.
+    final List<Widget> pay = own && familyCanPay(payments) ? [SizedBox(height: gap), _payButton(payments)] : const [];
 
     final List<Widget> blocks = [
       // The pupil's tariff, none while it is to be agreed; each payment says its own method.
@@ -782,21 +787,23 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
         else
           _actions(payments),
       ],
-      if (!own && payments.student && payments.tariff == null && !payments.readOnly && !payments.tariffToAgree) ...[
+      if (!tariffActions && (exportAlone || firstTariff || _pays(payments))) ...[
         SizedBox(height: gap),
-        _firstTariffAction(payments),
-      ],
-      if (exportAlone) ...[
-        SizedBox(height: gap),
-        Align(alignment: Alignment.centerLeft, child: _exportButton(payments)),
+        _otherActions(payments, exports: exportAlone, firstTariff: firstTariff),
       ],
       // January: the new year's fees, under the tariff and its buttons, right above the state.
       if (renewal != null) ...[
         SizedBox(height: gap),
-        _RenewalCard(
-          renewal: renewal,
+        _RenewalCard(renewal: renewal, metrics: metrics),
+      ],
+      // As January's card: the two fees together.
+      if (owedFees.isNotEmpty) ...[
+        SizedBox(height: gap),
+        _OwedCard(
+          title: feesToPayTitle(owedFees.first.whole!.year!),
+          lines: [for (final item in owedFees) item.period ?? item.name],
+          icon: Icons.autorenew_rounded,
           metrics: metrics,
-          onPressed: own ? (payable ? null : () => _settle(payments)) : () => _renewEnrolment(payments),
         ),
       ],
       if (payments.tariffToAgree) ...[
@@ -806,13 +813,10 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
           family: own,
           female: widget.person.gender == 'F',
           onSet: own ? null : () => _agreeTariff(payments),
-          onSettle: (widget.family ? familyCanPay(payments) : hasSomethingToSettle(payments))
-              ? () => _settle(payments)
-              : null,
-          settleLabel: widget.family ? kPayLabel : kSettleLabel,
           blockActions: _blockActions(payments),
           blockedSince: own ? null : payments.bookingsBlockedSince,
         ),
+        ...pay,
         ..._history(payments, gap),
       ]
       else if (payments.openingPending) ...[
@@ -821,35 +825,43 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
           lastDay: payments.openingDay,
           metrics: metrics,
           onConfigure: own ? null : () => unawaited(_configure(payments)),
-          onSettle: (widget.family ? familyCanPay(payments) : hasSomethingToSettle(payments))
-              ? () => _settle(payments)
-              : null,
-          settleLabel: widget.family ? kPayLabel : kSettleLabel,
         ),
+        ...pay,
         ..._history(payments, gap),
       ]
       else if (payments.state != null) ...[
+        // Whoever left: only what is still owed.
+        if (!payments.readOnly || owedApart.isEmpty) ...[
         SizedBox(height: gap),
         DesktopTourTarget(
           id: widget.tour == FamilyTabTour.child ? kTourFamilyStatus : null,
           child: _StatusCard(
             payments: payments,
             metrics: metrics,
-            onSettle: (widget.family ? familyCanPay(payments) : !own && hasSomethingToSettle(payments))
-                ? () => _settle(payments)
-                : null,
-            settleLabel: widget.family ? kPayLabel : kSettleLabel,
-            settleTour: widget.tour == FamilyTabTour.child ? kTourFamilyPay : null,
             blockActions: _blockActions(payments),
             blockedSince: own ? null : payments.bookingsBlockedSince,
             family: own,
           ),
         ),
+        ],
+        if (owedApart.isNotEmpty) ...[
+          SizedBox(height: gap),
+          _OwedCard(
+            title: toPay(owedApartCents(owedApart)),
+            lines: [
+              for (final item in owedApart)
+                owedApart.length == 1 ? owedApartName(item) : '${owedApartName(item)}: ${formatAmount(item.cents)}',
+            ],
+            metrics: metrics,
+          ),
+        ],
+        ...pay,
         ..._history(payments, gap),
       ]
-      // No tariff yet: a renewal paid still shows.
-      else if (!payments.student || payments.history.isNotEmpty) ...[
-        ..._history(payments, gap),
+      else ...[
+        ...pay,
+        // No tariff yet: a renewal paid still shows.
+        if (!payments.student || payments.history.isNotEmpty) ..._history(payments, gap),
       ],
     ];
 
@@ -1026,6 +1038,7 @@ class _Rule extends StatelessWidget
   }
 }
 
+// The rate and its cost in the middle of two halves, a rule between them, as the teachers' pay.
 class _SummaryCard extends StatelessWidget
 {
   final StudentPaymentsItem payments;
@@ -1037,19 +1050,21 @@ class _SummaryCard extends StatelessWidget
   {
     return Column(
       mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           label.toUpperCase(),
           style: PageHeading.style().copyWith(fontSize: metrics.labelText, letterSpacing: 1.4),
         ),
         const SizedBox(height: 5),
-        Text(
-          value,
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: metrics.valueText,
-            fontWeight: FontWeight.w800,
-            color: AppTheme.trialOceanText,
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            value,
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: metrics.valueText,
+              fontWeight: FontWeight.w800,
+              color: AppTheme.trialOceanText,
+            ),
           ),
         ),
       ],
@@ -1063,14 +1078,26 @@ class _SummaryCard extends StatelessWidget
 
     return _Card(
       metrics: metrics,
-      child: Wrap(
-        spacing: _figureGap,
-        runSpacing: _figureRunGap,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _figure(kTariffFigure, tariff == null ? '—' : kTariffKindLabels[tariff.kind] ?? '—'),
-          _figure(
-            kCostFigure,
-            tariff == null ? '—' : tariffCost(tariff.kind, tariff.amountCents, tariff.packageHours),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(right: _figureGap),
+              child: _figure(kTariffFigure, tariff == null ? '—' : kTariffKindLabels[tariff.kind] ?? '—'),
+            ),
+          ),
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.only(left: _figureGap),
+              decoration: BoxDecoration(
+                border: Border(left: BorderSide(color: AppTheme.trialLine, width: _figureRule)),
+              ),
+              child: _figure(
+                kCostFigure,
+                tariff == null ? '—' : tariffCost(tariff.kind, tariff.amountCents, tariff.packageHours),
+              ),
+            ),
           ),
         ],
       ),
@@ -1083,13 +1110,6 @@ class _StatusCard extends StatelessWidget
   final StudentPaymentsItem payments;
   final _Metrics metrics;
 
-  // Set while something is owed: everything settled from here.
-  final VoidCallback? onSettle;
-  final String settleLabel;
-
-  // The family tour lights the button.
-  final String? settleTour;
-
   // The administrator's: blocking or unblocking the pupil's bookings, and since when they are blocked.
   final List<Widget> blockActions;
   final DateTime? blockedSince;
@@ -1100,21 +1120,18 @@ class _StatusCard extends StatelessWidget
   const _StatusCard({
     required this.payments,
     required this.metrics,
-    this.onSettle,
-    required this.settleLabel,
-    this.settleTour,
     this.blockActions = const [],
     this.blockedSince,
     this.family = true,
   });
 
-  bool get _ok => payments.state == PaymentState.ok;
+  bool get _ok => tariffInOrder(payments);
 
   String get _title => paymentStateTitle(payments);
 
   Widget _header()
   {
-    final String? instead = renewInsteadLine(payments, family: family);
+    final String? instead = overHoursLine(payments);
 
     return Row(
       children: [
@@ -1218,26 +1235,12 @@ class _StatusCard extends StatelessWidget
   @override
   Widget build(BuildContext context)
   {
-    final VoidCallback? onSettle = this.onSettle;
-
     return _Card(
       metrics: metrics,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          onSettle == null && blockActions.isEmpty
-              ? _header()
-              : _WithActions(
-                  actions: [
-                    ...blockActions,
-                    if (onSettle != null)
-                      DesktopTourTarget(
-                        id: settleTour,
-                        child: tabActionButton(label: settleLabel, icon: Icons.payments_outlined, onPressed: onSettle),
-                      ),
-                  ],
-                  child: _header(),
-                ),
+          blockActions.isEmpty ? _header() : _WithActions(actions: blockActions, child: _header()),
           ..._details(),
         ],
       ),
@@ -1251,46 +1254,99 @@ class _RenewalCard extends StatelessWidget
   final AnnualRenewalItem renewal;
   final _Metrics metrics;
 
-  // Null: told alone, paid from the card below.
-  final VoidCallback? onPressed;
-
-  const _RenewalCard({required this.renewal, required this.metrics, required this.onPressed});
+  const _RenewalCard({required this.renewal, required this.metrics});
 
   @override
   Widget build(BuildContext context)
   {
     return _Card(
       metrics: metrics,
-      child: _WithActions(
-        actions: [
-          if (onPressed case final VoidCallback onPressed)
-            tabActionButton(label: kPayLabel, icon: Icons.payments_outlined, onPressed: onPressed),
-        ],
-        child: Row(
-          children: [
-            Container(
-              width: metrics.badge,
-              height: metrics.badge,
-              decoration: BoxDecoration(shape: BoxShape.circle, gradient: AppTheme.goldGradient),
-              child: Icon(Icons.autorenew_rounded, size: metrics.badgeIcon, color: Colors.white),
-            ),
-            const SizedBox(width: 18),
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    renewalCardTitle(renewal.year),
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: metrics.titleText,
-                      fontWeight: FontWeight.w800,
-                      color: AppTheme.modifiedAccent,
-                    ),
+      child: Row(
+        children: [
+          Container(
+            width: metrics.badge,
+            height: metrics.badge,
+            decoration: BoxDecoration(shape: BoxShape.circle, gradient: AppTheme.goldGradient),
+            child: Icon(Icons.autorenew_rounded, size: metrics.badgeIcon, color: Colors.white),
+          ),
+          const SizedBox(width: 18),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  renewalCardTitle(renewal.year),
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: metrics.titleText,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.modifiedAccent,
                   ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  renewalCardLine(renewal.membershipCents, renewal.insuranceCents, renewal.until),
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: metrics.subtitleText,
+                    fontWeight: FontWeight.w500,
+                    color: AppTheme.trialMutedText,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// Owed besides the package or the fee, under the state; a family pays it with its one «PAGA».
+class _OwedCard extends StatelessWidget
+{
+  final String title;
+  final List<String> lines;
+  final IconData icon;
+  final _Metrics metrics;
+
+  const _OwedCard({
+    required this.title,
+    required this.lines,
+    this.icon = Icons.receipt_long_rounded,
+    required this.metrics,
+  });
+
+  @override
+  Widget build(BuildContext context)
+  {
+    return _Card(
+      metrics: metrics,
+      child: Row(
+        children: [
+          Container(
+            width: metrics.badge,
+            height: metrics.badge,
+            decoration: BoxDecoration(shape: BoxShape.circle, gradient: AppTheme.goldGradient),
+            child: Icon(icon, size: metrics.badgeIcon, color: Colors.white),
+          ),
+          const SizedBox(width: 18),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: metrics.titleText,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.modifiedAccent,
+                  ),
+                ),
+                for (final String line in lines) ...[
                   const SizedBox(height: 4),
                   Text(
-                    renewalCardLine(renewal.membershipCents, renewal.insuranceCents, renewal.until),
+                    line,
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: metrics.subtitleText,
                       fontWeight: FontWeight.w500,
@@ -1298,10 +1354,10 @@ class _RenewalCard extends StatelessWidget
                     ),
                   ),
                 ],
-              ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -1316,16 +1372,11 @@ class _PendingCard extends StatelessWidget
   // Admins only: families read the card.
   final VoidCallback? onConfigure;
 
-  // Fees owed are paid whatever the set-up says.
-  final VoidCallback? onSettle;
-  final String settleLabel;
 
   const _PendingCard({
     required this.lastDay,
     required this.metrics,
     this.onConfigure,
-    this.onSettle,
-    required this.settleLabel,
   });
 
   @override
@@ -1333,15 +1384,12 @@ class _PendingCard extends StatelessWidget
   {
     final DateTime? lastDay = this.lastDay;
 
-    final VoidCallback? onSettle = this.onSettle;
     final VoidCallback? onConfigure = this.onConfigure;
 
     return _Card(
       metrics: metrics,
       child: _WithActions(
         actions: [
-          if (onSettle != null)
-            tabActionButton(label: settleLabel, icon: Icons.payments_outlined, onPressed: onSettle),
           if (onConfigure != null)
             tabActionButton(label: kConfigureLabel, icon: Icons.tune_rounded, onPressed: onConfigure),
         ],
@@ -1403,8 +1451,6 @@ class _ToAgreeCard extends StatelessWidget
   final bool family;
   final bool female;
   final VoidCallback? onSet;
-  final VoidCallback? onSettle;
-  final String settleLabel;
 
   // The administrator's: blocking or unblocking the pupil's bookings, and since when they are blocked.
   final List<Widget> blockActions;
@@ -1415,8 +1461,6 @@ class _ToAgreeCard extends StatelessWidget
     required this.family,
     required this.female,
     this.onSet,
-    this.onSettle,
-    required this.settleLabel,
     this.blockActions = const [],
     this.blockedSince,
   });
@@ -1424,7 +1468,6 @@ class _ToAgreeCard extends StatelessWidget
   @override
   Widget build(BuildContext context)
   {
-    final VoidCallback? onSettle = this.onSettle;
     final VoidCallback? onSet = this.onSet;
 
     final String note = family
@@ -1436,8 +1479,6 @@ class _ToAgreeCard extends StatelessWidget
       child: _WithActions(
         actions: [
           ...blockActions,
-          if (onSettle != null)
-            tabActionButton(label: settleLabel, icon: Icons.payments_outlined, onPressed: onSettle),
           if (onSet != null)
             tabActionButton(label: tr('IMPOSTA TARIFFA', 'SET RATE'), icon: Icons.handshake_rounded, onPressed: onSet),
         ],
@@ -1617,27 +1658,33 @@ class _MonthStrip extends StatelessWidget
 
   const _MonthStrip({required this.months, required this.metrics});
 
-  static String _short(DateTime month)
-  {
-    final String name = formatMonthName(month);
-
-    return '${name[0].toUpperCase()}${name.substring(1, 3)}';
-  }
-
   @override
   Widget build(BuildContext context)
   {
     return LayoutBuilder(
       builder: (context, constraints)
       {
-        final double cell = (constraints.maxWidth - _monthGap * (months.length - 1)) / months.length;
+        final double gap = (constraints.maxWidth * _monthGapShare).clamp(_monthMinGap, _monthGap);
+        final double cell = (constraints.maxWidth - gap * (months.length - 1)) / months.length;
         final bool words = cell >= _monthWordMinWidth;
+        final TextStyle style = monthTextStyle(
+          context,
+          GoogleFonts.plusJakartaSans(fontSize: metrics.monthText, fontWeight: FontWeight.w700),
+          [for (final month in months) shortMonthLabel(month.month)],
+          cell - kMonthLabelRoom,
+        );
+        final TextStyle wordStyle = monthTextStyle(
+          context,
+          GoogleFonts.plusJakartaSans(fontSize: metrics.monthWord, fontWeight: FontWeight.w700),
+          MonthState.values.map(_monthWord),
+          cell - kMonthWordRoom,
+        );
 
         return Row(
           children: [
             for (final (index, month) in months.indexed) ...[
-              if (index > 0) const SizedBox(width: _monthGap),
-              Expanded(child: _MonthCell(month: month, label: _short(month.month), words: words, metrics: metrics)),
+              if (index > 0) SizedBox(width: gap),
+              Expanded(child: _MonthCell(month: month, style: style, wordStyle: words ? wordStyle : null, metrics: metrics)),
             ],
           ],
         );
@@ -1649,11 +1696,14 @@ class _MonthStrip extends StatelessWidget
 class _MonthCell extends StatelessWidget
 {
   final MonthStateItem month;
-  final String label;
-  final bool words;
+  final TextStyle style;
+
+  // Null where the state's word has no room.
+  final TextStyle? wordStyle;
+
   final _Metrics metrics;
 
-  const _MonthCell({required this.month, required this.label, required this.words, required this.metrics});
+  const _MonthCell({required this.month, required this.style, required this.wordStyle, required this.metrics});
 
   @override
   Widget build(BuildContext context)
@@ -1677,12 +1727,10 @@ class _MonthCell extends StatelessWidget
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Text(
-            label,
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: metrics.monthText,
-              fontWeight: FontWeight.w700,
-              color: marked ? AppTheme.trialOceanText : ThemeColours.fixed(0xFFA9B7BF),
-            ),
+            shortMonthLabel(month.month),
+            maxLines: 1,
+            softWrap: false,
+            style: style.copyWith(color: marked ? AppTheme.trialOceanText : ThemeColours.fixed(0xFFA9B7BF)),
           ),
           if (marked) ...[
             const SizedBox(height: 4),
@@ -1691,16 +1739,12 @@ class _MonthCell extends StatelessWidget
               size: metrics.monthText + 3,
               color: accent,
             ),
-            if (words) ...[
+            if (wordStyle case final TextStyle style) ...[
               const SizedBox(height: 2),
               Text(
                 _monthWord(state),
                 maxLines: 1,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: metrics.monthWord,
-                  fontWeight: FontWeight.w700,
-                  color: accent,
-                ),
+                style: style.copyWith(color: accent),
               ),
             ],
           ],
@@ -1715,7 +1759,7 @@ IconData _monthIcon(MonthState state) => switch (state)
 {
   MonthState.paid || MonthState.partPaid => Icons.check_rounded,
   MonthState.unpaid => Icons.warning_amber_rounded,
-  _ => Icons.autorenew_rounded,
+  _ => Icons.close_rounded,
 };
 
 String _monthWord(MonthState state) => switch (state)

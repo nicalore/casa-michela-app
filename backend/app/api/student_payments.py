@@ -63,9 +63,9 @@ from app.services import (
 from app.services import student_payments as payments_service
 from app.services.accounting_lock import lock_account
 from app.services.membership_fees import (
-    cancel_fee_payment,
     member_fees,
-    refuse_revoking_this_year,
+    owed_with,
+    refuse_apart,
     settle_fee,
 )
 from app.services.opening_state import agree_from, refuse_pending_pupil
@@ -82,6 +82,7 @@ from app.services.payment_balances import (
     owed_cents,
     paid_balance,
     part_paid_months,
+    pay_in_part,
     settle_balance,
 )
 from app.services.push import joined
@@ -245,7 +246,7 @@ async def _writable(db: AsyncSession, member: Member) -> None:
 _ROME: Final[ZoneInfo] = ZoneInfo("Europe/Rome")
 
 
-def _fee_row(fee: MembershipFee) -> HistoryRowResponse:
+def _fee_row(fee: MembershipFee, *, revocable: bool = False) -> HistoryRowResponse:
     return HistoryRowResponse(
         kind=_FEE_KINDS[fee.kind],
         paid_on=fee.paid_on,
@@ -263,6 +264,7 @@ def _fee_row(fee: MembershipFee) -> HistoryRowResponse:
         fee_id=fee.id,
         recorded_on=fee.created_at.astimezone(_ROME).date(),
         in_app_refund=fee.paid_on is not None and fee.online_payment_id is not None,
+        revocable=revocable,
     )
 
 
@@ -278,6 +280,7 @@ def _renewal_row(
             "fee_id": None,
             "in_app_refund": False,
             "with_insurance": True,
+            "insurance_cents": insurance.cash_cents,
         },
     )
 
@@ -429,12 +432,17 @@ def _merged(
     rows: list[HistoryRowResponse],
     fees: list[MembershipFee],
     balances: list[HistoryRowResponse],
+    revocable: frozenset[int] = frozenset(),
 ) -> list[HistoryRowResponse]:
     owed = [row for row in reversed(balances) if row.paid_on is None]
     owed += [_fee_row(fee) for fee in reversed(fees) if fee.paid_on is None]
     due = [row for row in rows if row.paid_on is None]
     paid = [row for row in rows if row.paid_on is not None]
-    paid += [_fee_row(fee) for fee in fees if fee.paid_on is not None]
+    paid += [
+        _fee_row(fee, revocable=fee.id in revocable)
+        for fee in fees
+        if fee.paid_on is not None
+    ]
     paid += [row for row in balances if row.paid_on is not None]
     paid.sort(key=lambda row: (row.paid_on or date.min, row.order), reverse=True)
 
@@ -562,6 +570,11 @@ async def _response(
             )
         ]
 
+    revocable = annual_renewal.revocable(
+        member.memberships,
+        all_fees,
+        now_in_rome().date(),
+    )
     paid_rows = [row for row in found.history if row.payment] if found else []
     history = _interleaved(
         _with_balances(
@@ -573,6 +586,7 @@ async def _response(
                     {row.payment.id: row.payment for row in paid_rows if row.payment},
                     fees,
                 ),
+                frozenset(fee.id for fee in revocable or ()),
             ),
             balances,
         ),
@@ -966,9 +980,7 @@ async def checkout(
         or payload.fee_ids
         or payload.balance_ids
         or payload.purchase_ids
-        or payload.renewal
-        or payload.ahead_minutes
-        or payload.weekend_ahead_minutes
+        or payload.buys
     )
 
     # Families pay anything; any other member only their own January renewal.
@@ -979,21 +991,18 @@ async def checkout(
         )
 
     await lock_account(db, code)
-    buys = bool(
-        payload.renewal or payload.ahead_minutes or payload.weekend_ahead_minutes
-    )
     member = await _member_or_404(
         db,
         code,
-        student=bool(payload.hours or payload.purchase_ids) or buys,
+        student=bool(payload.hours or payload.purchase_ids) or payload.buys,
     )
 
     # As an administrator's: nothing new for whoever is not enrolled, and only
     # fees while the set-up waits.
-    if buys:
+    if payload.buys:
         await _writable(db, member)
 
-    if payload.hours or buys:
+    if payload.hours or payload.buys:
         await refuse_pending_pupil(db, code)
 
     payer = await db.get(Person, identity.tax_code)
@@ -1201,7 +1210,7 @@ async def settle(
     return await _saved(db, member, identity, background, before)
 
 
-# The settle window: the lines of hours and the fees ticked, one day and one way.
+# The payment window: what is owed, to renew or paid ahead, one day and one way.
 @router.post(
     "/{tax_code}/payments/settlements",
     response_model=StudentPaymentsResponse,
@@ -1217,20 +1226,39 @@ async def settle_items(
     member = await _member_or_404(
         db,
         tax_code.upper(),
-        student=bool(payload.hours or payload.purchase_ids),
+        student=bool(payload.hours or payload.purchase_ids) or payload.buys,
     )
     now = now_in_rome()
     await online_payments.close_open(db, member.tax_code, now)
     before = await payment_notices.paid_items(db, member.tax_code)
 
+    if payload.buys:
+        await _writable(db, member)
+
     # Fees are paid whatever the initial set-up; hours wait for it.
-    if payload.hours:
+    if payload.hours or payload.buys:
         await refuse_pending_pupil(db, member.tax_code)
 
+    await refuse_apart(db, member.tax_code, payload.fee_ids)
+
     # A part payment pays the items in the window's order: the fees first and
-    # whole, then hours, purchases not paid and balances; what it leaves of the
-    # last is a balance, and an item it does not reach is refused.
+    # whole, then hours, purchases not paid, balances, the renewal and the hours
+    # ahead; what it leaves of the last is a balance, and an item it does not reach
+    # is refused.
     budget = Budget(payload.paid_cents)
+
+    if payload.annual_renewal is not None:
+        for fee in await annual_renewal.renew_year(
+            db,
+            member.tax_code,
+            membership_cents=payload.annual_renewal.membership_cents,
+            insurance_cents=payload.annual_renewal.insurance_cents,
+            payment=payload.payment,
+            now=now,
+        ):
+            budget.take_whole(fee.amount_cents)
+
+        await db.refresh(member, ["memberships"])
 
     for fee_id in payload.fee_ids:
         fee = await settle_fee(
@@ -1293,11 +1321,83 @@ async def settle_items(
             )
             budget.spend(settled.cash_cents)
 
+    await _buy(db, member.tax_code, payload, now, budget)
     budget.close()
     return await _saved(db, member, identity, background, before)
 
 
-# An annual fee owed, paid now.
+# What the payment window buys besides what is owed: the money comes to it last.
+async def _buy(
+    db: AsyncSession,
+    tax_code: str,
+    payload: SettlementsData,
+    now: datetime,
+    budget: Budget,
+) -> None:
+    renewal, ahead = payload.renewal, payload.ahead
+
+    if renewal is not None and renewal.months:
+        await payments_service.buy_months(
+            db,
+            tax_code,
+            renewal.months,
+            renewal.amount_cents,
+            payload.payment,
+            now,
+            budget,
+        )
+
+    bought: list[StudentPayment] = []
+
+    if renewal is not None and not renewal.months:
+        bought.append(
+            await payments_service.renew(
+                db,
+                tax_code,
+                RenewalData(
+                    amount_cents=renewal.amount_cents,
+                    package_hours=renewal.package_hours,
+                    payment=payload.payment,
+                ),
+                now,
+            ),
+        )
+
+    if ahead is not None:
+        bought.append(
+            await payments_service.pay_ahead(
+                db,
+                tax_code,
+                AheadData(
+                    minutes=ahead.minutes,
+                    cents_per_hour=ahead.cents_per_hour,
+                    payment=payload.payment,
+                ),
+                now,
+            ),
+        )
+
+    if payload.weekend_ahead_minutes is not None:
+        bought.append(
+            await payments_service.pay_ahead(
+                db,
+                tax_code,
+                AheadData(
+                    minutes=payload.weekend_ahead_minutes,
+                    # Its own rate, whatever is written here.
+                    cents_per_hour=1,
+                    weekend_online=True,
+                    payment=payload.payment,
+                ),
+                now,
+            ),
+        )
+
+    for payment in bought:
+        await pay_in_part(db, payment, budget)
+
+
+# An annual fee owed, paid now with the other of its year.
 @router.post(
     "/{tax_code}/payments/fees/{fee_id}/settlement",
     response_model=StudentPaymentsResponse,
@@ -1314,7 +1414,10 @@ async def settle_membership_fee(
     member = await _member_or_404(db, tax_code.upper())
     await online_payments.close_open(db, member.tax_code, now_in_rome())
     before = await payment_notices.paid_items(db, member.tax_code)
-    await settle_fee(db, member.tax_code, fee_id, payload, now_in_rome().date())
+
+    for owed_id in await owed_with(db, member.tax_code, [fee_id]):
+        await settle_fee(db, member.tax_code, owed_id, payload, now_in_rome().date())
+
     return await _saved(db, member, identity, background, before)
 
 
@@ -1381,7 +1484,8 @@ async def cancel_payment(
     return await _revoked(db, member, revoked, identity, background)
 
 
-# An annual fee of a past year paid by mistake: owed again.
+# January's renewal taken back, by either of its two fees: both go, with the year
+# they enrolled, which is to renew again until the renewal closes.
 @router.delete(
     "/{tax_code}/payments/fees/{fee_id}/settlement",
     response_model=StudentPaymentsResponse,
@@ -1395,24 +1499,26 @@ async def cancel_membership_fee_payment(
 ) -> StudentPaymentsResponse:
     await lock_account(db, tax_code.upper())
     member = await _member_or_404(db, tax_code.upper())
-    today = now_in_rome().date()
-    fee = await db.get(MembershipFee, fee_id)
-    paid_in_app: tuple[int | None, int] = (None, 0)
-    revoked: payment_notices.Revoked | None = None
-
     # Refused before anything goes back on Stripe.
-    if fee is not None and fee.member_tax_code == member.tax_code:
-        refuse_revoking_this_year(fee, today)
-        paid_in_app = (fee.online_payment_id, fee.cash_cents)
-        taken = await balances_after(db, fee_id=fee.id)
+    pair = annual_renewal.renewal_to_revoke(
+        member,
+        await member_fees(db, member.tax_code),
+        fee_id,
+        now_in_rome().date(),
+    )
+    enrolment = pair[0]
+    revoked = payment_notices.revoked_fees(pair)
 
-        if fee.paid_on is not None:
-            revoked = payment_notices.revoked_fee(fee, taken)
+    for fee in pair:
+        await _take_back(db, await balances_after(db, fee_id=fee.id))
 
-        await _take_back(db, taken)
-
-    await _refund(db, paid_in_app, f"fee-{fee_id}")
-    await cancel_fee_payment(db, member.tax_code, fee_id, today)
+    # Paid with one payment: one refund of both.
+    await _refund(
+        db,
+        (enrolment.online_payment_id, sum(fee.cash_cents for fee in pair)),
+        f"renewal-{enrolment.id}",
+    )
+    await annual_renewal.revoke_renewal(db, member, pair, now_in_rome())
 
     return await _revoked(db, member, revoked, identity, background)
 

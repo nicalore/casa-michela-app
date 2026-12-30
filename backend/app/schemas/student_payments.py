@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Annotated, Final, Literal, Self
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import AfterValidator, BaseModel, Field, model_validator
 
 from app.core.i18n import tr
 from app.models.member import PaymentMethodEnum
@@ -60,6 +60,32 @@ _CHOSEN_TWICE_ERROR: Final[tuple[str, str]] = (
 # The association's first day, as services.worked_hours.BEGINNING: no payment is
 # older, and a mistyped year lands before it.
 _FIRST_DAY: Final[date] = date(2023, 1, 1)
+
+
+# First days of the months whose fee is bought.
+_MAX_MONTHS: Final[int] = 36
+
+_MONTH_ERROR: Final[tuple[str, str]] = (
+    "Il mese non è valido.",
+    "The month is not valid.",
+)
+
+
+def _first_days_once(months: list[date]) -> list[date]:
+    if any(month.day != 1 for month in months):
+        raise ValueError(tr(*_MONTH_ERROR))
+
+    if len(set(months)) != len(months):
+        raise ValueError(tr(*_CHOSEN_TWICE_ERROR))
+
+    return months
+
+
+Months = Annotated[
+    list[date],
+    Field(max_length=_MAX_MONTHS),
+    AfterValidator(_first_days_once),
+]
 
 
 class StudentTariffData(BaseModel):
@@ -127,6 +153,9 @@ class TariffChangeData(StudentTariffData):
     starts_on: date | None = None
     # From next month rather than this one, where months decide.
     next_month: bool = False
+    # A package that ended, towards a fee: the months paid by it, among those with
+    # lessons since then and this one. Empty: the fee starts next month.
+    months: Months | None = None
     # A package or a monthly fee paid now; null: bought all the same, its price owed.
     payment: PaymentData | None = None
     # The package or fee paid in part: the money received.
@@ -190,8 +219,39 @@ class SettlementData(HoursChoice):
     payment: PaymentData
 
 
-# The settle window: lines of hours and annual fees, paid on one day in one way;
-# each line becomes a payment of its own.
+# January's two fees in the payment window.
+class AnnualRenewalChoice(BaseModel):
+    membership_cents: int = Field(..., gt=0, le=_MAX_AMOUNT_CENTS)
+    insurance_cents: int = Field(..., gt=0, le=_MAX_AMOUNT_CENTS)
+
+
+# The package bought again, or the fees of the months chosen, each at this price.
+class RenewalChoice(BaseModel):
+    amount_cents: int = Field(..., gt=0, le=_MAX_AMOUNT_CENTS)
+    package_hours: int | None = Field(None, gt=0, le=_MAX_PACKAGE_HOURS)
+    months: Months = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _package_or_months(self) -> Self:
+        if (self.package_hours is None) != bool(self.months):
+            raise ValueError(tr(*_PACKAGE_HOURS_ERROR))
+
+        return self
+
+
+# Lessons by the hour paid before they are done.
+class AheadChoice(BaseModel):
+    minutes: int = Field(
+        ...,
+        gt=0,
+        le=_MAX_PACKAGE_HOURS * 60,
+        multiple_of=_QUARTER_HOUR,
+    )
+    cents_per_hour: int = Field(..., gt=0, le=_MAX_AMOUNT_CENTS)
+
+
+# The payment window: what is owed, to renew or paid ahead, on one day in one way;
+# each item becomes a payment of its own.
 class SettlementsData(BaseModel):
     hours: list[HoursChoice] = Field(
         default_factory=list,
@@ -210,15 +270,38 @@ class SettlementsData(BaseModel):
         default_factory=list,
         max_length=_MAX_FEES,
     )
+    # January: the new year's two fees.
+    annual_renewal: AnnualRenewalChoice | None = None
+    renewal: RenewalChoice | None = None
+    ahead: AheadChoice | None = None
+    # Online at the weekend, at its own rate.
+    weekend_ahead_minutes: int | None = Field(
+        None,
+        gt=0,
+        le=_MAX_PACKAGE_HOURS * 60,
+        multiple_of=_QUARTER_HOUR,
+    )
     payment: PaymentData
     # A part payment: the money received, which pays the items in order (fees
-    # whole, then hours, purchases and balances); what it leaves of the last is
-    # a balance.
+    # whole, then hours, purchases, balances, the renewal and the hours ahead);
+    # what it leaves of the last is a balance.
     paid_cents: int | None = Field(None, gt=0, le=_MAX_AMOUNT_CENTS)
+
+    # Something new is bought, besides what is owed.
+    @property
+    def buys(self) -> bool:
+        return bool(self.renewal or self.ahead or self.weekend_ahead_minutes)
 
     @model_validator(mode="after")
     def _something_once(self) -> Self:
-        chosen = self.hours or self.fee_ids or self.balance_ids or self.purchase_ids
+        chosen = (
+            self.hours
+            or self.fee_ids
+            or self.balance_ids
+            or self.purchase_ids
+            or self.annual_renewal
+            or self.buys
+        )
 
         if not chosen:
             raise ValueError(tr(*_NOTHING_CHOSEN_ERROR))
@@ -274,6 +357,9 @@ class CheckoutData(BaseModel):
     )
     # The package or month running, bought again as it stands.
     renewal: bool = False
+    # Or the monthly fees of these months: those gone by still to pay, this one, or
+    # the next.
+    renewal_months: Months = Field(default_factory=list)
     ahead_minutes: int | None = Field(
         None,
         gt=0,
@@ -298,6 +384,16 @@ class CheckoutData(BaseModel):
         pattern=r"^(/[a-z]+){1,2}$",
     )
 
+    # Something new is bought, besides what is owed.
+    @property
+    def buys(self) -> bool:
+        return bool(
+            self.renewal
+            or self.renewal_months
+            or self.ahead_minutes
+            or self.weekend_ahead_minutes
+        )
+
     @model_validator(mode="after")
     def _something_once(self) -> Self:
         chosen = (
@@ -305,10 +401,8 @@ class CheckoutData(BaseModel):
             or self.fee_ids
             or self.balance_ids
             or self.purchase_ids
-            or self.renewal
             or self.annual_renewal
-            or self.ahead_minutes
-            or self.weekend_ahead_minutes
+            or self.buys
         )
 
         if not chosen:
@@ -365,13 +459,15 @@ class LessonPartResponse(BaseModel):
     current: bool
     # Owed before money_from, as the initial set-up says.
     opening: bool = False
-    # At the line's own rate, which settling keeps unless another is asked.
+    # At the line's own rate, which settling keeps unless another is asked; past a
+    # package or without a fee, what it costs once due by the hour.
     cents: int = 0
 
 
 class HoursLineResponse(BaseModel):
     kind: HoursKindEnum
     minutes: int
+    # What is owed: nothing past a package or without a fee, which a renewal takes.
     cents: int
     cents_per_hour: int
     parts: list[LessonPartResponse]
@@ -459,8 +555,12 @@ class HistoryRowResponse(BaseModel):
     interleaved: bool = False
     # Annual fees: the day the fee was recorded.
     recorded_on: date | None = None
-    # January's renewal in the family's history: the enrolment with its insurance.
+    # January's renewal in the family's history: the enrolment with its insurance,
+    # and the insurance's part of the amount.
     with_insurance: bool = False
+    insurance_cents: int | None = None
+    # Annual fees of this January's renewal: revoked together, until it closes.
+    revocable: bool = False
     # Paid in the app: revoking it refunds it on Stripe.
     in_app_refund: bool = False
     # Paid in part: what the item cost; amount_cents is what was paid.

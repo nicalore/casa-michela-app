@@ -46,8 +46,6 @@ String get kCountInTariff => tr('Conta nella tariffa', 'Count in the rate');
 String get kCountApart => tr('Conta a parte', 'Count separately');
 
 String get kNothingPlanned => tr('Nessuna lezione pianificata', 'No lessons planned');
-String get kNoTeacherFinished => tr('Nessun docente ha ancora finito', 'No teacher has finished yet');
-String get kNoStudentFinished => tr('Nessuno studente ha ancora finito', 'No student has finished yet');
 // The daily summary's PDF, when everybody of the day was absent.
 String get kNoTeacherPresent => tr('Nessun docente presente', 'No teachers present');
 String get kNoStudentPresent => tr('Nessuno studente presente', 'No students present');
@@ -70,28 +68,10 @@ String get kNoRoomForStretch => tr(
 
 String teachersCount(int count) => count == 1 ? tr('1 docente', '1 teacher') : tr('$count docenti', '$count teachers');
 
-String firstFinishesAt(int minutes) => tr('Il primo finisce alle ${clockOf(minutes)}', 'The first one finishes at ${clockOf(minutes)}.');
-
 String confirmFrom(int minutes) => tr(
   'Si potrà confermare dalle ${clockOf(minutes)}, quando finirà l\'ultima lezione.',
   'It can be confirmed from ${clockOf(minutes)}, when the last lesson ends.',
 );
-
-// "Mancano ancora Anna Verdi e Marco Bianchi: l'ultima lezione finisce alle 18:30."
-String stillToCome(List<String> names, int lastEnd)
-{
-  final String and = tr('e', 'and');
-  final String joined = names.length == 1
-      ? names.single
-      : '${names.sublist(0, names.length - 1).join(', ')} $and ${names.last}';
-
-  final String verb = names.length == 1 ? 'Manca' : 'Mancano';
-
-  return tr(
-    '$verb ancora $joined: l\'ultima lezione finisce alle ${clockOf(lastEnd)}.',
-    'Still waiting for $joined: the last lesson ends at ${clockOf(lastEnd)}.',
-  );
-}
 
 // The monthly summary.
 String get kDaysGroup => tr('Giorni', 'Days');

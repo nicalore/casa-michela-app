@@ -472,19 +472,34 @@ class _PaySheetState extends State<_PaySheet>
     );
   }
 
-  List<Widget> _others()
+  // The tariff to renew now: its own block, on top of what may be paid besides.
+  bool get _due => widget.payments.state == PaymentState.renew;
+
+  List<Widget> _others({required bool due})
   {
     final FamilyRenewal? renewal = _choice.renewal;
     final StudentTariffItem? tariff = widget.payments.tariff;
     final String weekendCost = tariffCost('HOURLY', widget.payments.weekendOnlineCents ?? 0, null);
 
     return [
-      if (renewal != null)
+      if (due) for (final (i, fee) in _choice.pastFees.indexed)
+        _Panel(
+          children: [
+            _line(
+              title: fee.title,
+              amount: formatAmount(fee.cents),
+              selected: _choice.pastTicked.contains(i),
+              onTap: () => setState(() => _choice.pastTicked.remove(i) || _choice.pastTicked.add(i)),
+            ),
+            _coverNote(fee.coverNote!, _choice.pastTicked.contains(i)),
+          ],
+        ),
+      if (renewal != null && due == _due)
         _Panel(
           children: [
             _line(
               title: renewal.title,
-              subtitle: renewal.detail,
+              subtitle: renewal.detail.isEmpty ? null : renewal.detail,
               amount: formatAmount(renewal.cents),
               selected: _choice.renewalTicked,
               onTap: () => setState(() => _choice.renewalTicked = !_choice.renewalTicked),
@@ -492,7 +507,7 @@ class _PaySheetState extends State<_PaySheet>
             if (renewal.coverNote != null) _coverNote(renewal.coverNote!, _choice.renewalTicked),
           ],
         ),
-      if (_choice.ahead && tariff != null)
+      if (!due && _choice.ahead && tariff != null)
         _Panel(
           children: [
             _line(
@@ -506,7 +521,7 @@ class _PaySheetState extends State<_PaySheet>
             _hoursField(_hours, _choice.aheadTicked),
           ],
         ),
-      if (_choice.weekendAhead)
+      if (!due && _choice.weekendAhead)
         _Panel(
           children: [
             _line(
@@ -537,7 +552,8 @@ class _PaySheetState extends State<_PaySheet>
   Widget build(BuildContext context)
   {
     final TextStyle total = GoogleFonts.plusJakartaSans(fontSize: 18, fontWeight: FontWeight.w800, color: AppTheme.trialInk);
-    final List<Widget> others = _others();
+    final List<Widget> others = _others(due: false);
+    final List<Widget> dues = _due ? _others(due: true) : const [];
 
     // The hours ahead are typed in: the field stays above the keyboard.
     return MobileSheet(
@@ -560,6 +576,11 @@ class _PaySheetState extends State<_PaySheet>
               ),
             ],
           ),
+          if (_choice.items.isNotEmpty || others.isNotEmpty) const SizedBox(height: 24),
+        ],
+        if (dues.isNotEmpty) ...[
+          _Head(kRenewalDueBlock),
+          ..._spaced(dues),
           if (_choice.items.isNotEmpty || others.isNotEmpty) const SizedBox(height: 24),
         ],
         if (_choice.items.isNotEmpty)

@@ -91,7 +91,7 @@ class _TeacherHoursTabState extends State<TeacherHoursTab> with DestinationRefre
   // The day changed and no band was chosen for it yet.
   bool _pickBand = false;
 
-  Timer? _arrival;
+  Timer? _change;
 
   // Who is looked for by name: kept across days and bands.
   final TextEditingController _searchText = TextEditingController();
@@ -132,7 +132,7 @@ class _TeacherHoursTabState extends State<TeacherHoursTab> with DestinationRefre
   void dispose()
   {
     AccountingJumps.teacherHours.asked.removeListener(_jump);
-    _arrival?.cancel();
+    _change?.cancel();
     _searchText.dispose();
     _search.dispose();
     super.dispose();
@@ -185,7 +185,7 @@ class _TeacherHoursTabState extends State<TeacherHoursTab> with DestinationRefre
   {
     final int request = ++_request;
     final DateTime day = _day;
-    _arrival?.cancel();
+    _change?.cancel();
     _today = _dateOf(romeNow());
 
     try
@@ -212,7 +212,10 @@ class _TeacherHoursTabState extends State<TeacherHoursTab> with DestinationRefre
       {
         final List<TeacherHoursBand> read = await bands;
 
-        _band = bandToReview([for (final band in read) band.status]) ?? _currentBand();
+        _band = bandToReview([
+              for (final band in read) (status: band.status, lessonsOver: band.lessonsOver),
+            ]) ??
+            _currentBand();
         _pickBand = false;
         data = read[_band.index];
       }
@@ -232,7 +235,7 @@ class _TeacherHoursTabState extends State<TeacherHoursTab> with DestinationRefre
         _error = null;
       });
 
-      _awaitNextArrival(data);
+      _awaitNextChange(data);
     }
     catch (error)
     {
@@ -245,10 +248,10 @@ class _TeacherHoursTabState extends State<TeacherHoursTab> with DestinationRefre
     }
   }
 
-  // A row comes in when a teacher's last lesson ends: read the band again then.
-  void _awaitNextArrival(TeacherHoursBand data)
+  // The band begins, then ends: read it again then, it may be confirmed.
+  void _awaitNextChange(TeacherHoursBand data)
   {
-    final int? next = data.nextArrival;
+    final int? next = data.nextChange;
 
     if (next == null || !isSameDate(data.date, _today))
     {
@@ -259,7 +262,7 @@ class _TeacherHoursTabState extends State<TeacherHoursTab> with DestinationRefre
     final DateTime due = DateTime(now.year, now.month, now.day, next ~/ 60, next % 60, 5);
     final Duration wait = due.difference(now);
 
-    _arrival = Timer(wait.isNegative ? const Duration(seconds: 5) : wait, () => unawaited(_load()));
+    _change = Timer(wait.isNegative ? const Duration(seconds: 5) : wait, () => unawaited(_load()));
   }
 
   void _showDay(DateTime day)
@@ -309,8 +312,8 @@ class _TeacherHoursTabState extends State<TeacherHoursTab> with DestinationRefre
         // A load begun before this write would bring the band back as it was.
         _request++;
         setState(() => _data = data);
-        _arrival?.cancel();
-        _awaitNextArrival(data);
+        _change?.cancel();
+        _awaitNextChange(data);
       }
     }
     catch (error)
@@ -455,7 +458,7 @@ class _TeacherHoursTabState extends State<TeacherHoursTab> with DestinationRefre
         day: _day,
         band: _band,
         teachers: teachers,
-        present: {for (final row in data.rows) row.taxCode, ...data.waitingTaxCodes},
+        present: {for (final row in data.rows) row.taxCode},
       );
 
       if (added != null && mounted)
@@ -679,20 +682,6 @@ class _TeacherHoursTabState extends State<TeacherHoursTab> with DestinationRefre
     {
       return AppEmptyRoom(
         card: AppEmptyCard(icon: Icons.event_note_rounded, message: kNothingPlanned),
-        below: [_buildAddButton()],
-      );
-    }
-
-    final int? firstEnd = data.firstEnd;
-
-    if (data.status == TeacherHoursStatus.waiting)
-    {
-      return AppEmptyRoom(
-        card: AppEmptyCard(
-          icon: Icons.schedule_rounded,
-          message: kNoTeacherFinished,
-          detail: firstEnd == null ? null : firstFinishesAt(firstEnd),
-        ),
         below: [_buildAddButton()],
       );
     }

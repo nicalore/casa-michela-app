@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/language/app_language.dart';
@@ -19,7 +18,7 @@ import '../../../shared/widgets/dialog_components.dart';
 import '../../../shared/widgets/snackbar.dart';
 import '../../association/tabs/opening_hours/hours_date_field.dart';
 import '../../association/models/standard_tariffs_item.dart';
-import '../../association/tabs/tariffs/tariffs_strings.dart' show kWeekendColumn, tariffOffFor;
+import '../../association/tabs/tariffs/tariffs_strings.dart' show tariffOffFor;
 import '../edit/homework_tariffs.dart';
 import '../edit/widgets/person_chip_group_field.dart';
 import '../models/person_item.dart';
@@ -37,7 +36,6 @@ const double _dialogWidth = kPaymentDialogWidth;
 const double _settleWidth = kPaymentDialogWidth + 40;
 const double _gap = kPaymentDialogGap;
 const double _fieldGap = kPaymentFieldGap;
-const int _packageHoursDigits = kPackageHoursDigits;
 
 DateTime _today() => paymentToday();
 
@@ -240,7 +238,13 @@ Future<StudentPaymentsItem?> cancelPayment({
   final bool confirmed = await askPersonConfirmation(
     context,
     eyebrow: kPaymentEyebrow,
-    message: [TextSpan(text: cancelPaymentMessage(row))],
+    message: [
+      TextSpan(
+        text: row.isFee && row.withInsurance
+            ? cancelRenewalMessage(row)
+            : cancelPaymentMessage(row),
+      ),
+    ],
     confirmLabel: kConfirmCancelLabel,
     confirmIcon: Icons.undo_rounded,
     danger: true,
@@ -280,184 +284,83 @@ Future<StudentPaymentsItem?> cancelPayment({
   return null;
 }
 
-// ---------------------------------------------------------------- renew
+// ---------------------------------------------------------------- months to pay
 
-// The package or month running bought again; its figures start as the last ones and can change.
-Future<StudentPaymentsItem?> showRenewDialog({
-  required BuildContext context,
-  required PersonItem person,
-  required StudentPaymentsItem payments,
-})
+// Months to pay, each with what was done in it, and their total.
+class _MonthFees extends StatelessWidget
 {
-  return _show(context, 'Renewal', _RenewDialog(person: person, payments: payments));
-}
-
-class _RenewDialog extends StatefulWidget
-{
-  final PersonItem person;
   final StudentPaymentsItem payments;
+  final List<DateTime> months;
+  final Set<DateTime> ticked;
+  final int? price;
+  final ValueChanged<DateTime> onToggle;
 
-  const _RenewDialog({required this.person, required this.payments});
+  const _MonthFees({required this.payments, required this.months, required this.ticked, required this.price, required this.onToggle});
 
-  @override
-  State<_RenewDialog> createState() => _RenewDialogState();
-}
-
-class _RenewDialogState extends State<_RenewDialog>
-{
-  late final StudentTariffItem _tariff = widget.payments.tariff!;
-  late final _Conditions _conditions = _Conditions(
-    hours: _tariff.packageHours?.toString() ?? '',
-    amount: formatAmount(_tariff.amountCents),
-  );
-  late final _PaymentInput _payment = _PaymentInput(widget.payments);
-  final PartialPayment _partial = PartialPayment();
-  final DateTime _today0 = _today();
-
-  bool _saving = false;
-
-  bool get _package => _tariff.isPackage;
-
-  // The price written, null while not valid.
-  int? get _price
-  {
-    final int? cents = parseAmountCents(_conditions.amount.text);
-
-    return cents == null || cents <= 0 ? null : cents;
-  }
-
-  // The month bought: this one, or the next when this one is paid.
-  DateTime get _month
-  {
-    final DateTime month = _monthOf(_today0);
-
-    return widget.payments.monthPaid(_today0) ? _nextMonth(month) : month;
-  }
-
-  @override
-  void dispose()
-  {
-    _conditions.dispose();
-    _payment.dispose();
-    _partial.dispose();
-    super.dispose();
-  }
-
-  Widget _when()
-  {
-    final StudentPaymentsItem payments = widget.payments;
-
-    if (_package)
-    {
-      final PackageStatusItem? package = payments.package;
-
-      if (package != null && package.running)
-      {
-        return _WhenBox(title: kAtPackageEnd, note: stillLeft(package.leftMinutes), later: true);
-      }
-
-      final List<LessonPartItem> over = [
-        for (final LessonPartItem part in payments.line('OVER_PACKAGE')?.parts ?? const <LessonPartItem>[])
-          if (part.current) part,
-      ];
-
-      return _WhenBox(
-        title: startsFromDay(over.isEmpty ? _today0 : over.first.day),
-        later: false,
-        cover: over.isEmpty
-            ? null
-            : overPackageTakenNow(over.fold(0, (sum, part) => sum + part.minutes), over.first.day),
-      );
-    }
-
-    if (payments.monthPaid(_today0))
-    {
-      return _WhenBox(title: startsFromMonth(_month), later: true);
-    }
-
-    final int covered = payments
-            .line('OVER_FEE')
-            ?.minutesWhere((part) => part.current && _sameMonth(part.day, _today0)) ??
-        0;
-
-    return _WhenBox(
-      title: startsFromMonth(_month),
-      later: false,
-      cover: covered > 0 ? coveredByFee(covered) : null,
-    );
-  }
-
-  Future<void> _save() async
-  {
-    final (int, int?)? conditions = _conditions.read(package: _package);
-    final Map<String, dynamic>? payment = _payment.read();
-
-    setState(() {});
-
-    if (conditions == null || payment == null)
-    {
-      return;
-    }
-
-    final ({int? cents})? paid = _partial.read(context, conditions.$1);
-
-    if (paid == null)
-    {
-      return;
-    }
-
-    setState(() => _saving = true);
-
-    final StudentPaymentsItem? saved = await _send(
-      context,
-      () => ApiService().renewStudentTariff(
-        taxCode: widget.person.fiscalCode,
-        amountCents: conditions.$1,
-        packageHours: conditions.$2,
-        payment: payment,
-        paidCents: paid.cents,
-      ),
-    );
-
-    if (!mounted)
-    {
-      return;
-    }
-
-    if (saved == null)
-    {
-      setState(() => _saving = false);
-
-      return;
-    }
-
-    Navigator.of(context).pop(saved);
-  }
+  TextStyle _text(double size, FontWeight weight, Color color) =>
+      GoogleFonts.plusJakartaSans(fontSize: size, fontWeight: weight, color: color);
 
   @override
   Widget build(BuildContext context)
   {
-    return AppDialogStack(
-      eyebrow: _package ? kPackageEyebrow : kMonthlyEyebrow,
-      title: _package ? kRenewPackageTitle : kRenewMonthTitle,
-      maxWidth: _dialogWidth,
-      footer: _footer(kRenewLabel, Icons.autorenew_rounded, _saving, _save),
-      children: [
-        AppDialogPill(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _CurrentTariffBox(payments: widget.payments),
-              _when(),
-              const SizedBox(height: 4),
-              _ConditionFields(conditions: _conditions, kind: _tariff.kind, onChanged: () => setState(() {})),
-              PartialPaymentRows(input: _partial, total: _price, onChanged: () => setState(() {})),
-              _PaymentFields(input: _payment, title: kPaymentBlock, onChanged: () => setState(() {})),
-            ],
+    final int? price = this.price;
+    final String kind = payments.tariff!.isPackage ? 'OVER_PACKAGE' : 'OVER_FEE';
+
+    return Padding(
+      padding: const EdgeInsets.only(top: _fieldGap),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppFieldLabel(kWhichFeeLabel),
+          const SizedBox(height: 4),
+          for (final DateTime month in months)
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => onToggle(month),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 7),
+                child: Row(
+                  children: [
+                    AppCheckMark(selected: ticked.contains(month)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(monthTitle(month), style: _text(15, FontWeight.w700, AppTheme.trialOceanText)),
+                          Text(
+                            doneInMonth(
+                              payments.line(kind)?.minutesWhere((part) => !part.opening && _sameMonth(part.day, month)) ?? 0,
+                            ),
+                            style: _text(13, FontWeight.w500, AppTheme.trialMutedText),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      price == null ? '—' : formatAmount(price),
+                      style: _text(15, FontWeight.w800, ticked.contains(month) ? AppTheme.modifiedAccent : AppTheme.trialMutedText),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (months.length > 1)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Row(
+              children: [
+                const SizedBox(width: AppCheckMark.size + 12),
+                Expanded(child: Text(kSettleTotal, style: _text(15.5, FontWeight.w800, AppTheme.trialOceanText))),
+                Text(
+                  price == null ? '—' : formatAmount(price * ticked.length),
+                  style: _text(16.5, FontWeight.w800, AppTheme.modifiedAccent),
+                ),
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -511,6 +414,29 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
   bool _paid = true;
 
   bool _saving = false;
+
+  // A package that ended, towards the fee: each month picked by itself.
+  final Set<DateTime> _switched = {};
+
+  bool get _choosesMonth => _tariff.isPackage && !_packageRunning && _kind == 'MONTHLY' && _over.isNotEmpty;
+
+  List<LessonPartItem> get _over =>
+      widget.payments.line(_tariff.isPackage ? 'OVER_PACKAGE' : 'OVER_FEE')?.parts ?? const [];
+
+  static List<DateTime> _monthsOf(Iterable<LessonPartItem> parts) =>
+      {for (final part in parts) _monthOf(part.day)}.toList()..sort();
+
+  static int _sum(Iterable<LessonPartItem> parts) => parts.fold(0, (sum, part) => sum + part.minutes);
+
+  // Those with lessons since the package ended, and this one: the next waits for them. Hours owed before the
+  // accounts start name no month.
+  List<DateTime> get _feeMonths =>
+      {..._monthsOf(_over.where((part) => !part.opening)), _monthOf(_today0)}.toList()..sort();
+
+  Set<DateTime> get _bought => {
+    for (final month in _feeMonths)
+      if (!_switched.contains(month)) month,
+  };
 
   List<String> get _options => [
         for (final String label in kTariffChoices)
@@ -604,6 +530,39 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
       return null;
     }
 
+    if (_over.isNotEmpty && !_packageRunning)
+    {
+      final int? rate = _price;
+
+      if (kind == 'PACKAGE')
+      {
+        return (text: overTakenByPackage(_over), takes: true);
+      }
+
+      if (kind == 'HOURLY')
+      {
+        return (
+          text: overDueByHour(_over, rate == null ? null : settleHourCents(_sum(_over), rate)),
+          takes: true,
+        );
+      }
+
+      if (_choosesMonth)
+      {
+        final List<LessonPartItem> before = [
+          for (final part in _over)
+            if (part.opening || !_bought.contains(_monthOf(part.day))) part,
+        ];
+
+        return before.isEmpty
+            ? null
+            : (
+                text: overDueByHour(before, before.fold<int>(0, (sum, part) => sum + part.cents)),
+                takes: true,
+              );
+      }
+    }
+
     if (_tariff.isHourly && kind == 'PACKAGE')
     {
       final DateTime? day = _pickedDay;
@@ -612,47 +571,21 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
       return before > 0 ? (text: doneBeforeToSettle(before), takes: false) : null;
     }
 
-    if (_tariff.isMonthly)
-    {
-      if (!_thisMonth || _monthPaid)
-      {
-        return null;
-      }
-
-      final int done = _minutes('OVER_FEE', (part) => part.current && _sameMonth(part.day, month));
-
-      if (done == 0)
-      {
-        return null;
-      }
-
-      return kind == 'PACKAGE' ? (text: kDoneTakenByPackage, takes: true) : (text: kDoneStillToSettle, takes: false);
-    }
-
-    // From hours or from a package that ended: those hours stay apart.
-    final String line = _tariff.isHourly ? 'HOURLY' : 'OVER_PACKAGE';
-
-    if (_packageRunning)
+    if (!_tariff.isHourly)
     {
       return null;
     }
 
-    if (kind == 'HOURLY')
-    {
-      final int over = _minutes(line, (_) => true);
-
-      return over > 0 ? (text: doneBeforeToSettle(over), takes: false) : null;
-    }
-
+    // From hours to a fee: those of its month are the fee's, the others stay due.
     if (_thisMonth)
     {
-      final int covered = _minutes(line, (part) => _sameMonth(part.day, month));
+      final int covered = _minutes('HOURLY', (part) => _sameMonth(part.day, month));
 
       return covered > 0 ? (text: coveredByFee(covered), takes: true) : null;
     }
 
-    final int left = _minutes(line, (_) => true);
-    final bool allThisMonth = _minutes(line, (part) => _sameMonth(part.day, month)) == left;
+    final int left = _minutes('HOURLY', (_) => true);
+    final bool allThisMonth = _minutes('HOURLY', (part) => _sameMonth(part.day, month)) == left;
 
     if (left == 0)
     {
@@ -683,9 +616,21 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
       return _WhenBox(title: kAtAheadEnd, note: stillLeft(ahead.leftMinutes), later: true);
     }
 
+    // Every hour past the fee goes to the new tariff: it starts with the first of them.
+    if (_tariff.isMonthly && _over.isNotEmpty)
+    {
+      return _WhenBox(title: startsFromDay(_over.first.day), later: false);
+    }
+
     if (_monthPaid)
     {
       return _WhenBox(title: startsFromMonth(_month), later: true);
+    }
+
+    // None ticked: every hour by the hour, the fee from the next month on.
+    if (_choosesMonth)
+    {
+      return _bought.isEmpty ? _WhenBox(title: startsFromMonth(_nextMonth(_monthOf(_today0))), later: true) : null;
     }
 
     if (_byMonth)
@@ -727,8 +672,8 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
       );
     }
 
-    // A package that ended, towards hours: from today.
-    return _WhenBox(title: startsFromDay(_today0), later: false);
+    // A package that ended, towards hours: from the first lesson past it.
+    return _WhenBox(title: startsFromDay(_over.isEmpty ? _today0 : _over.first.day), later: false);
   }
 
   String? get _paymentTitle
@@ -736,6 +681,8 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
     return switch (_kind)
     {
       'PACKAGE' => kPackagePaymentBlock,
+      'MONTHLY' when _choosesMonth && _bought.isEmpty => null,
+      'MONTHLY' when _choosesMonth => kPaymentBlock,
       'MONTHLY' => _packageRunning || _ahead != null ? kFirstFeePaymentBlock : feePaymentBlock(_month),
       _ => null,
     };
@@ -761,7 +708,7 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
     }
 
     final (int, int?)? conditions = _conditions.read(package: kind == 'PACKAGE');
-    final bool paid = kind != 'HOURLY' && _paid;
+    final bool paid = _paymentTitle != null && _paid;
     final Map<String, dynamic>? payment = paid ? _payment.read() : null;
     final bool askDay = _tariff.isHourly && kind == 'PACKAGE' && _ahead == null;
     final DateTime? day = askDay ? _pickedDay : null;
@@ -792,14 +739,32 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
 
     if (conditions == null || (paid && payment == null) || _dayError != null)
     {
+      showFirstFieldError(context);
+
       return;
     }
 
-    // A package or a fee bought with the change may be paid in part.
-    final ({int? cents})? part = paid ? _partial.read(context, conditions.$1) : (cents: null);
+    // A package or the fees bought with the change may be paid in part.
+    final List<DateTime> months = _choosesMonth ? (_bought.toList()..sort()) : const [];
+    final int total = conditions.$1 * (_choosesMonth ? months.length : 1);
+    final ({int? cents})? part = paid ? _partial.read(context, total) : (cents: null);
 
     if (part == null)
     {
+      return;
+    }
+
+    // The oldest month first: one without a cent is not bought.
+    final int? cents = part.cents;
+    final List<String> left = [
+      for (final (index, month) in months.indexed)
+        if (cents != null && cents <= conditions.$1 * index) firstPaymentWords(package: false, month: month),
+    ];
+
+    if (left.isNotEmpty)
+    {
+      CustomSnackBar.show(context: context, message: notCoveredMessage(left), isError: true);
+
       return;
     }
 
@@ -813,7 +778,8 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
         amountCents: conditions.$1,
         packageHours: conditions.$2,
         startsOn: day,
-        nextMonth: _byMonth && !_thisMonth,
+        nextMonth: _byMonth && !_choosesMonth && !_thisMonth,
+        months: _choosesMonth ? months : null,
         payment: payment,
         paidCents: part.cents,
       ),
@@ -867,16 +833,26 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
                 const SizedBox(height: 4),
                 _ConditionFields(conditions: _conditions, kind: kind, onChanged: () => setState(() {})),
               ],
-              ?start,
+              if (!_choosesMonth) ?start,
+              if (_choosesMonth)
+                _MonthFees(
+                  payments: widget.payments,
+                  months: _feeMonths,
+                  ticked: _bought,
+                  price: _price,
+                  onToggle: (month) => setState(() => _switched.remove(month) || _switched.add(month)),
+                ),
+              // Under the list: ticking never moves it.
+              if (_choosesMonth) ?start,
               if (note != null) note.takes ? PaymentCoverNote(note.text) : _Note(note.text),
               if (paymentTitle != null)
                 ...paidOrNotBlock(
                   title: paymentTitle,
-                  fee: kind == 'MONTHLY',
+                  fee: kind == 'MONTHLY' && !_choosesMonth,
                   paid: _paid,
                   onPaid: (value) => setState(() => _paid = value),
                   partial: _partial,
-                  total: _price,
+                  total: _choosesMonth && _price != null ? _price! * _bought.length : _price,
                   payment: _payment,
                   onChanged: () => setState(() {}),
                 ),
@@ -1707,293 +1683,6 @@ class _SettleDialogState extends State<_SettleDialog>
   }
 }
 
-// ---------------------------------------------------------------- hours paid ahead
-
-// Lessons by the hour under an hourly tariff, online at the weekend under any; added to any still left,
-// lessons draw on them before anything is due.
-Future<StudentPaymentsItem?> showPayAheadDialog({
-  required BuildContext context,
-  required PersonItem person,
-  required StudentPaymentsItem payments,
-})
-{
-  return _show(context, 'Hours paid ahead', _PayAheadDialog(person: person, payments: payments));
-}
-
-typedef _MinutesField = QuarterMinutesField;
-
-class _PayAheadDialog extends StatefulWidget
-{
-  final PersonItem person;
-  final StudentPaymentsItem payments;
-
-  const _PayAheadDialog({required this.person, required this.payments});
-
-  @override
-  State<_PayAheadDialog> createState() => _PayAheadDialogState();
-}
-
-class _PayAheadDialogState extends State<_PayAheadDialog>
-{
-  late final StudentTariffItem _tariff = widget.payments.tariff!;
-  final TextEditingController _hours = TextEditingController();
-  late final _Conditions _rate = _Conditions(amount: formatAmount(_tariff.amountCents));
-  late final TextEditingController _weekendRate = TextEditingController(
-    text: _weekendCents == null ? '' : formatAmount(_weekendCents!),
-  );
-  final TextEditingController _total = TextEditingController();
-  late final _PaymentInput _payment = _PaymentInput(widget.payments);
-  final PartialPayment _partial = PartialPayment();
-
-  // Online at the weekend: the only hours ahead outside an hourly tariff, and those left while a change waits.
-  late bool _weekend = !_tariff.isHourly || _hourlyOff != null;
-
-  int _minutes = 0;
-  String? _hoursError;
-  bool _saving = false;
-
-  int? get _weekendCents => widget.payments.weekendOnlineCents;
-
-  // A change waiting for the hours ahead to end: no more of them.
-  String? get _hourlyOff => widget.payments.queued == QueuedPayment.change
-      ? changeQueuedReason(widget.payments.queuedStartsOn, ahead: true)
-      : null;
-
-  String get _hourlyChoice => kWeekdaysChoice;
-
-  @override
-  void dispose()
-  {
-    _hours.dispose();
-    _rate.dispose();
-    _weekendRate.dispose();
-    _total.dispose();
-    _payment.dispose();
-    _partial.dispose();
-    super.dispose();
-  }
-
-  // Null while nothing is bought.
-  int? get _bought
-  {
-    final String text = _hours.text.trim();
-    final int? hours = text.isEmpty ? 0 : int.tryParse(text);
-
-    if (hours == null)
-    {
-      return null;
-    }
-
-    final int total = hours * 60 + _minutes;
-
-    return total > 0 ? total : null;
-  }
-
-  // What the hours cost as the server prices them, null while not valid.
-  int? get _price
-  {
-    final int? minutes = _bought;
-    final int? cents = _weekend ? _weekendCents : parseAmountCents(_rate.amount.text);
-
-    return minutes == null || cents == null || cents <= 0 ? null : settleHourCents(minutes, cents);
-  }
-
-  void _refresh()
-  {
-    final int? price = _price;
-
-    _total.text = price == null ? '' : formatAmount(price);
-  }
-
-  void _choose(String? choice)
-  {
-    if (choice == null)
-    {
-      return;
-    }
-
-    setState(()
-    {
-      _weekend = choice != _hourlyChoice;
-      _refresh();
-    });
-  }
-
-  Future<void> _save() async
-  {
-    final int? weekendCents = _weekendCents;
-    final (int, int?)? rate = _weekend ? (weekendCents == null ? null : (weekendCents, null)) : _rate.read(package: false);
-    final Map<String, dynamic>? payment = _payment.read();
-    final int? minutes = _bought;
-
-    _hoursError = minutes != null ? null : (_hours.text.trim().isEmpty ? kRequiredField : kInvalidNumber);
-
-    setState(() {});
-
-    if (rate == null || payment == null || minutes == null)
-    {
-      return;
-    }
-
-    final ({int? cents})? paid = _partial.read(context, _price ?? 0);
-
-    if (paid == null)
-    {
-      return;
-    }
-
-    setState(() => _saving = true);
-
-    final StudentPaymentsItem? saved = await _send(
-      context,
-      () => ApiService().payStudentHoursAhead(
-        taxCode: widget.person.fiscalCode,
-        minutes: minutes,
-        centsPerHour: rate.$1,
-        payment: payment,
-        weekendOnline: _weekend,
-        paidCents: paid.cents,
-      ),
-    );
-
-    if (!mounted)
-    {
-      return;
-    }
-
-    if (saved == null)
-    {
-      setState(() => _saving = false);
-
-      return;
-    }
-
-    Navigator.of(context).pop(saved);
-  }
-
-  // An hourly tariff chooses which hours; the others pay online at the weekend alone.
-  List<Widget> _kind()
-  {
-    final String? hourlyOff = _hourlyOff;
-
-    if (!_tariff.isHourly)
-    {
-      return [PaymentFactBox(eyebrow: kAheadKindLabel, text: kWeekendColumn)];
-    }
-
-    return [
-      _CurrentTariffBox(payments: widget.payments),
-      const SizedBox(height: _gap),
-      PersonChipGroupField(
-        label: kAheadKindLabel,
-        options: [_hourlyChoice, kWeekendColumn],
-        struck: {_hourlyChoice: ?hourlyOff},
-        value: _weekend ? kWeekendColumn : _hourlyChoice,
-        onChanged: _choose,
-      ),
-    ];
-  }
-
-  @override
-  Widget build(BuildContext context)
-  {
-    final AheadStatusItem? ahead = _weekend ? widget.payments.weekendAhead : widget.payments.ahead;
-    final int unsettled = widget.payments.line(_weekend ? 'WEEKEND_ONLINE' : 'HOURLY')?.minutes ?? 0;
-
-    return AppDialogStack(
-      eyebrow: kPaymentEyebrow,
-      title: kPayAheadTitle,
-      maxWidth: _dialogWidth,
-      footer: _footer(kPayLabel, Icons.payments_outlined, _saving, _save),
-      children: [
-        AppDialogPill(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ..._kind(),
-              if (ahead != null) _WhenBox(title: kAtAheadEnd, note: stillLeft(ahead.leftMinutes), later: true),
-              const SizedBox(height: 4),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: AppTextField(
-                      controller: _hours,
-                      label: kAheadHoursLabel,
-                      hintText: kAheadHoursHint,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      maxLength: _packageHoursDigits,
-                      errorText: _hoursError,
-                      onChanged: (_)
-                      {
-                        _hoursError = null;
-                        setState(_refresh);
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: _fieldGap),
-                  Expanded(
-                    child: _MinutesField(
-                      value: _minutes,
-                      onChanged: (minutes) => setState(()
-                      {
-                        _minutes = minutes;
-                        _hoursError = null;
-                        _refresh();
-                      }),
-                    ),
-                  ),
-                ],
-              ),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Online at the weekend keeps its own rate.
-                  Expanded(
-                    child: _weekend
-                        ? AppTextField(
-                            controller: _weekendRate,
-                            label: kHourlyCostLabel,
-                            hintText: '',
-                            enabled: false,
-                          )
-                        : AppTextField(
-                            controller: _rate.amount,
-                            label: kHourlyCostLabel,
-                            hintText: tr('Es. 10,00', 'E.g. 10.00'),
-                            keyboardType: TextInputType.number,
-                            errorText: _rate.amountError,
-                            onChanged: (_)
-                            {
-                              _rate.amountError = null;
-                              setState(_refresh);
-                            },
-                          ),
-                  ),
-                  const SizedBox(width: _fieldGap),
-                  Expanded(
-                    child: AppTextField(
-                      controller: _total,
-                      label: kAmountLabel,
-                      hintText: '',
-                      enabled: false,
-                    ),
-                  ),
-                ],
-              ),
-              if (unsettled > 0) PaymentCoverNote(doneTakenByAhead(unsettled)),
-              PartialPaymentRows(input: _partial, total: _price, onChanged: () => setState(() {})),
-              _PaymentFields(input: _payment, title: kPaymentBlock, onChanged: () => setState(() {})),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 // ---------------------------------------------------------------- back to collaborating
 
 // What changing now throws away, so it is read before «RIATTIVA».
@@ -2506,9 +2195,11 @@ class _ReturnDialogState extends State<_ReturnDialog>
 
     if (kind == 'PACKAGE')
     {
+      // Out of the collaborators the hours past the package are due by the hour: back, it takes them.
       final List<LessonPartItem> over = [
-        for (final LessonPartItem part in _payments.line('OVER_PACKAGE')?.parts ?? const <LessonPartItem>[])
-          if (part.current) part,
+        for (final String line in const ['OVER_PACKAGE', 'HOURLY'])
+          for (final LessonPartItem part in _payments.line(line)?.parts ?? const <LessonPartItem>[])
+            if (part.current) part,
       ];
 
       if (!_sameKind || over.isEmpty)
@@ -2519,7 +2210,7 @@ class _ReturnDialogState extends State<_ReturnDialog>
       return _WhenBox(
         title: startsFromDay(over.first.day),
         later: false,
-        cover: overPackageTakenNow(over.fold(0, (sum, part) => sum + part.minutes), over.first.day),
+        cover: overPackageTakenAtOnce(over.fold(0, (sum, part) => sum + part.minutes)),
       );
     }
 

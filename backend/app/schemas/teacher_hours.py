@@ -37,11 +37,9 @@ class TeacherHoursBandResponse(BaseModel):
     band: str
     status: Literal["EMPTY", "WAITING", "LIVE", "READY", "CONFIRMED"]
     rows: list[TeacherHoursRowResponse]
-    waiting: list[str]
-    waiting_tax_codes: list[str]
-    first_end: time | None
     last_end: time | None
-    next_arrival: time | None
+    lessons_over: bool
+    next_change: time | None
     reopened: bool
 
 

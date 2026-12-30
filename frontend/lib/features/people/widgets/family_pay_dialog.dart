@@ -383,15 +383,14 @@ class _FamilyPayDialogState extends State<_FamilyPayDialog>
     );
   }
 
-  Widget _renewalRow(FamilyRenewal renewal)
+  Widget _renewalRow(FamilyRenewal renewal, {required bool ticked, required VoidCallback onTap})
   {
-    final bool ticked = _choice.renewalTicked;
     final String? note = renewal.note;
     final String? when = renewal.when;
     final String? cover = renewal.coverNote;
 
     return _tickRow(
-      onTap: () => setState(() => _choice.renewalTicked = !ticked),
+      onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 9, horizontal: _tickInset),
         child: Row(
@@ -404,7 +403,7 @@ class _FamilyPayDialogState extends State<_FamilyPayDialog>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(renewal.title, style: _text(15.5, FontWeight.w700, AppTheme.trialOceanText)),
-                  _under(renewal.detail),
+                  if (renewal.detail.isNotEmpty) _under(renewal.detail),
                   if (when != null)
                     _under(
                       note == null ? when : '$when (${note[0].toLowerCase()}${note.substring(1)})',
@@ -424,6 +423,12 @@ class _FamilyPayDialogState extends State<_FamilyPayDialog>
       ),
     );
   }
+
+  Widget _tariffRow(FamilyRenewal renewal) => _renewalRow(
+        renewal,
+        ticked: _choice.renewalTicked,
+        onTap: () => setState(() => _choice.renewalTicked = !_choice.renewalTicked),
+      );
 
   // Lessons by the hour at the tariff's rate, or [weekend] online at its own.
   Widget _aheadRow({bool weekend = false})
@@ -535,7 +540,19 @@ class _FamilyPayDialogState extends State<_FamilyPayDialog>
     );
     final FamilyRenewal? renewal = _choice.renewal;
     final List<SettleItem> items = _choice.items;
-    final bool others = renewal != null || _choice.ahead || _choice.weekendAhead;
+    // The tariff to renew now: a block of its own, on top.
+    final bool due = widget.payments.state == PaymentState.renew;
+    final List<Widget> dues = [
+      if (due)
+        for (final (i, fee) in _choice.pastFees.indexed)
+          _renewalRow(
+            fee,
+            ticked: _choice.pastTicked.contains(i),
+            onTap: () => setState(() => _choice.pastTicked.remove(i) || _choice.pastTicked.add(i)),
+          ),
+      if (due && renewal != null) _tariffRow(renewal),
+    ];
+    final bool others = (renewal != null && !due) || _choice.ahead || _choice.weekendAhead;
 
     return AppDialogStack(
       eyebrow: kPaymentEyebrow,
@@ -566,6 +583,16 @@ class _FamilyPayDialogState extends State<_FamilyPayDialog>
                 Text(kRenewalBlock.toUpperCase(), style: eyebrow),
                 const SizedBox(height: 6),
                 _enrolmentRow(enrolment),
+                if (items.isNotEmpty || others) ...[
+                  const SizedBox(height: 6),
+                  Divider(height: 1, thickness: 1.5, color: _rule),
+                  const SizedBox(height: 18),
+                ],
+              ],
+              if (dues.isNotEmpty) ...[
+                Text(kRenewalDueBlock.toUpperCase(), style: eyebrow),
+                const SizedBox(height: 6),
+                ...dues,
                 if (items.isNotEmpty || others) ...[
                   const SizedBox(height: 6),
                   Divider(height: 1, thickness: 1.5, color: _rule),
@@ -604,7 +631,7 @@ class _FamilyPayDialogState extends State<_FamilyPayDialog>
                     children: [
                       Text(kOtherPayments.toUpperCase(), style: eyebrow),
                       const SizedBox(height: 6),
-                      if (renewal != null) _renewalRow(renewal),
+                      if (renewal != null && !due) _tariffRow(renewal),
                       if (_choice.ahead) _aheadRow(),
                       if (_choice.weekendAhead) _aheadRow(weekend: true),
                     ],

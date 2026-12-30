@@ -73,16 +73,6 @@ _NOT_IN_BAND_ERRORS: Final[dict[GenderEnum, Bilingual]] = {
         "The teacher is not in this time slot's summary.",
     ),
 }
-_NOT_ARRIVED_ERRORS: Final[dict[GenderEnum, Bilingual]] = {
-    GenderEnum.M: Bilingual(
-        "Le ore del docente si correggono quando finisce la sua ultima lezione.",
-        "The teacher's hours can be corrected once their last lesson ends.",
-    ),
-    GenderEnum.F: Bilingual(
-        "Le ore della docente si correggono quando finisce la sua ultima lezione.",
-        "The teacher's hours can be corrected once their last lesson ends.",
-    ),
-}
 _NOT_ENROLLED_ERRORS: Final[dict[GenderEnum, Bilingual]] = {
     GenderEnum.M: Bilingual(
         "In questo giorno non risulta iscritto.",
@@ -137,9 +127,9 @@ _VOLUNTEER_OUTSIDE_ERROR: Final[Bilingual] = Bilingual(
 class BandStatus(StrEnum):
     # No lesson planned, nobody added.
     EMPTY = "EMPTY"
-    # Lessons planned, none over yet.
+    # Hours planned, none begun yet.
     WAITING = "WAITING"
-    # Some rows in, the last lesson still to end.
+    # Begun, the last lesson still to end.
     LIVE = "LIVE"
     # Every lesson over: it can be confirmed.
     READY = "READY"
@@ -190,14 +180,11 @@ class BandSummary:
     band: str
     status: BandStatus
     rows: list[HoursRow]
-    # Teachers whose last lesson is still to end, named.
-    waiting: list[str]
-    # The same, for whoever adds a teacher: they cannot be added twice.
-    waiting_tax_codes: list[str]
-    first_end: int | None
     last_end: int | None
-    # Today only: when the next row comes in.
-    next_arrival: int | None
+    # A lesson is over at least: there is something to look at.
+    lessons_over: bool
+    # Today only: when the status changes by itself.
+    next_change: int | None
     reopened: bool
 
 
@@ -243,8 +230,53 @@ def _minute_of(moment: datetime) -> int:
     return moment.hour * 60 + moment.minute
 
 
-def _arrived(day: date, end: int, now: datetime) -> bool:
-    return day < now.date() or (day == now.date() and end <= _minute_of(now))
+def _passed(day: date, minute: int, now: datetime) -> bool:
+    return day < now.date() or (day == now.date() and minute <= _minute_of(now))
+
+
+# Where a band stands by the clock.
+@dataclass(frozen=True)
+class BandTiming:
+    status: BandStatus
+    last_end: int | None
+    lessons_over: bool
+    next_change: int | None
+
+
+# From the calendar's lessons and the hours written by hand: none is confirmed
+# before it is over. `reopened` is None for a band never confirmed.
+def band_timing(
+    day: date,
+    now: datetime,
+    hours: Iterable[Span],
+    *,
+    has_rows: bool,
+    reopened: bool | None,
+) -> BandTiming:
+    spans = list(hours)
+    first_start = min((start for start, _ in spans), default=None)
+    last_end = max((end for _, end in spans), default=None)
+    next_change = None
+
+    if reopened is False:
+        state = BandStatus.CONFIRMED
+    elif not has_rows:
+        # Reopened and emptied, it still owes a confirmation: the old hours count
+        # until then.
+        state = BandStatus.EMPTY if reopened is None else BandStatus.READY
+    elif first_start is None or last_end is None or _passed(day, last_end, now):
+        state = BandStatus.READY
+    elif _passed(day, first_start, now):
+        state, next_change = BandStatus.LIVE, last_end
+    else:
+        state, next_change = BandStatus.WAITING, first_start
+
+    return BandTiming(
+        status=state,
+        last_end=last_end,
+        lessons_over=any(_passed(day, end, now) for _, end in spans),
+        next_change=next_change if day == now.date() else None,
+    )
 
 
 def _planned_of(rows: Sequence[CalendarRow]) -> tuple[str, list[Span]]:
@@ -284,6 +316,25 @@ async def _corrections(
     )
 
     return {row.teacher_tax_code: row for row in rows}
+
+
+# What of the volunteering written by hand falls inside the hours.
+def _volunteer_within(
+    correction: HoursCorrection,
+    work: Sequence[Span],
+) -> Span | None:
+    start, end = correction.volunteer_start, correction.volunteer_end
+
+    if start is None or end is None:
+        return None
+
+    for low, high in work:
+        clipped = (max(minutes_of(start), low), min(minutes_of(end), high))
+
+        if clipped[1] > clipped[0]:
+            return clipped
+
+    return None
 
 
 def _may_volunteer(timeline: TermsTimeline, day: date, mode: str) -> bool:
@@ -384,12 +435,8 @@ async def _row(
         proposed = pieces[0] if pieces else None
 
         if volunteer_set and correction is not None:
-            start, end = correction.volunteer_start, correction.volunteer_end
-            volunteer = (
-                None
-                if start is None or end is None
-                else (minutes_of(start), minutes_of(end))
-            )
+            # Written before the calendar moved, it may fall outside the hours.
+            volunteer = _volunteer_within(correction, work)
         else:
             volunteer = proposed
             rest = span_minutes(pieces[1:])
@@ -421,33 +468,6 @@ async def _row(
     )
 
 
-def _status(
-    confirmation: ConfirmedBand | None,
-    planned: bool,
-    rows: Sequence[HoursRow],
-    last_end: int | None,
-    day: date,
-    now: datetime,
-) -> BandStatus:
-    if confirmation is not None and not confirmation.reopened:
-        return BandStatus.CONFIRMED
-
-    # Reopened and emptied, it still owes a confirmation: until then pay keeps the old hours.
-    if confirmation is not None and not rows:
-        return BandStatus.READY
-
-    if not planned and not rows:
-        return BandStatus.EMPTY
-
-    if not rows:
-        return BandStatus.WAITING
-
-    if last_end is not None and not _arrived(day, last_end, now):
-        return BandStatus.LIVE
-
-    return BandStatus.READY
-
-
 async def band_summary(
     db: AsyncSession,
     day: date,
@@ -465,27 +485,16 @@ async def band_summary(
     }
     confirmation = await db.get(ConfirmedBand, (day, band))
 
-    arrivals = {
-        tax_code: max(minutes_of(row[5]) for row in rows)
-        for tax_code, rows in calendar.items()
-    }
     added = [
         tax_code
         for tax_code, correction in corrections.items()
         if correction.added and tax_code not in calendar
     ]
 
-    shown = [
-        tax_code
-        for tax_code, end in arrivals.items()
-        if _arrived(day, end, now)
-        or (confirmation is not None and not confirmation.reopened)
-    ]
-
     is_confirmed = confirmation is not None and not confirmation.reopened
     stored = await _confirmed_spans(db, day, band) if is_confirmed else {}
     # Whoever was confirmed and no longer shows from the calendar is still paid.
-    kept = [tax_code for tax_code in stored if tax_code not in {*shown, *added}]
+    kept = [tax_code for tax_code in stored if tax_code not in {*calendar, *added}]
     names = await _names(db, [*calendar, *added, *kept])
 
     rows = [
@@ -499,33 +508,32 @@ async def band_summary(
             band,
             stored.get(tax_code, (PRESENCE, [])) if is_confirmed else None,
         )
-        for tax_code in [*shown, *added, *kept]
+        for tax_code in [*calendar, *added, *kept]
     ]
 
-    # Hours written by hand count too: none is confirmed before it is over.
-    ends = [
-        *arrivals.values(),
-        *(max(end for _, end in row.work) for row in rows if row.work),
-    ]
-    still = [end for end in ends if not _arrived(day, end, now)]
-    last_end = max(ends, default=None)
+    timing = band_timing(
+        day,
+        now,
+        [
+            *(
+                (minutes_of(row[4]), minutes_of(row[5]))
+                for planned in calendar.values()
+                for row in planned
+            ),
+            *(span for row in rows for span in row.work),
+        ],
+        has_rows=bool(rows),
+        reopened=None if confirmation is None else confirmation.reopened,
+    )
 
     return BandSummary(
         day=day,
         band=band,
-        status=_status(confirmation, bool(calendar), rows, last_end, day, now),
+        status=timing.status,
         rows=rows,
-        waiting=sorted(
-            " ".join(names.get(tax_code, ("", ""))).strip()
-            for tax_code, end in arrivals.items()
-            if tax_code not in shown
-        ),
-        waiting_tax_codes=sorted(
-            tax_code for tax_code in arrivals if tax_code not in shown
-        ),
-        first_end=min(arrivals.values()) if arrivals else None,
-        last_end=last_end,
-        next_arrival=min(still) if still and day == now.date() else None,
+        last_end=timing.last_end,
+        lessons_over=timing.lessons_over,
+        next_change=timing.next_change,
         reopened=confirmation is not None and confirmation.reopened,
     )
 
@@ -612,14 +620,17 @@ async def _band_work(
         return (await _confirmed_spans(db, day, band)).get(tax_code, (PRESENCE, []))[1]
 
     correction = await db.get(HoursCorrection, (day, band, tax_code))
+    planned_rows = (await band_rows(db, day, band)).get(tax_code)
+
+    # Taken out of the calendar after being corrected: no longer in the band.
+    if not planned_rows and (correction is None or not correction.added):
+        return []
 
     if correction is not None and correction.absent:
         return []
 
     if correction is not None and correction.work is not None:
         return _load(correction.work)
-
-    planned_rows = (await band_rows(db, day, band)).get(tax_code)
 
     return _planned_of(planned_rows)[1] if planned_rows else []
 
@@ -656,20 +667,8 @@ def _set_volunteer(correction: HoursCorrection, volunteer: Span | None) -> None:
 
 # New hours keep what of the volunteering still falls inside them.
 def _clamp_volunteer(correction: HoursCorrection, work: Sequence[Span]) -> None:
-    start, end = correction.volunteer_start, correction.volunteer_end
-
-    if not correction.volunteer_set or start is None or end is None:
-        return
-
-    for low, high in work:
-        clipped = (max(minutes_of(start), low), min(minutes_of(end), high))
-
-        if clipped[1] > clipped[0]:
-            _set_volunteer(correction, clipped)
-
-            return
-
-    _set_volunteer(correction, None)
+    if correction.volunteer_set:
+        _set_volunteer(correction, _volunteer_within(correction, work))
 
 
 async def update_row(
@@ -677,7 +676,6 @@ async def update_row(
     day: date,
     band: str,
     tax_code: str,
-    now: datetime,
     *,
     work: Sequence[Span] | _Unset = UNSET,
     volunteer: Span | None | _Unset = UNSET,
@@ -692,11 +690,6 @@ async def update_row(
 
     if planned_rows is not None:
         mode, planned = _planned_of(planned_rows)
-
-        if not _arrived(day, max(end for _, end in planned), now):
-            gender = await PersonRepository(db).gender(tax_code)
-
-            raise _conflict(_NOT_ARRIVED_ERRORS[gender].for_request())
 
         if correction is None:
             correction = HoursCorrection(
@@ -777,9 +770,10 @@ async def add_row(
 
         raise _conflict(_NOT_ENROLLED_ERRORS[gender].for_request())
 
-    if tax_code in await band_rows(db, day, band) or await db.get(
-        HoursCorrection,
-        (day, band, tax_code),
+    left = await db.get(HoursCorrection, (day, band, tax_code))
+
+    if tax_code in await band_rows(db, day, band) or (
+        left is not None and left.added
     ):
         gender = await PersonRepository(db).gender(tax_code)
 
@@ -787,6 +781,12 @@ async def add_row(
 
     ordered = _check_work(work)
     await _assert_apart_from_other_bands(db, day, band, tax_code, ordered)
+
+    # Corrected ahead, then taken out of the calendar: nothing of it stays.
+    if left is not None:
+        await db.delete(left)
+        await db.flush()
+
     correction = HoursCorrection(
         date=day,
         band=band,

@@ -243,34 +243,6 @@ class _HoursSideScrollState extends State<HoursSideScroll>
   }
 }
 
-class HoursNote extends StatelessWidget
-{
-  final String text;
-
-  const HoursNote({super.key, required this.text});
-
-  @override
-  Widget build(BuildContext context)
-  {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(kHoursNameInset, 13, kHoursNameInset, 13),
-      decoration: BoxDecoration(border: Border(top: BorderSide(color: kHoursRowLine))),
-      child: Row(
-        children: [
-          Icon(Icons.schedule_rounded, size: 17, color: AppTheme.trialTurquoise),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              text,
-              style: GoogleFonts.plusJakartaSans(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppTheme.trialMutedText),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class HoursAddRow extends StatelessWidget
 {
   final String label;

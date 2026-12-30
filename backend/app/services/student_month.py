@@ -328,6 +328,7 @@ def _standing(ledger: _Ledger, day: date) -> Standing:
         ledger.spans,
         day,
         ledger.rates,
+        renews=not agreeing and is_enrolled_on(day, ledger.spans),
     )
 
     # A balance is owed from the part payment that left it until it is paid.

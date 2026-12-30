@@ -2792,24 +2792,6 @@ class ApiService
     return {for (final Object? taxCode in response.data as List<dynamic>) taxCode as String};
   }
 
-  // The package or month running, bought again: renewing is paying.
-  Future<StudentPaymentsItem> renewStudentTariff({
-    required String taxCode,
-    required int amountCents,
-    int? packageHours,
-    required Map<String, dynamic> payment,
-    int? paidCents,
-  })
-  {
-    return _postStudentPayments(taxCode, 'renewal', {
-      'amount_cents': amountCents,
-      'package_hours': packageHours,
-      'payment': payment,
-      // A part payment: the money received, the rest is a balance.
-      'paid_cents': paidCents,
-    });
-  }
-
   // January: the new year from 1 January, both fees paid whole.
   Future<StudentPaymentsItem> renewEnrolmentYear({
     required String taxCode,
@@ -2832,6 +2814,7 @@ class ApiService
     int? packageHours,
     DateTime? startsOn,
     bool nextMonth = false,
+    List<DateTime>? months,
     Map<String, dynamic>? payment,
     int? paidCents,
   })
@@ -2842,6 +2825,8 @@ class ApiService
       'package_hours': packageHours,
       'starts_on': startsOn == null ? null : formatDateOnly(startsOn),
       'next_month': nextMonth,
+      // A package used up, towards the fee: the months it is bought for, even none.
+      'months': ?months?.map(formatDateOnly).toList(),
       'payment': payment,
       'paid_cents': paidCents,
     });
@@ -2875,7 +2860,7 @@ class ApiService
     });
   }
 
-  // The settle window: lines of hours (the days ticked) and fees, paid on one day in one way.
+  // The payment window: what is owed, to renew or paid ahead, on one day in one way.
   // Each line carries the minutes shown: the server refuses one grown meanwhile.
   Future<StudentPaymentsItem> settleStudentItems({
     required String taxCode,
@@ -2884,10 +2869,27 @@ class ApiService
     required Map<String, dynamic> payment,
     List<int> balanceIds = const [],
     List<int> purchaseIds = const [],
+    ({int membershipCents, int insuranceCents})? annualRenewal,
+    ({int amountCents, int? packageHours, List<DateTime> months})? renewal,
+    ({int minutes, int centsPerHour})? ahead,
+    int? weekendAheadMinutes,
     int? paidCents,
   })
   {
     return _postStudentPayments(taxCode, 'settlements', {
+      if (annualRenewal != null)
+        'annual_renewal': {
+          'membership_cents': annualRenewal.membershipCents,
+          'insurance_cents': annualRenewal.insuranceCents,
+        },
+      if (renewal != null)
+        'renewal': {
+          'amount_cents': renewal.amountCents,
+          'package_hours': renewal.packageHours,
+          'months': [for (final month in renewal.months) formatDateOnly(month)],
+        },
+      if (ahead != null) 'ahead': {'minutes': ahead.minutes, 'cents_per_hour': ahead.centsPerHour},
+      'weekend_ahead_minutes': ?weekendAheadMinutes,
       'hours': [
         for (final line in hours)
           {
@@ -2912,7 +2914,7 @@ class ApiService
     return _deleteStudentPayments(taxCode, '$paymentId');
   }
 
-  // The fee is owed again.
+  // January's renewal, by either of its fees: both go, the year is to renew again.
   Future<StudentPaymentsItem> cancelMembershipFeePayment({required String taxCode, required int feeId})
   {
     return _deleteStudentPayments(taxCode, 'fees/$feeId/settlement');
@@ -2922,26 +2924,6 @@ class ApiService
   Future<StudentPaymentsItem> cancelBalancePayment({required String taxCode, required int balanceId})
   {
     return _deleteStudentPayments(taxCode, 'balances/$balanceId/settlement');
-  }
-
-  // Hourly tariff only: lessons draw on them before anything is due.
-  // [weekendOnline]: online hours at the weekend, at their own rate whatever is sent.
-  Future<StudentPaymentsItem> payStudentHoursAhead({
-    required String taxCode,
-    required int minutes,
-    required int centsPerHour,
-    required Map<String, dynamic> payment,
-    bool weekendOnline = false,
-    int? paidCents,
-  })
-  {
-    return _postStudentPayments(taxCode, 'ahead', {
-      'minutes': minutes,
-      'cents_per_hour': centsPerHour,
-      'weekend_online': weekendOnline,
-      'payment': payment,
-      'paid_cents': paidCents,
-    });
   }
 
   // A family's choice, priced by the server: Stripe's page to open and the payment to follow.

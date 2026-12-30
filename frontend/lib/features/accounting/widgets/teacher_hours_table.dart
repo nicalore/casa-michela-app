@@ -73,7 +73,6 @@ class TeacherHoursTable extends StatelessWidget
       {
         final _Columns columns = _Columns.of(context, constraints.maxWidth);
         final List<TeacherHoursRow> rows = band.rows;
-        final int? lastEnd = band.lastEnd;
 
         Widget line(TeacherHoursRow row, int index, HoursPart part)
         {
@@ -123,7 +122,6 @@ class TeacherHoursTable extends StatelessWidget
                 for (final (index, row) in rows.indexed) line(row, index, HoursPart.whole),
                 _Totals(rows: rows, columns: columns),
               ],
-              if (band.waiting.isNotEmpty && lastEnd != null) HoursNote(text: stillToCome(band.waiting, lastEnd)),
               if (editable) HoursAddRow(label: kAddTeacher, onTap: onAddTeacher),
             ],
           ),

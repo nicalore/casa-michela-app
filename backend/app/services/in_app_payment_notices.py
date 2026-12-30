@@ -71,14 +71,6 @@ _RENEWED_FEES: Final[dict[MembershipFeeKindEnum, Bilingual]] = {
 
 _HOURS: Final[dict[HoursKindEnum, Bilingual]] = {
     HoursKindEnum.HOURLY: Bilingual("le ore svolte", "the hours done"),
-    HoursKindEnum.OVER_PACKAGE: Bilingual(
-        "le ore oltre il pacchetto",
-        "the hours over the package",
-    ),
-    HoursKindEnum.OVER_FEE: Bilingual(
-        "le ore oltre la quota",
-        "the hours over the fee",
-    ),
     HoursKindEnum.WEEKEND_ONLINE: Bilingual(
         "le ore online nel weekend",
         "the online hours at the weekend",

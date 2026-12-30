@@ -67,11 +67,9 @@ def _band(summary: BandSummary) -> TeacherHoursBandResponse:
         band=summary.band,
         status=summary.status.value,
         rows=[_row(row) for row in summary.rows],
-        waiting=summary.waiting,
-        waiting_tax_codes=summary.waiting_tax_codes,
-        first_end=_time(summary.first_end),
         last_end=_time(summary.last_end),
-        next_arrival=_time(summary.next_arrival),
+        lessons_over=summary.lessons_over,
+        next_change=_time(summary.next_change),
         reopened=summary.reopened,
     )
 
@@ -107,7 +105,6 @@ async def update_row(
         day,
         band,
         tax_code.upper(),
-        now_in_rome(),
         work=(
             [_minutes(span) for span in payload.work]
             if "work" in sent and payload.work is not None

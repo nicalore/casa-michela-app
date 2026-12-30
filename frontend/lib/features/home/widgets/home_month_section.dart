@@ -266,7 +266,7 @@ HomeFigure _paymentFigure(PupilPaymentFiguresItem pay, HomeLink link)
           : figure(kind, kMonthPaid, cell: kFeePaidCell);
     }
 
-    return due > 0 ? owing(kind) : figure(kind, kFeeNotPaid, owed: pay.monthDue, cell: kFeeNotPaidCell);
+    return figure(kind, kFeeNotPaid, owed: pay.monthDue, cell: kFeeNotPaidCell);
   }
 
   if (pay.isPackage)
@@ -285,11 +285,6 @@ HomeFigure _paymentFigure(PupilPaymentFiguresItem pay, HomeLink link)
       return pay.packagePartPaid
           ? figure(label, kPackagePartPaid, owed: true, cell: kPackagePartPaidCell)
           : figure(label, hoursText(left), unit: leftWord(left), time: true);
-    }
-
-    if (due > 0)
-    {
-      return owing(label);
     }
 
     // Used up, or none bought yet.

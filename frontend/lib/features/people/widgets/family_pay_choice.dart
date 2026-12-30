@@ -16,10 +16,10 @@ class FamilyRenewal
   // Starting when the running package or the paid month ends.
   final bool later;
   final int cents;
+  // The month a fee is for; none for a package.
+  final DateTime? month;
 
-  // The line it pays for itself, and on which days: «Le ore non pagate verranno scalate immediatamente».
-  final String? covers;
-  final Set<DateTime> coveredDays;
+  // The hours done before it, which it takes.
   final String? coverNote;
 
   const FamilyRenewal({
@@ -29,13 +29,10 @@ class FamilyRenewal
     this.note,
     required this.later,
     required this.cents,
-    this.covers,
-    this.coveredDays = const {},
+    this.month,
     this.coverNote,
   });
 }
-
-DateTime _dayOf(DateTime day) => DateTime(day.year, day.month, day.day);
 
 // As the admin's renewal: a package or a month, never while the set-up waits or another is queued.
 FamilyRenewal? familyRenewalOf(StudentPaymentsItem payments)
@@ -62,7 +59,7 @@ FamilyRenewal? familyRenewalOf(StudentPaymentsItem payments)
     {
       return FamilyRenewal(
         title: kRenewPackageTitle,
-        detail: packageTitle(tariff.packageHours ?? 0),
+        detail: hoursCount(tariff.packageHours ?? 0),
         when: kAtPackageEnd,
         note: stillLeft(package.leftMinutes),
         later: true,
@@ -76,20 +73,24 @@ FamilyRenewal? familyRenewalOf(StudentPaymentsItem payments)
     ];
 
     return FamilyRenewal(
-      title: kRenewPackageTitle,
-      detail: packageTitle(tariff.packageHours ?? 0),
+      title: packageTitle(tariff.packageHours ?? 0),
+      detail: '',
       when: startsFromDay(over.isEmpty ? today : over.first.day),
       later: false,
       cents: tariff.amountCents,
-      covers: over.isEmpty ? null : 'OVER_PACKAGE',
-      coveredDays: {for (final part in over) _dayOf(part.day)},
-      coverNote: over.isEmpty ? null : kUnsettledTakenNow,
+      coverNote: over.isEmpty ? null : overPackageTakenAtOnce(over.fold(0, (sum, part) => sum + part.minutes)),
     );
   }
 
   final DateTime month = DateTime(today.year, today.month);
   final bool paid = payments.monthPaid(today);
   final DateTime bought = paid ? DateTime(month.year, month.month + 1) : month;
+
+  // The next month waits for those gone by.
+  if (paid && pastFeesOf(payments).isNotEmpty)
+  {
+    return null;
+  }
 
   // This month bought now: its hours over the fee are paid by it.
   final List<LessonPartItem> over = paid
@@ -101,22 +102,39 @@ FamilyRenewal? familyRenewalOf(StudentPaymentsItem payments)
   final int covered = over.fold(0, (sum, part) => sum + part.minutes);
 
   return FamilyRenewal(
-    title: kRenewMonthTitle,
-    detail: feeTitle(bought),
+    title: paid ? kRenewMonthTitle : feeTitle(bought),
+    detail: paid ? monthTitle(bought) : '',
     later: paid,
     cents: tariff.amountCents,
-    covers: over.isEmpty ? null : 'OVER_FEE',
-    coveredDays: {for (final part in over) _dayOf(part.day)},
-    coverNote: covered > 0 ? coveredByFee(covered) : null,
+    month: bought,
+    coverNote: covered > 0 ? doneIncluded(covered) : null,
   );
 }
 
-// Under «Da pagare» while renewing would take hours owed: the other way to pay them.
-String? renewInsteadLine(StudentPaymentsItem payments, {bool family = true})
+// Months gone by with lessons and no fee, each to be bought.
+List<FamilyRenewal> pastFeesOf(StudentPaymentsItem payments)
 {
-  final String? covers = payments.state == PaymentState.renew ? familyRenewalOf(payments)?.covers : null;
+  final DateTime today = paymentToday();
 
-  return covers == null ? null : insteadOfSettling(covers, paymentToday(), family: family);
+  if (payments.tariff?.isMonthly != true || payments.readOnly || payments.openingPending || payments.queued != null)
+  {
+    return const [];
+  }
+
+  return [
+    for (final DateTime month in monthsWithoutFee(payments))
+      if (month.isBefore(DateTime(today.year, today.month)))
+        FamilyRenewal(
+          title: feeTitle(month),
+          detail: '',
+          later: false,
+          cents: payments.tariff!.amountCents,
+          month: month,
+          coverNote: doneIncluded(
+            payments.line('OVER_FEE')!.minutesWhere((part) => part.day.year == month.year && part.day.month == month.month),
+          ),
+        ),
+  ];
 }
 
 // Hours paid ahead: an hourly tariff, nothing waiting.
@@ -142,18 +160,19 @@ bool familyPaysWeekendAhead(StudentPaymentsItem payments)
       !payments.openingPending;
 }
 
-// «PAGA» on the status card: anything owed, the year or the tariff to renew, or hours to pay ahead.
+// «PAGA», for a family and for an administrator: anything owed, the year or the tariff to renew, or hours to pay ahead.
 bool familyCanPay(StudentPaymentsItem payments)
 {
   return payments.renewal != null ||
       hasSomethingToSettle(payments) ||
       familyRenewalOf(payments) != null ||
+      pastFeesOf(payments).isNotEmpty ||
       familyPaysAhead(payments) ||
       familyPaysWeekendAhead(payments);
 }
 
 // What a family ticks before Stripe: owed items day by day, the renewal, hours ahead; the total as the server
-// would price it. A ticked renewal or hours ahead take the hours they pay for out of what is owed.
+// would price it. Hours ahead ticked take the hours they pay for out of what is owed.
 class FamilyPayChoice
 {
   final StudentPaymentsItem payments;
@@ -169,6 +188,9 @@ class FamilyPayChoice
   // January: both fees of the new year, one choice, ticked from the start.
   final AnnualRenewalItem? enrolment;
   bool enrolmentTicked;
+
+  late final List<FamilyRenewal> pastFees = pastFeesOf(payments);
+  late final Set<int> pastTicked = {for (var i = 0; i < pastFees.length; i++) i};
 
   // Back to this page from Stripe, when it is not the payments page.
   final String? returnPath;
@@ -223,7 +245,7 @@ class FamilyPayChoice
 
   bool get anything => enrolment != null || items.isNotEmpty || renewal != null || ahead || weekendAhead;
 
-  // Paid by the ticked renewal or hours ahead: not ticked, not counted, not touchable.
+  // Paid by the hours ahead ticked: not ticked, not counted, not touchable.
   bool covered(int item, int day)
   {
     final SettleItem settle = items[item];
@@ -235,12 +257,6 @@ class FamilyPayChoice
     }
 
     final DateTime date = settle.days[day].day;
-    final FamilyRenewal? renewal = this.renewal;
-
-    if (renewalTicked && renewal != null && renewal.covers == line.kind && renewal.coveredDays.contains(date))
-    {
-      return true;
-    }
 
     if (weekendAheadTicked && line.kind == 'WEEKEND_ONLINE' && _paidAhead(line.kind, weekendAheadMinutes).contains(date))
     {
@@ -300,6 +316,7 @@ class FamilyPayChoice
 
   int get total =>
       [for (var i = 0; i < items.length; i++) cents(i)].fold(0, (a, b) => a + b) +
+      [for (final i in pastTicked) pastFees[i].cents].fold<int>(0, (a, b) => a + b) +
       (renewalTicked && renewal != null ? renewal!.cents : 0) +
       (enrolmentTicked && enrolment != null ? enrolment!.cents : 0) +
       aheadCents +
@@ -315,6 +332,12 @@ class FamilyPayChoice
   // Hours ahead ticked with none written.
   bool get aheadWithoutHours => (aheadTicked && aheadMinutes == 0) || (weekendAheadTicked && weekendAheadMinutes == 0);
 
+  // The monthly fees ticked: months gone by, this one or the next.
+  List<DateTime> get _feeMonths => [
+    for (final i in pastTicked) pastFees[i].month!,
+    if (renewalTicked) ?renewal?.month,
+  ]..sort();
+
   // What the server prices and Stripe takes. [app]: back to the phone app's page, not the web app.
   Map<String, dynamic> payload({required bool app})
   {
@@ -328,7 +351,6 @@ class FamilyPayChoice
       final SettleItem item = items[i];
       final List<int> days = chosen(i).toList()..sort();
       final HoursLineItem? line = item.line;
-      final int? feeId = item.fee?.feeId;
       final int? balanceId = item.balance?.balanceId;
       final int? purchaseId = item.purchase?.paymentId;
 
@@ -345,9 +367,9 @@ class FamilyPayChoice
           'expected_minutes': line.minutes,
         });
       }
-      else if (feeId != null)
+      else if (item.fee != null)
       {
-        fees.add(feeId);
+        fees.addAll(item.feeIds);
       }
       else if (balanceId != null)
       {
@@ -365,7 +387,9 @@ class FamilyPayChoice
       // Always whole: families never pay in part.
       'balance_ids': balances,
       'purchase_ids': purchases,
-      'renewal': renewalTicked && renewal != null,
+      // A fee by its month, a package as it stands.
+      'renewal': renewalTicked && renewal != null && renewal!.month == null,
+      'renewal_months': [for (final month in _feeMonths) formatDateOnly(month)],
       'annual_renewal': enrolmentTicked && enrolment != null,
       'ahead_minutes': aheadCents > 0 ? aheadMinutes : null,
       'weekend_ahead_minutes': weekendAheadCents > 0 ? weekendAheadMinutes : null,

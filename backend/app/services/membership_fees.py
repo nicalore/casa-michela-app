@@ -10,10 +10,8 @@ from app.models.member import PaymentMethodEnum
 from app.models.membership_fee import MembershipFee, MembershipFeeKindEnum
 from app.schemas.membership_fees import WizardFeesData
 from app.schemas.student_payments import PaymentData
-from app.services.annual_renewal import window_year
 from app.services.bilingual import Bilingual
 from app.services.membership_window import lapse_day
-from app.services.payment_balances import balances_after, drop_balances
 
 FEES_NOW_ERROR: Final[Bilingual] = Bilingual(
     "Iscrizione e assicurazione si pagano subito e per intero.",
@@ -27,18 +25,13 @@ _FEE_PAID_ERROR: Final[Bilingual] = Bilingual(
     "Questa voce è già pagata.",
     "This fee is already paid.",
 )
-_FEE_NOT_PAID_ERROR: Final[Bilingual] = Bilingual(
-    "Questa voce non è pagata.",
-    "This fee is not paid.",
-)
 _PAID_IN_FUTURE_ERROR: Final[Bilingual] = Bilingual(
     "La data del pagamento è nel futuro.",
     "The payment date is in the future.",
 )
-_THIS_YEARS_FEE_ERROR: Final[Bilingual] = Bilingual(
-    "Le quote dell'anno in corso fanno parte dell'iscrizione: "
-    "il pagamento non si può revocare.",
-    "This year's fees are part of the enrolment: their payment cannot be revoked.",
+_TOGETHER_ERROR: Final[Bilingual] = Bilingual(
+    "Iscrizione e assicurazione si pagano insieme.",
+    "Enrolment and insurance are paid together.",
 )
 
 # The order the history and the wizard list them in.
@@ -121,6 +114,37 @@ async def _fee_of(db: AsyncSession, tax_code: str, fee_id: int) -> MembershipFee
     return fee
 
 
+async def owed_with(
+    db: AsyncSession,
+    tax_code: str,
+    fee_ids: Sequence[int],
+) -> list[int]:
+    """These fees and the others owed of their years."""
+    years = {(await _fee_of(db, tax_code, fee_id)).year for fee_id in fee_ids}
+
+    return [
+        *fee_ids,
+        *(
+            fee.id
+            for fee in await member_fees(db, tax_code)
+            if fee.paid_on is None and fee.year in years and fee.id not in fee_ids
+        ),
+    ]
+
+
+# The enrolment and the insurance of a year are owed, and paid, together.
+async def refuse_apart(
+    db: AsyncSession,
+    tax_code: str,
+    fee_ids: Sequence[int],
+) -> None:
+    if len(await owed_with(db, tax_code, fee_ids)) > len(fee_ids):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=_TOGETHER_ERROR.for_request(),
+        )
+
+
 async def settle_fee(
     db: AsyncSession,
     tax_code: str,
@@ -150,44 +174,6 @@ async def settle_fee(
         if data.payment_method == PaymentMethodEnum.OTHER
         else None
     )
-    await db.flush()
-
-    return fee
-
-
-# No one is enrolled without the year's fees paid: those stay paid, and so do the
-# last year's while January can still renew it.
-def refuse_revoking_this_year(fee: MembershipFee, today: date) -> None:
-    if fee.year == today.year or window_year(today) == fee.year + 1:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=_THIS_YEARS_FEE_ERROR.for_request(),
-        )
-
-
-# A fee of a past year paid by mistake: owed again.
-async def cancel_fee_payment(
-    db: AsyncSession,
-    tax_code: str,
-    fee_id: int,
-    today: date,
-) -> MembershipFee:
-    fee = await _fee_of(db, tax_code, fee_id)
-
-    if fee.paid_on is None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=_FEE_NOT_PAID_ERROR.for_request(),
-        )
-
-    refuse_revoking_this_year(fee, today)
-    await drop_balances(db, await balances_after(db, fee_id=fee.id))
-
-    fee.paid_on = None
-    fee.payment_method = None
-    fee.payment_method_other = None
-    fee.paid_cents = None
-    fee.online_payment_id = None
     await db.flush()
 
     return fee

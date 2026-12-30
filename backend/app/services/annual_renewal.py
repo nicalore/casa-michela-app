@@ -37,6 +37,12 @@ _FEES_RECORDED_ERROR: Final[Bilingual] = Bilingual(
     "Le quote del {year} sono già registrate.",
     "The {year} fees are already recorded.",
 )
+_NOT_REVOCABLE_ERROR: Final[Bilingual] = Bilingual(
+    "Iscrizione e assicurazione si possono revocare solo fino al 30 gennaio, "
+    "e solo se sono un rinnovo.",
+    "Enrolment and insurance can be revoked only until 30 January, and only when "
+    "they are a renewal.",
+)
 _PAID_IN_FUTURE_ERROR: Final[Bilingual] = Bilingual(
     "La data del pagamento è nel futuro.",
     "The payment date is in the future.",
@@ -157,6 +163,56 @@ def renewals_paid(
             found.append((membership, insurance))
 
     return found
+
+
+def revocable(
+    memberships: Sequence[Membership],
+    fees: Sequence[MembershipFee],
+    today: date,
+) -> tuple[MembershipFee, MembershipFee] | None:
+    """This January's renewal, revoked whole while January can renew it again."""
+    year = window_year(today)
+    kept = [
+        row for row in memberships if row.revocation == MembershipRevocationEnum.NO
+    ]
+
+    return next(
+        (pair for pair in renewals_paid(kept, fees) if pair[0].year == year),
+        None,
+    )
+
+
+def renewal_to_revoke(
+    member: Member,
+    fees: Sequence[MembershipFee],
+    fee_id: int,
+    today: date,
+) -> tuple[MembershipFee, MembershipFee]:
+    pair = revocable(member.memberships, fees, today)
+
+    if pair is None or fee_id not in {fee.id for fee in pair}:
+        raise _refused(status.HTTP_409_CONFLICT, _NOT_REVOCABLE_ERROR)
+
+    return pair
+
+
+async def revoke_renewal(
+    db: AsyncSession,
+    member: Member,
+    pair: tuple[MembershipFee, MembershipFee],
+    now: datetime,
+) -> None:
+    """The year undone with its two fees: it is to renew again."""
+    for fee in pair:
+        await db.delete(fee)
+
+    for membership in member.memberships:
+        if membership.year == pair[0].year:
+            await db.delete(membership)
+
+    member.updated_at = now
+    await db.flush()
+    await db.refresh(member, ["memberships"])
 
 
 async def renew_year(

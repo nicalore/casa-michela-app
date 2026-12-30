@@ -2,7 +2,6 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
-from typing import Final
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
@@ -113,13 +112,6 @@ class _Month:
         return day < self.today or (day == self.today and end_time <= self.now.time())
 
 
-_OWED_LINES: Final[dict[TariffKindEnum, HoursKindEnum]] = {
-    TariffKindEnum.HOURLY: HoursKindEnum.HOURLY,
-    TariffKindEnum.PACKAGE: HoursKindEnum.OVER_PACKAGE,
-    TariffKindEnum.MONTHLY: HoursKindEnum.OVER_FEE,
-}
-
-
 def _payment_figures(
     status: PaymentStatus,
     lessons: Sequence[PupilLesson],
@@ -131,8 +123,10 @@ def _payment_figures(
     states = dict(status.months or [])
     # Before any package was bought, the tariff's hours.
     hours = package.hours if package is not None else status.package_hours
-    # Hours to settle: by the hour, past the package, or in a month without its fee.
-    owed = status.line(_OWED_LINES[kind])
+    # Only lessons by the hour are owed hour by hour.
+    owed = (
+        status.line(HoursKindEnum.HOURLY) if kind == TariffKindEnum.HOURLY else None
+    )
 
     # This month's, under the tariff in force.
     def counted(day: date, opening: bool) -> bool:

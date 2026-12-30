@@ -45,7 +45,7 @@ from app.services import (
 from app.services import student_payments as payments_service
 from app.services.accounting_lock import lock_account
 from app.services.bilingual import Bilingual
-from app.services.membership_fees import settle_fee
+from app.services.membership_fees import refuse_apart, settle_fee
 from app.services.payment_balances import balance_origin, balance_title, settle_balance
 from app.services.role_service import RoleService
 from app.services.student_payments import PaymentStatus, student_payment_status
@@ -62,11 +62,6 @@ _APP_RETURN_PAGE: Final[str] = "/pagamento.html"
 
 _HOURS_TITLES: Final[dict[HoursKindEnum, Bilingual]] = {
     HoursKindEnum.HOURLY: Bilingual("Ore svolte", "Hours done"),
-    HoursKindEnum.OVER_PACKAGE: Bilingual(
-        "Ore oltre il pacchetto",
-        "Hours over the package",
-    ),
-    HoursKindEnum.OVER_FEE: Bilingual("Ore oltre la quota", "Hours over the fee"),
     HoursKindEnum.WEEKEND_ONLINE: Bilingual(
         "Ore online nel weekend",
         "Online hours at the weekend",
@@ -297,21 +292,36 @@ async def _record(
         items.append(Item(_bought_title(bought).for_request(), bought.amount_cents))
         recorded.append(bought)
 
+    await refuse_apart(db, tax_code, choice.fee_ids)
+
     for fee_id in choice.fee_ids:
         fee = await settle_fee(db, tax_code, fee_id, paid, today)
         name = f"{_FEE_NAMES[fee.kind].for_request()} {fee.year}"
         items.append(Item(name, fee.amount_cents))
         recorded.append(fee)
 
-    buys = choice.renewal or choice.ahead_minutes or choice.weekend_ahead_minutes
-
-    if buys and link is not None:
+    if choice.buys and link is not None:
         await _refuse_lapsed(db, tax_code)
 
     # Refused without a tariff, as an administrator's purchase is.
-    current = await payments_service.running(db, tax_code, now) if buys else None
+    current = (
+        await payments_service.running(db, tax_code, now) if choice.buys else None
+    )
 
-    if choice.renewal and current is not None:
+    if choice.renewal_months and current is not None:
+        for fee_bought in await payments_service.buy_months(
+            db,
+            tax_code,
+            choice.renewal_months,
+            current.amount_cents,
+            paid,
+            now,
+        ):
+            name = _bought_title(fee_bought).for_request()
+            items.append(Item(name, fee_bought.amount_cents))
+            recorded.append(fee_bought)
+
+    elif choice.renewal and current is not None:
         package = current.tariff.kind == TariffKindEnum.PACKAGE
         payment = await payments_service.renew(
             db,

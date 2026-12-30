@@ -36,6 +36,7 @@ from app.services.enrollment_spans import EnrolledSpan, enrolled_days, enrolled_
 from app.services.opening_state import (
     PupilStart,
     agree_from,
+    collaborating,
     day_before,
     money_from,
     pupil_start,
@@ -43,6 +44,7 @@ from app.services.opening_state import (
     refuse_pending_pupil,
 )
 from app.services.payment_balances import (
+    Budget,
     PartPaid,
     leave_balance,
     member_balances,
@@ -50,6 +52,7 @@ from app.services.payment_balances import (
     part_of,
     part_paid,
     part_paid_months,
+    pay_in_part,
     refuse_over_price,
     refuse_uncovered,
 )
@@ -155,6 +158,20 @@ _LINE_CHANGED_ERROR: Final[Bilingual] = Bilingual(
     "Le ore da pagare sono cambiate: chiudi la finestra e riaprila.",
     "The hours due have changed: close the window and open it again.",
 )
+_NOT_BY_THE_HOUR_ERROR: Final[Bilingual] = Bilingual(
+    "Le ore svolte con il pacchetto esaurito o con la quota non pagata non si "
+    "pagano da sole: si rinnova il pacchetto o si paga la quota.",
+    "The hours done with the package used up or the fee not paid are not paid on "
+    "their own: renew the package or pay the fee.",
+)
+_EARLIER_FEES_ERROR: Final[Bilingual] = Bilingual(
+    "Ci sono quote precedenti ancora da pagare.",
+    "There are earlier fees still to be paid.",
+)
+_MONTHS_CHANGED_ERROR: Final[Bilingual] = Bilingual(
+    "Le quote da pagare sono cambiate: chiudi la finestra e riaprila.",
+    "The fees due have changed: close the window and open it again.",
+)
 _AHEAD_HOURLY_ONLY_ERROR: Final[Bilingual] = Bilingual(
     "Le ore in anticipo si pagano solo con la tariffa a ore.",
     "Hours in advance can be paid only with the hourly rate.",
@@ -217,6 +234,12 @@ _LINE_ORDER: Final[tuple[HoursKindEnum, ...]] = (
     HoursKindEnum.WEEKEND_ONLINE,
 )
 
+
+# Done past a package or without the month's fee: told, never paid on their own. The
+# renewal takes them, or the next tariff does.
+OVER_KINDS: Final[frozenset[HoursKindEnum]] = frozenset(
+    {HoursKindEnum.OVER_PACKAGE, HoursKindEnum.OVER_FEE},
+)
 
 _BANDS: Final[tuple[str, ...]] = tuple(BAND_ORDER)
 
@@ -295,11 +318,19 @@ class HoursLine:
     kind: HoursKindEnum
     cents_per_hour: int
     parts: list[LessonPart] = field(default_factory=list)
-    cents: int = 0
 
     @property
     def minutes(self) -> int:
         return sum(part.minutes for part in self.parts)
+
+    # What is owed: nothing for the hours a renewal takes, whose parts still say
+    # what they would cost by the hour.
+    @property
+    def cents(self) -> int:
+        if self.kind in OVER_KINDS:
+            return 0
+
+        return sum(part.cents for part in self.parts)
 
 
 @dataclass(frozen=True)
@@ -344,6 +375,9 @@ class PaymentStatus:
     weekend_ahead: AheadStatus | None = None
     # Packages and months bought and not paid: running, their price owed.
     unpaid: list[StudentPayment] = field(default_factory=list)
+    # Months whose fee is to pay, the oldest first: those gone by with lessons, and
+    # this one.
+    fees_due: list[date] = field(default_factory=list)
 
     @property
     def due_cents(self) -> int:
@@ -353,6 +387,16 @@ class PaymentStatus:
 
     def line(self, kind: HoursKindEnum) -> HoursLine | None:
         return next((line for line in self.lines if line.kind == kind), None)
+
+    # The hours waiting for a renewal, in order.
+    @property
+    def over(self) -> list[LessonPart]:
+        return [
+            part
+            for line in self.lines
+            if line.kind in OVER_KINDS
+            for part in line.parts
+        ]
 
 
 # The state the tab shows: fees or balances owed turn the hours' OK into DUE;
@@ -434,6 +478,8 @@ class _Walk:
         # What each package, month's fee or hours paid ahead covered, by payment id.
         self.covered: dict[int, list[HistoryLesson]] = defaultdict(list)
         self.index_of = {row.id: index for index, row in enumerate(self.rows)}
+        # The row each month's fee was bought under.
+        self.fee_row: dict[int, int] = {}
         # Any lesson by the hour draws on them, those paid first first.
         self.ahead = _paid_ahead(payments, StudentPaymentKindEnum.AHEAD)
         self.ahead_left = {item.id: item.ahead_minutes or 0 for item in self.ahead}
@@ -452,6 +498,10 @@ class _Walk:
             elif payment.kind == StudentPaymentKindEnum.MONTH:
                 if payment.month is not None:
                     self.dated_months[payment.month] = payment.id
+                    self.fee_row[payment.id] = self.index_of.get(
+                        payment.tariff_id or 0,
+                        len(self.rows),
+                    )
 
                 elif payment.tariff_id is not None:
                     self.floating_months[payment.tariff_id] = payment.id
@@ -499,6 +549,24 @@ class _Walk:
 
     def month_paid(self, index: int, month: date) -> bool:
         return self.month_payment(index, month) is not None
+
+    # A new tariff reaches back to the first lesson not paid: a month paid after it,
+    # under the tariff before, keeps its lessons.
+    def kept_fee(self, day: date) -> int | None:
+        month = day.replace(day=1)
+        paid = self.dated_months.get(month)
+
+        if paid is None or self.rows[self.current].starts_on >= month:
+            return None
+
+        first = self.fee_row[paid]
+
+        if first >= self.current or any(
+            row.replaces_running for row in self.rows[first + 1 : self.current + 1]
+        ):
+            return None
+
+        return paid
 
     # A row replacing what runs: the packages and hours paid ahead before it go.
     def drop_running(self, index: int) -> None:
@@ -551,7 +619,6 @@ class _Walk:
 
         # The newest rate is the one proposed for settling.
         line.cents_per_hour = cents_per_hour
-        cents = _cents(minutes, cents_per_hour)
         line.parts.append(
             LessonPart(
                 lesson.id,
@@ -559,13 +626,59 @@ class _Walk:
                 minutes,
                 tariff_id,
                 lesson.minutes,
-                cents,
+                _cents(minutes, cents_per_hour),
                 opening=lesson.opening,
             )
         )
-        line.cents += cents
+
+    # Hours no renewal will take, due by the hour at the price they had: left under
+    # a tariff gone since, or of whoever cannot renew.
+    def leave_by_the_hour(self, *, renews: bool) -> None:
+        current = self.rows[self.current].id
+        left: list[LessonPart] = []
+
+        for kind in OVER_KINDS & self.lines.keys():
+            line = self.lines.pop(kind)
+            stay = [part for part in line.parts if renews and part.tariff_id == current]
+
+            if stay:
+                self.lines[kind] = HoursLine(kind, line.cents_per_hour, stay)
+
+            left += [
+                part
+                for part in line.parts
+                if not renews or part.tariff_id != current
+            ]
+
+        if not left:
+            return
+
+        line = self.lines.setdefault(
+            HoursKindEnum.HOURLY,
+            HoursLine(HoursKindEnum.HOURLY, self.settle_rate),
+        )
+        line.parts = sorted(
+            [*line.parts, *left],
+            key=lambda part: (part.day, part.lesson_id),
+        )
+
+    def _covered_by_fee(self, paid: int, lesson: PupilLesson, minutes: int) -> None:
+        self.covered[paid].append(
+            HistoryLesson(
+                lesson.day,
+                minutes,
+                lesson.minutes,
+                opening=lesson.opening,
+            )
+        )
 
     def take(self, lesson: PupilLesson, minutes: int) -> None:
+        kept = self.kept_fee(lesson.day)
+
+        if kept is not None:
+            self._covered_by_fee(kept, lesson, minutes)
+            return
+
         while minutes > 0:
             row = self.rows[self.current]
 
@@ -595,22 +708,18 @@ class _Walk:
                 paid = self.month_payment(self.current, lesson.day.replace(day=1))
 
                 if paid is None:
+                    # Owed before the accounts start, no month of theirs to buy.
                     self.add(
-                        HoursKindEnum.OVER_FEE,
+                        HoursKindEnum.HOURLY
+                        if lesson.opening
+                        else HoursKindEnum.OVER_FEE,
                         lesson,
                         minutes,
                         self.settle_rate,
                         row.id,
                     )
                 else:
-                    self.covered[paid].append(
-                        HistoryLesson(
-                            lesson.day,
-                            minutes,
-                            lesson.minutes,
-                            opening=lesson.opening,
-                        )
-                    )
+                    self._covered_by_fee(paid, lesson, minutes)
 
                 return
 
@@ -671,7 +780,6 @@ class _Walk:
                 break
 
         return minutes
-
 
     def _from_ahead(
         self,
@@ -747,6 +855,8 @@ def _walked(
     lessons: Sequence[PupilLesson],
     today: date,
     rates: PaymentRates,
+    *,
+    renews: bool = True,
 ) -> _Walk:
     walk = _Walk(tariffs, payments, rates.settle_cents, rates.weekend_online_cents)
     first_day = walk.rows[0].starts_on
@@ -765,6 +875,7 @@ def _walked(
         walk.take(lesson, minutes)
 
     walk.advance(today)
+    walk.leave_by_the_hour(renews=renews)
 
     return walk
 
@@ -777,14 +888,19 @@ def payment_status(
     spans: Sequence[EnrolledSpan],
     today: date,
     rates: PaymentRates,
+    *,
+    renews: bool = True,
 ) -> PaymentStatus | None:
-    """What a pupil has paid and what is left to pay or renew."""
+    """What a pupil has paid and what is left to pay or renew.
+
+    renews: a package or a fee can be bought; else what they left is due by the hour.
+    """
     if not tariffs:
         return None
 
-    walk = _walked(tariffs, payments, settled, lessons, today, rates)
+    walk = _walked(tariffs, payments, settled, lessons, today, rates, renews=renews)
 
-    return _status(walk, payments, spans, today)
+    return _status(walk, payments, spans, today, renews=renews)
 
 
 # When each tariff took over, as the lessons and the packages make it.
@@ -913,6 +1029,8 @@ def payment_history(
     lessons: Sequence[PupilLesson],
     today: date,
     rates: PaymentRates,
+    *,
+    renews: bool = True,
 ) -> list[HistoryRow]:
     """Every payment with the lessons it covers, those still to pay first."""
     if not tariffs:
@@ -923,7 +1041,7 @@ def payment_history(
     for item in settled:
         minutes[item.lesson.id] += item.minutes
 
-    walk = _walked(tariffs, payments, minutes, lessons, today, rates)
+    walk = _walked(tariffs, payments, minutes, lessons, today, rates, renews=renews)
     states = (
         _package_states(walk)
         | _ahead_states(walk.ahead, walk.ahead_left)
@@ -1004,6 +1122,7 @@ def payment_history(
         HistoryRow(
             _HISTORY_KINDS[line.kind],
             None,
+            # Nothing past a package or without a fee: a renewal takes them.
             line.cents,
             _newest_first(
                 [
@@ -1031,6 +1150,8 @@ def _status(
     payments: Sequence[StudentPayment],
     spans: Sequence[EnrolledSpan],
     today: date,
+    *,
+    renews: bool,
 ) -> PaymentStatus:
     index = walk.current
     row = walk.rows[index]
@@ -1043,6 +1164,7 @@ def _status(
     month_paid = False
     queued: Queued | None = None
     renew = False
+    fees_due: list[date] = []
 
     if row.kind == TariffKindEnum.PACKAGE:
         bought = walk.packages[row.id]
@@ -1060,7 +1182,7 @@ def _status(
                 payment_id=shown.id,
             )
 
-        renew = not running
+        renew = renews and not running
 
         if len(running) > 1:
             queued = "PACKAGE"
@@ -1081,7 +1203,19 @@ def _status(
 
         month_paid = walk.month_paid(index, this_month)
         enrolled = enrolled_days(spans, this_month, month_after(this_month)) > 0
-        renew = not month_paid and enrolled and this_month >= walk.first_month(index)
+        over = walk.lines.get(HoursKindEnum.OVER_FEE)
+        due = {part.day.replace(day=1) for part in over.parts} if over else set()
+
+        if (
+            renews
+            and not month_paid
+            and enrolled
+            and this_month >= walk.first_month(index)
+        ):
+            due.add(this_month)
+
+        fees_due = sorted(due)
+        renew = bool(fees_due)
         unpaid = {item.id for item in payments if item.unpaid}
         months = [
             (
@@ -1092,7 +1226,7 @@ def _status(
                     else "PAID"
                 )
                 if walk.month_paid(index, month)
-                else ("DUE" if month == this_month and renew else "NONE"),
+                else ("DUE" if month in due else "NONE"),
             )
             for month in _school_year_months(today)
         ]
@@ -1137,6 +1271,7 @@ def _status(
         queued_tariff=queued_tariff,
         weekend_ahead=_ahead_left(walk.weekend_ahead, walk.weekend_left),
         unpaid=unpaid,
+        fees_due=fees_due,
     )
 
 
@@ -1456,11 +1591,30 @@ async def student_payment_status(
     for item in settled:
         minutes[item.lesson.id] += item.minutes
 
-    history = payment_history(tariffs, payments, settled, lessons, today, rates)
+    # Whoever left, or waits for a rate to agree, has nothing to renew.
+    renews = agree is None and bool(await collaborating(db, [tax_code]))
+    history = payment_history(
+        tariffs,
+        payments,
+        settled,
+        lessons,
+        today,
+        rates,
+        renews=renews,
+    )
     waiting = to_agree_row(to_agree_lessons(confirmed, start))
 
     return StudentPayments(
-        payment_status(tariffs, payments, minutes, lessons, spans, today, rates),
+        payment_status(
+            tariffs,
+            payments,
+            minutes,
+            lessons,
+            spans,
+            today,
+            rates,
+            renews=renews,
+        ),
         level,
         last,
         rates,
@@ -1485,6 +1639,8 @@ class PupilBooks:
     money_from: date | None = None
     # Back by a booking, the rate still to agree.
     agree_from: date | None = None
+    # A package or a fee can be bought: enrolled, collaborating, a rate agreed.
+    renews: bool = True
 
     @property
     def settled_minutes(self) -> dict[int, int]:
@@ -1504,6 +1660,7 @@ class PupilBooks:
             self.spans,
             today,
             self.rates,
+            renews=self.renews,
         )
 
 
@@ -1593,6 +1750,7 @@ async def pupil_books(
 
     spans = await enrolled_spans(db, codes)
     starts = await pupil_starts(db, codes)
+    active = await collaborating(db, codes)
     books: dict[str, PupilBooks] = {}
 
     for tax_code in codes:
@@ -1647,6 +1805,7 @@ async def pupil_books(
             start.pending,
             start.money_from,
             start.agree_from,
+            renews=tax_code in active and start.agree_from is None,
         )
 
     return books
@@ -1815,7 +1974,8 @@ def band_situation(
         for part in line.parts
         if part.lesson_id == unit
     ]
-    cost = sum(part.cents for _, part in mine)
+    # Hours a renewal takes cost nothing by themselves.
+    cost = sum(part.cents for kind, part in mine if kind not in OVER_KINDS)
     # Hours to settle, all of them paid: the band is paid, in part when a part
     # payment's money stopped in its day.
     paid = here is not None and not any(part.minutes for _, part in mine)
@@ -1864,7 +2024,10 @@ def band_situation(
 
         return replace(base, kind=paid_kind) if paid else base
 
-    if row.kind == TariffKindEnum.PACKAGE:
+    # A month paid before the tariff changed, or the month of a monthly fee.
+    kept = after.kept_fee(day)
+
+    if row.kind == TariffKindEnum.PACKAGE and kept is None:
         running = _running_package(after, row)
         bought = after.packages[row.id]
         shown = running or (bought[-1] if bought else None)
@@ -1901,13 +2064,12 @@ def band_situation(
             unpaid=running.unpaid,
         )
 
-    if row.kind == TariffKindEnum.MONTHLY:
+    if row.kind == TariffKindEnum.MONTHLY or kept is not None:
         month = day.replace(day=1)
+        bought = kept or after.month_payment(after.current, month)
 
-        if not after.month_paid(after.current, month):
+        if bought is None:
             return replace(base, kind="MONTH_UNPAID")
-
-        bought = after.month_payment(after.current, month)
 
         if any(item.id == bought and item.unpaid for item in account.payments):
             return replace(base, kind="MONTH_NOT_PAID")
@@ -2042,6 +2204,10 @@ def _month_to_buy(
     this_month = today.replace(day=1)
 
     if next_month:
+        # The next one waits for those before it.
+        if current.month_paid and current.fees_due:
+            raise _conflict(_EARLIER_FEES_ERROR.for_request())
+
         return month_after(this_month)
 
     if current.month_paid:
@@ -2145,6 +2311,80 @@ async def _renewal(
     )
 
 
+async def buy_months(
+    db: AsyncSession,
+    tax_code: str,
+    months: Sequence[date],
+    amount_cents: int,
+    data: PaymentData,
+    now: datetime,
+    budget: Budget | None = None,
+) -> list[StudentPayment]:
+    """The monthly fees chosen among those due, one payment each, the oldest first;
+    the next month's once none is due."""
+    current = await running(db, tax_code, now)
+    today = now.date()
+    row = current.tariff
+
+    if row.kind != TariffKindEnum.MONTHLY:
+        raise _conflict(_MONTHS_CHANGED_ERROR.for_request())
+
+    if current.queued == "CHANGE":
+        raise _conflict(_ALREADY_CHANGED_ERROR.for_request())
+
+    buyable = current.fees_due
+
+    if not buyable:
+        _refuse_queued(current)
+        buyable = [_month_to_buy(current, today, current.month_paid)]
+
+    if not set(months) <= set(buyable):
+        raise _conflict(_MONTHS_CHANGED_ERROR.for_request())
+
+    return await _buy_fees(
+        db,
+        tax_code,
+        {month: row for month in months},
+        amount_cents,
+        data,
+        today,
+        budget,
+    )
+
+
+# Each month's fee under its row; the money of a part payment takes them in order.
+async def _buy_fees(
+    db: AsyncSession,
+    tax_code: str,
+    rows: dict[date, StudentTariff],
+    amount_cents: int,
+    data: PaymentData | None,
+    today: date,
+    budget: Budget | None,
+) -> list[StudentPayment]:
+    bought: list[StudentPayment] = []
+
+    for month, row in sorted(rows.items(), key=lambda item: item[0]):
+        payment = await buy(
+            db,
+            tax_code,
+            data,
+            today,
+            None,
+            kind=StudentPaymentKindEnum.MONTH,
+            tariff_id=row.id,
+            month=month,
+            amount_cents=amount_cents,
+        )
+
+        if budget is not None and data is not None:
+            await pay_in_part(db, payment, budget)
+
+        bought.append(payment)
+
+    return bought
+
+
 def _starts_on(
     current: PaymentStatus,
     data: TariffChangeData,
@@ -2160,6 +2400,11 @@ def _starts_on(
 
     if paid_ahead:
         return max(today, row.starts_on), None
+
+    # The hours past the package or without a fee go to the new tariff, which starts
+    # with the first of them.
+    if current.over:
+        return max(current.over[0].day, row.starts_on), None
 
     if data.kind == TariffKindEnum.MONTHLY or row.kind == TariffKindEnum.MONTHLY:
         package_running = current.package is not None and current.package.running
@@ -2223,6 +2468,91 @@ async def _first_tariff(
     return tariff
 
 
+# From a package that ended to a fee: the months chosen among those with lessons
+# since then and this one. The hours of a month left out are due by the hour; with
+# this one out, the fee starts the next month.
+async def _to_months(
+    db: AsyncSession,
+    tax_code: str,
+    current: PaymentStatus,
+    settle_cents: int,
+    data: TariffChangeData,
+    today: date,
+) -> StudentTariff:
+    this_month = today.replace(day=1)
+    first = current.over[0]
+    # Hours owed before the accounts start name no month.
+    listed = {
+        part.day.replace(day=1) for part in current.over if not part.opening
+    } | {this_month}
+    # An app without the list chooses between this month and the next.
+    chosen = (
+        set(data.months)
+        if data.months is not None
+        else (set() if data.next_month else {this_month})
+    )
+
+    if not chosen <= listed:
+        raise _conflict(_MONTHS_CHANGED_ERROR.for_request())
+
+    paid = data.payment is not None and bool(chosen)
+    refuse_over_price(
+        data.amount_cents * len(chosen) if paid else None,
+        data.paid_cents,
+    )
+    fees: dict[date, StudentTariff] = {}
+    latest: StudentTariff | None = None
+
+    def turn(kind: TariffKindEnum, starts_on: date) -> StudentTariff:
+        if latest is not None and latest.kind == kind:
+            return latest
+
+        fee = kind == TariffKindEnum.MONTHLY
+        row = StudentTariff(
+            student_tax_code=tax_code,
+            kind=kind,
+            starts_on=max(starts_on, current.tariff.starts_on),
+            amount_cents=data.amount_cents if fee else settle_cents,
+        )
+        db.add(row)
+
+        return row
+
+    # Rows go by their day: a month's one stays after the hours before the accounts.
+    opened = date.min
+
+    if first.opening:
+        latest = turn(TariffKindEnum.HOURLY, first.day)
+        opened = first.day + timedelta(days=1)
+        await db.flush()
+
+    for month in sorted(listed):
+        if month in chosen:
+            latest = turn(TariffKindEnum.MONTHLY, max(month, opened))
+            fees[month] = latest
+        else:
+            latest = turn(TariffKindEnum.HOURLY, max(month, first.day))
+
+        # Rows of one day follow their ids.
+        await db.flush()
+
+    latest = turn(TariffKindEnum.MONTHLY, month_after(this_month))
+    await db.flush()
+    budget = Budget(data.paid_cents)
+    await _buy_fees(
+        db,
+        tax_code,
+        fees,
+        data.amount_cents,
+        data.payment,
+        today,
+        budget,
+    )
+    budget.close()
+
+    return latest
+
+
 async def change_tariff(
     db: AsyncSession,
     tax_code: str,
@@ -2248,6 +2578,16 @@ async def change_tariff(
 
     if data.kind == row.kind and data.kind != TariffKindEnum.HOURLY:
         raise _bad_request(_SAME_KIND_ERROR.for_request())
+
+    if current.over and data.kind == TariffKindEnum.MONTHLY:
+        return await _to_months(
+            db,
+            tax_code,
+            current,
+            payments.rates.settle_cents,
+            data,
+            today,
+        )
 
     fee_part_paid = current.month_paid and await month_part_paid(
         db,
@@ -2452,6 +2792,9 @@ async def settle(
 
     at_most: a part payment's money left; what it leaves of the price is a balance.
     """
+    if data.hours_kind in OVER_KINDS:
+        raise _conflict(_NOT_BY_THE_HOUR_ERROR.for_request())
+
     payments = await _running(db, tax_code, now)
     current = payments.status
     assert current is not None

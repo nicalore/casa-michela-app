@@ -22,6 +22,7 @@ import '../../../shared/widgets/page_heading.dart';
 import '../../accounting/export/accounting_pdf_export.dart';
 import '../../accounting/utils/opening_strings.dart' show pendingReason;
 import '../../accounting/widgets/opening_pending_pill.dart';
+import '../../association/tabs/tariffs/tariffs_strings.dart' show kInsuranceFee, kMembershipFee;
 import '../../association/tabs/opening_hours/hours_date_field.dart'
     show formatDateString, isValidDateString, parseDateString;
 import '../export/student_payments_pdf.dart';
@@ -244,20 +245,25 @@ class PaymentDueFlag extends StatelessWidget
   }
 }
 
-// «Da concordare» where the day it was paid goes: hours with no price yet, nothing to pay.
+// «Da concordare» where the day it was paid goes: hours with no price yet, nothing to pay. Those awaiting
+// the renewal say so in words alone.
 class ToAgreeFlag extends StatelessWidget
 {
   final double height;
   final double fontSize;
 
-  const ToAgreeFlag({super.key, required this.height, required this.fontSize});
+  final PaymentHistoryRow? row;
+
+  const ToAgreeFlag({super.key, this.row, required this.height, required this.fontSize});
 
   @override
   Widget build(BuildContext context)
   {
+    final bool awaiting = row?.isOver == true;
+
     return Container(
       height: height,
-      padding: const EdgeInsets.only(left: 9, right: 12),
+      padding: EdgeInsets.only(left: awaiting ? 12 : 9, right: 12),
       decoration: BoxDecoration(
         color: AppTheme.trialOcean.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(height / 2),
@@ -265,10 +271,12 @@ class ToAgreeFlag extends StatelessWidget
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.handshake_rounded, size: fontSize + 2, color: AppTheme.trialOceanText),
-          const SizedBox(width: 6),
+          if (!awaiting) ...[
+            Icon(Icons.handshake_rounded, size: fontSize + 2, color: AppTheme.trialOceanText),
+            const SizedBox(width: 6),
+          ],
           Text(
-            kToAgreeFlag,
+            awaiting ? kAwaitingRenewal : kToAgreeFlag,
             style: GoogleFonts.plusJakartaSans(
               fontSize: fontSize,
               fontWeight: FontWeight.w800,
@@ -482,7 +490,7 @@ class PaymentHistoryTable extends StatelessWidget
     );
 
     final Widget state = row.isToAgree
-        ? ToAgreeFlag(height: metrics.flagHeight, fontSize: metrics.cell - 2)
+        ? ToAgreeFlag(row: row, height: metrics.flagHeight, fontSize: metrics.cell - 2)
         : waiting
         ? OpeningPendingPill(fontSize: metrics.cell - 2)
         : paidOn == null
@@ -569,7 +577,7 @@ class PaymentHistoryTable extends StatelessWidget
             row.isToAgree
                 ? FittedBox(
                     fit: BoxFit.scaleDown,
-                    child: ToAgreeFlag(height: metrics.flagHeight, fontSize: metrics.cell - 2),
+                    child: ToAgreeFlag(row: row, height: metrics.flagHeight, fontSize: metrics.cell - 2),
                   )
                 : waiting
                 ? FittedBox(fit: BoxFit.scaleDown, child: OpeningPendingPill(fontSize: metrics.cell - 2))
@@ -814,10 +822,14 @@ class _PaymentDetailsState extends State<_PaymentDetails>
     Navigator.of(context).pop(saved);
   }
 
+  // A first enrolment is never revoked: only the renewal of whoever was enrolled the year before.
+  bool get _renewed =>
+      (person.memberships ?? const []).any((membership) => membership.year == (row.year ?? 0) - 1);
+
   Widget? _footer(BuildContext context)
   {
     // Still to pay: read here, settled from the status card.
-    if (widget.readOnly || !row.canCancel)
+    if (widget.readOnly || !row.canCancel || (row.isFee && !_renewed))
     {
       return null;
     }
@@ -870,7 +882,7 @@ class _PaymentDetailsState extends State<_PaymentDetails>
         ? Transform.translate(
             offset: const Offset(-9, 0),
             child: row.isToAgree
-                ? const ToAgreeFlag(height: _figureLine, fontSize: 14.5)
+                ? ToAgreeFlag(row: row, height: _figureLine, fontSize: 14.5)
                 : const PaymentDueFlag(height: _figureLine, fontSize: 14.5),
           )
         : _figure(formatWeekdayColumnLabel(paidOn));
@@ -970,8 +982,9 @@ class _PaymentDetailsState extends State<_PaymentDetails>
   {
     final String? leftBy = row.isBalance ? balanceLeftByLine(row) : null;
     final bool parts = row.partsUnderFacts;
+    final int? insurance = row.insuranceCents;
 
-    if (leftBy == null && !parts)
+    if (leftBy == null && !parts && insurance == null)
     {
       return _facts();
     }
@@ -997,6 +1010,23 @@ class _PaymentDetailsState extends State<_PaymentDetails>
           const SizedBox(height: 16),
           Divider(height: 1, thickness: 1.5, color: _closingRule),
           _purchaseParts(),
+        ],
+        if (insurance != null) ...[
+          const SizedBox(height: 16),
+          Divider(height: 1, thickness: 1.5, color: _closingRule),
+          for (final (String name, int cents) in [
+            (kMembershipFee, row.amountCents - insurance),
+            (kInsuranceFee, insurance),
+          ])
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Row(
+                children: [
+                  Expanded(child: _figure(name)),
+                  _figure(formatAmount(cents), color: AppTheme.trialTealDeepText),
+                ],
+              ),
+            ),
         ],
       ],
     );

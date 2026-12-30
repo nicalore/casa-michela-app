@@ -2,8 +2,6 @@
 
 import '../../../core/utils/json_parsing.dart';
 import 'annual_renewal_item.dart';
-import '../../../core/utils/rome_clock.dart';
-import 'membership_item.dart';
 
 class StudentTariffItem
 {
@@ -173,6 +171,7 @@ class HoursLineItem
   });
 
   bool get isWeekendOnline => kind == 'WEEKEND_ONLINE';
+  bool get isOver => const {'OVER_PACKAGE', 'OVER_FEE'}.contains(kind);
 
   DateTime? get firstDay => parts.isEmpty ? null : parts.first.day;
   DateTime? get lastDay => parts.isEmpty ? null : parts.last.day;
@@ -287,6 +286,15 @@ class PaymentHistoryRow
   // January's renewal in the family's history: the enrolment with its insurance, one row.
   final bool withInsurance;
 
+  // Of that row, the insurance's part; null where only the sum is known.
+  final int? insuranceCents;
+
+  // Annual fees of this January's renewal: revoked together while it is open.
+  final bool revocable;
+
+  // Of that row still to pay, the insurance's own fee.
+  final int? insuranceFeeId;
+
   // A lesson of another row of its kind falls between its first and last day.
   final bool interleaved;
 
@@ -328,6 +336,9 @@ class PaymentHistoryRow
     this.feeId,
     this.recordedOn,
     this.withInsurance = false,
+    this.insuranceCents,
+    this.revocable = false,
+    this.insuranceFeeId,
     this.interleaved = false,
     this.paymentId,
     this.refundsInApp = false,
@@ -343,20 +354,30 @@ class PaymentHistoryRow
   });
 
   bool get isPaid => paidOn != null;
-  // The year's fees are part of the enrolment: never revoked.
   bool get canCancel => isUnpaidPurchase || isPaid &&
-      (isFee ? feeId != null && !_feesInForce : (isBalance ? balanceId != null : paymentId != null));
+      (isFee ? feeId != null && revocable : (isBalance ? balanceId != null : paymentId != null));
 
   // A package or a month bought «Non pagato»: running, its whole price owed.
   bool get isUnpaidPurchase => (isPackage || isMonth) && !isPaid && paymentId != null;
 
-  // The year's fees stay paid, and so do last year's while January can still renew it.
-  bool get _feesInForce
-  {
-    final DateTime now = romeNow();
+  // The enrolment's row with the insurance paid with it.
+  PaymentHistoryRow joining(PaymentHistoryRow insurance) => PaymentHistoryRow(
+        kind: kind,
+        paidOn: paidOn,
+        paymentMethod: paymentMethod,
+        paymentMethodOther: paymentMethodOther,
+        amountCents: amountCents + insurance.amountCents,
+        minutes: 0,
+        year: year,
+        feeId: feeId,
+        recordedOn: recordedOn,
+        withInsurance: true,
+        insuranceCents: insurance.amountCents,
+        revocable: revocable,
+        insuranceFeeId: insurance.feeId,
+        refundsInApp: refundsInApp,
+      );
 
-    return year == now.year || (MembershipItem.isRenewalOpen(now) && year == now.year - 1);
-  }
   bool get isFee => kind == 'MEMBERSHIP_FEE' || kind == 'INSURANCE_FEE';
   bool get isBalance => kind == 'BALANCE';
   // Paid in part: the rest is a balance.
@@ -368,7 +389,10 @@ class PaymentHistoryRow
   bool get isAhead => kind == 'AHEAD' || isWeekendAhead;
   bool get isWeekendAhead => kind == 'WEEKEND_AHEAD';
   // Hours done since a return by booking, before the rate was agreed: no price yet.
-  bool get isToAgree => kind == 'TO_AGREE';
+  // Past the package or without the month's fee: told, never settled.
+  bool get isOver => paidOn == null && const {'OVER_PACKAGE', 'OVER_FEE'}.contains(kind);
+
+  bool get isToAgree => kind == 'TO_AGREE' || isOver;
 
   // Hours bought in a block, each lesson saying what is left.
   bool get countsDown => isPackage || isAhead;
@@ -423,6 +447,8 @@ class PaymentHistoryRow
       feeId: json['fee_id'] as int?,
       recordedOn: json['recorded_on'] == null ? null : DateTime.parse(json['recorded_on'] as String),
       withInsurance: json['with_insurance'] as bool? ?? false,
+      insuranceCents: json['insurance_cents'] as int?,
+      revocable: json['revocable'] as bool? ?? false,
       interleaved: json['interleaved'] as bool? ?? false,
       paymentId: json['payment_id'] as int?,
       refundsInApp: json['in_app_refund'] as bool? ?? false,

@@ -173,6 +173,46 @@ class PaymentCoverNote extends StatelessWidget
   }
 }
 
+// A tall window may hide the field it refuses: the first one comes back into sight.
+void showFirstFieldError(BuildContext context)
+{
+  WidgetsBinding.instance.addPostFrameCallback((_)
+  {
+    if (!context.mounted)
+    {
+      return;
+    }
+
+    Element? refused;
+
+    void visit(Element element)
+    {
+      final Widget widget = element.widget;
+
+      if (refused != null)
+      {
+        return;
+      }
+
+      if ((widget is AppTextField && widget.errorText != null) || (widget is PersonChipGroupField && widget.errorText != null))
+      {
+        refused = element;
+
+        return;
+      }
+
+      element.visitChildren(visit);
+    }
+
+    context.visitChildElements(visit);
+
+    if (refused case final Element field)
+    {
+      Scrollable.ensureVisible(field, alignment: 0.5, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+    }
+  });
+}
+
 class PaymentBlockTitle extends StatelessWidget
 {
   final String text;
