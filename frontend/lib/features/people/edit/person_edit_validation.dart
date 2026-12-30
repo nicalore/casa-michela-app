@@ -211,7 +211,11 @@ PersonEditValidation validatePersonEdit(PersonEditForm form)
     }
     else if (!PersonEditForm.isValidDate(form.birthDateCtrl.text.trim()))
     {
-      collector.add('dataNascita', tr('Data non valida', 'Invalid date'), PersonEditCardId.birthData);
+      collector.add(
+        'dataNascita',
+        _refusedDate(form.birthDateCtrl.text.trim(), tr('Data non valida', 'Invalid date')),
+        PersonEditCardId.birthData,
+      );
     }
     else if (cf.length == 16 &&
         form.genderValue != null &&
@@ -444,7 +448,7 @@ PersonEditValidation validatePersonEdit(PersonEditForm form)
     {
       collector.add(
         'scadenzaCertificato',
-        tr('Formato data non valido', 'Invalid date format'),
+        _refusedDate(form.certificateExpirationCtrl.text, tr('Formato data non valido', 'Invalid date format')),
         PersonEditCardId.courseParticipant,
       );
     }
@@ -492,7 +496,7 @@ PersonEditValidation validatePersonEdit(PersonEditForm form)
       {
         collector.add(
           'dataInizioSostegnoPsicologico',
-          tr('Formato data non valido', 'Invalid date format'),
+          _refusedDate(start, tr('Formato data non valido', 'Invalid date format')),
           PersonEditCardId.psychologicalSupport,
         );
       }
@@ -810,6 +814,14 @@ String? _childLeftWithoutParents(PersonEditForm form)
 // The activity day ends at 19:00; leaving then is not leaving early.
 const int _closingHour = 19;
 
+// What a refused date says: a year not of four digits is named, anything else reads [otherwise].
+String _refusedDate(String date, String otherwise)
+{
+  return RegExp(r'^\d{1,2}/\d{1,2}/(\d{0,3}|\d{5,})$').hasMatch(date)
+      ? tr('Scrivi l\'anno con quattro cifre', 'Enter the year with four digits')
+      : otherwise;
+}
+
 DateTime? _italianDate(String value)
 {
   if (!PersonEditForm.isValidDate(value))
@@ -881,7 +893,11 @@ void _checkEarlyExitPeriod(PersonEditForm form, _Collector collector)
   }
   else if (!PersonEditForm.isValidDate(from))
   {
-    collector.add('uscitaAnticipataDal', tr('Data non valida', 'Invalid date'), PersonEditCardId.earlyExit);
+    collector.add(
+      'uscitaAnticipataDal',
+      _refusedDate(from, tr('Data non valida', 'Invalid date')),
+      PersonEditCardId.earlyExit,
+    );
   }
 
   if (to.isEmpty)
@@ -893,7 +909,11 @@ void _checkEarlyExitPeriod(PersonEditForm form, _Collector collector)
 
   if (!PersonEditForm.isValidDate(to))
   {
-    collector.add('uscitaAnticipataAl', tr('Data non valida', 'Invalid date'), PersonEditCardId.earlyExit);
+    collector.add(
+      'uscitaAnticipataAl',
+      _refusedDate(to, tr('Data non valida', 'Invalid date')),
+      PersonEditCardId.earlyExit,
+    );
 
     return;
   }

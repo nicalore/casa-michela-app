@@ -1383,13 +1383,14 @@ class PersonEditForm
     return '${parts[2]}-${parts[1]}-${parts[0]}';
   }
 
+  // The year whole: '75' would parse as the year 75.
   static bool isValidDate(String dateStr)
   {
     try
     {
       final List<String> parts = dateStr.split('/');
 
-      if (parts.length != 3)
+      if (parts.length != 3 || !RegExp(r'^\d{4}$').hasMatch(parts[2]))
       {
         return false;
       }
