@@ -6,12 +6,12 @@ from sqlalchemy import select
 from app.api.dependencies import DbSession
 from app.api.rbac import IdentityContext, require_role
 from app.core.i18n import tr
-from app.models.member import Member
 from app.models.person import GenderEnum
 from app.models.teacher import TEACHER_CRITERIA, Teacher
 from app.repositories.person_repository import PersonRepository
 from app.schemas.teacher_evaluation import CriterionUpdate, TeacherEvaluationResponse
 from app.services import push
+from app.services.collaboration import collaborating_tax_codes
 from app.services.rating_reminders import rating_updated
 from app.services.teacher_evaluation import ordered_criteria, teacher_rating
 
@@ -66,16 +66,8 @@ async def set_criterion(
             detail=tr(*_TEACHER_NOT_FOUND_ERROR),
         )
 
-    collaborating = bool(
-        await db.scalar(
-            select(Member.collaborating_active).where(
-                Member.tax_code == teacher.tax_code
-            )
-        )
-    )
-
     # Worth nothing meanwhile: the ticks wait as they were for a return.
-    if not collaborating:
+    if not await collaborating_tax_codes(db, [teacher.tax_code]):
         gender = await PersonRepository(db).gender(teacher.tax_code)
 
         raise HTTPException(

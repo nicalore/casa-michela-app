@@ -1302,7 +1302,11 @@ async def get_teacher_subjects_statistics(
         select(Teacher.tax_code)
         .join(Staff)
         .join(Member)
-        .where(Member.collaborating_active.is_(True))
+        .join(Membership)
+        .where(
+            Member.collaborating_active.is_(True),
+            _enrolled_on(today_in_rome()),
+        )
         .subquery()
     )
 

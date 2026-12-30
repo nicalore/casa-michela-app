@@ -124,7 +124,7 @@ from app.services.cessation_form import (
     cessation_form_file_name,
     lapse_of,
 )
-from app.services.collaboration import stop_collaboration
+from app.services.collaboration import is_collaborating, stop_collaboration
 from app.services.compensation import set_terms
 from app.services.early_exit_form import (
     build_early_exit_form,
@@ -946,7 +946,7 @@ def _map_person_to_response(
     member = person.member_profile
 
     if member is not None:
-        is_active_collaborator = member.collaborating_active
+        is_active_collaborator = is_collaborating(member)
         member_updated_at = member.updated_at
 
         payment_method = member.payment_method
