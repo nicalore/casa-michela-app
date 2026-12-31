@@ -121,11 +121,13 @@ mixin PersonAccountActions<T extends StatefulWidget> on State<T>
     }
   }
 
+  // [doneAs] words the outcome from the account as read again, where that decides it.
   Future<void> runAccountAction(
     PersonAccountAction action,
     Future<void> Function() call,
-    String done,
-  ) async
+    String done, {
+    String Function(PersonAccountItem account)? doneAs,
+  }) async
   {
     if (busyAction != null)
     {
@@ -139,7 +141,9 @@ mixin PersonAccountActions<T extends StatefulWidget> on State<T>
       await call();
       await accountController.reload();
 
-      showOutcome(done, isError: false);
+      final PersonAccountItem? account = accountController.account;
+
+      showOutcome(account == null || doneAs == null ? done : doneAs(account), isError: false);
     }
     catch (e)
     {

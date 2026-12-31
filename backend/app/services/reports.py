@@ -13,6 +13,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.i18n import tr_for
+from app.models.account import AccountStatusEnum
 from app.models.administrator import Administrator, AdministratorRoleEnum
 from app.models.notification import Notification, NotificationKindEnum
 from app.models.person import Person
@@ -76,6 +77,13 @@ class ReportNotSentError(Exception):
     pass
 
 
+# Somebody with no account is not suspended.
+def _suspended(person: Person) -> bool:
+    account = person.account
+
+    return account is not None and account.status != AccountStatusEnum.ACTIVE
+
+
 async def _holders(
     db: AsyncSession,
     roles: frozenset[AdministratorRoleEnum],
@@ -91,7 +99,9 @@ async def _holders(
     return [
         person
         for person in people
-        if person is not None and reader_role(person) in roles
+        if person is not None
+        and reader_role(person) in roles
+        and not _suspended(person)
     ]
 
 

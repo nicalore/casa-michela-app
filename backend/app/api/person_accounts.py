@@ -316,7 +316,7 @@ async def suspend_account(
         raise _bad_request(tr(*_OWN_SUSPENSION_ERROR))
 
     if account.status == AccountStatusEnum.ACTIVE:
-        await service.suspend(account, AccountStatusEnum.DISABLED)
+        await service.suspend(account)
 
 
 # Only a suspension by an administrator is lifted; a revocation's stays.

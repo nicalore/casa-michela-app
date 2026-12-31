@@ -34,13 +34,16 @@ String get _suspended => tr('Sospeso', 'Suspended');
 String get _revokedMembership => tr('Iscrizione revocata', 'Enrolment revoked');
 String get _expiredMembership => tr('Iscrizione scaduta', 'Enrolment expired');
 
+bool _onlyDaughters(List<ChildItem>? children)
+{
+  return children != null && children.isNotEmpty && children.every((child) => child.gender == 'F');
+}
+
 String _noEnrolledChild(List<ChildItem>? children)
 {
-  final bool daughters = children != null &&
-      children.isNotEmpty &&
-      children.every((child) => child.gender == 'F');
-
-  return daughters ? tr('Nessuna figlia iscritta', 'No enrolled daughter') : tr('Nessun figlio iscritto', 'No enrolled child');
+  return _onlyDaughters(children)
+      ? tr('Nessuna figlia iscritta', 'No enrolled daughter')
+      : tr('Nessun figlio iscritto', 'No enrolled child');
 }
 
 String get _securityTitle => tr('Sicurezza', 'Security');
@@ -65,6 +68,24 @@ String get _autonomousBookingsOn => tr('Prenotazioni autonome attivate!', 'Self-
 String get _autonomousBookingsOff => tr('Prenotazioni autonome disattivate!', 'Self-booking turned off!');
 String get _accountSuspended => tr('Account sospeso!', 'Account suspended!');
 String get _accountReactivated => tr('Account riattivato!', 'Account reactivated!');
+String get _suspensionLifted => tr(
+  "Sospensione rimossa: l'account tornerà attivo con il rinnovo dell'iscrizione.",
+  'Suspension lifted: the account will be active again once the enrolment is renewed.',
+);
+
+String _suspensionLiftedOfParent(List<ChildItem>? children)
+{
+  final bool daughters = _onlyDaughters(children);
+
+  final (String whose, String who) = children?.length == 1
+      ? (daughters ? 'della figlia' : 'del figlio', daughters ? 'their daughter' : 'their child')
+      : (daughters ? 'di una figlia' : 'di un figlio', daughters ? 'a daughter' : 'a child');
+
+  return tr(
+    "Sospensione rimossa: l'account tornerà attivo con l'iscrizione $whose.",
+    'Suspension lifted: the account will be active again once $who is enrolled.',
+  );
+}
 
 final DateFormat _clock = DateFormat('HH:mm');
 
@@ -207,6 +228,8 @@ class _PersonAccountTabState extends State<PersonAccountTab> with PersonAccountA
 
   Future<void> _confirmSuspension() async
   {
+    final String email = widget.person.email ?? '';
+
     final confirmed = await askAccountConfirmation(
       eyebrow: 'Account',
       message: [
@@ -218,6 +241,11 @@ class _PersonAccountTabState extends State<PersonAccountTab> with PersonAccountA
             "'s account will be suspended: they will no longer be able to sign in and all their sessions will be ended.",
           ),
         ),
+        if (email.isNotEmpty) ...[
+          TextSpan(text: tr(' Un avviso sarà inviato a ', ' A notice will be sent to ')),
+          boldSpan(email),
+          const TextSpan(text: '.'),
+        ],
       ],
       confirmLabel: tr('SOSPENDI', 'SUSPEND'),
       confirmIcon: Icons.block_rounded,
@@ -240,6 +268,13 @@ class _PersonAccountTabState extends State<PersonAccountTab> with PersonAccountA
       PersonAccountAction.suspension,
       () => _apiService.reactivateAccount(_fiscalCode),
       _accountReactivated,
+      // With no enrolment behind it the account stays suspended all the same.
+      doneAs: (account) => switch (account.lapse)
+      {
+        'MEMBERSHIP' => _suspensionLifted,
+        'CHILDREN' => _suspensionLiftedOfParent(widget.person.children),
+        _ => _accountReactivated,
+      },
     );
   }
 

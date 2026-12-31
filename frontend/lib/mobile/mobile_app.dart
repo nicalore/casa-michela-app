@@ -45,18 +45,31 @@ class _MobileAppState extends State<MobileApp>
   // Started before the app's navigator exists, so links reach it first.
   final MobileLinkListener _links = MobileLinkListener();
 
+  final GlobalKey<NavigatorState> _navigator = GlobalKey<NavigatorState>();
+
   @override
   void initState()
   {
     super.initState();
     _links.start();
+    ApiService().authState.addListener(_onAuthState);
   }
 
   @override
   void dispose()
   {
+    ApiService().authState.removeListener(_onAuthState);
     _links.stop();
     super.dispose();
+  }
+
+  // A session may end with sheets open (a suspension, a device signed out): they would cover the sign-in.
+  void _onAuthState()
+  {
+    if (ApiService().authState.value == AuthState.unauthenticated)
+    {
+      _navigator.currentState?.popUntil((route) => route.isFirst);
+    }
   }
 
   @override
@@ -65,6 +78,7 @@ class _MobileAppState extends State<MobileApp>
     return MobileOrientationPolicy(
       child: ColourThemeScope(
         builder: (context) => MaterialApp(
+          navigatorKey: _navigator,
           title: 'Associazione Casa Michela',
           debugShowCheckedModeBanner: false,
           theme: _theme,

@@ -66,10 +66,13 @@ _TEMPLATE: Final[str] = """
 _SIGNATURE: Final[str] = f"""
         <p style="margin: 28px 0 0 0; padding-top: 24px; border-top: 1px solid {LINE};
                   color: {MUTED}; font-size: 14px;">
-            {{farewell}}<br>
+            {{farewell}}
             <strong style="color: {INK};">Associazione Casa Michela</strong>
         </p>
 """
+
+# With no farewell, where "A presto" would jar.
+BARE_SIGNATURE: Final[str] = _SIGNATURE.format(farewell="")
 
 
 # The plain greeting in the recipient's language; None is Italian.
@@ -78,7 +81,9 @@ def greeting_for(language: str | None) -> str:
 
 
 def _signature_for(language: str | None) -> str:
-    return _SIGNATURE.format(farewell=tr_for(language, "A presto,", "See you soon,"))
+    farewell = tr_for(language, "A presto,", "See you soon,")
+
+    return _SIGNATURE.format(farewell=f"{farewell}<br>")
 
 
 # An empty greeting leaves no blank paragraph: a notice opens with its own words.

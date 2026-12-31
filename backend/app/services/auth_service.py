@@ -1,5 +1,6 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
+from html import escape
 from typing import Any, Final, TypedDict
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -126,6 +127,32 @@ _PASSWORD_CHANGED_EMAIL_BODY: Final[Bilingual] = Bilingual(
 """,
 )
 
+_ACCOUNT_SUSPENDED_EMAIL_SUBJECT: Final[Bilingual] = Bilingual(
+    "Account sospeso - Associazione Casa Michela",
+    "Account suspended - Associazione Casa Michela",
+)
+_ACCOUNT_SUSPENDED_EMAIL_HEADING: Final[Bilingual] = Bilingual(
+    "Account sospeso",
+    "Account suspended",
+)
+_ACCOUNT_SUSPENDED_EMAIL_GREETING: Final[Bilingual] = Bilingual(
+    "Ciao {first_name},",
+    "Hi {first_name},",
+)
+# The username too: relatives may share one mailbox.
+_ACCOUNT_SUSPENDED_EMAIL_BODY: Final[Bilingual] = Bilingual(
+    """
+    <p>Ti informiamo che il tuo account <strong style="color: {ink};">{username}</strong> è stato sospeso dall'Associazione.</p>
+    <p>Da questo momento non puoi più accedere all'app e al sito.</p>
+    <p>Se ritieni ci sia un errore, rispondi a questa email o contatta direttamente l'Associazione.</p>
+""",
+    """
+    <p>We are writing to let you know that your account <strong style="color: {ink};">{username}</strong> has been suspended by the Association.</p>
+    <p>From now on you can no longer access the app or the website.</p>
+    <p>If you think this is a mistake, reply to this email or contact the Association directly.</p>
+""",
+)
+
 _PASSWORD_RESET_EMAIL_BODY: Final[str] = """
     <p>Hai richiesto di reimpostare la password del tuo account.</p>
     <p>Per procedere, clicca sul pulsante qui sotto:</p>
@@ -237,6 +264,8 @@ class AuthService:
         heading: str,
         body: str,
         language: str | None = None,
+        greeting: str | None = None,
+        signature: str | None = None,
     ) -> None:
         try:
             email_service.send_email(
@@ -244,6 +273,8 @@ class AuthService:
                 subject=subject,
                 heading=heading,
                 body=body,
+                greeting=greeting,
+                signature=signature,
                 language=language,
             )
         except Exception as error:
@@ -305,6 +336,29 @@ class AuthService:
             ),
             heading=tr_for(language, "Password modificata", "Password changed"),
             body=_PASSWORD_CHANGED_EMAIL_BODY.to(language),
+            language=language,
+        )
+
+    def _send_account_suspended_email(self, account: Account) -> None:
+        person = account.person
+
+        if not (person and person.email):
+            return
+
+        language = account.language
+
+        self._send_email(
+            recipient=person.email,
+            subject=_ACCOUNT_SUSPENDED_EMAIL_SUBJECT.to(language),
+            heading=_ACCOUNT_SUSPENDED_EMAIL_HEADING.to(language),
+            body=_ACCOUNT_SUSPENDED_EMAIL_BODY.to(language).format(
+                username=escape(account.username),
+                ink=email_service.INK,
+            ),
+            greeting=_ACCOUNT_SUSPENDED_EMAIL_GREETING.to(language).format(
+                first_name=escape(person.first_name),
+            ),
+            signature=email_service.BARE_SIGNATURE,
             language=language,
         )
 
@@ -770,12 +824,15 @@ class AuthService:
         await self.refresh_token_repository.revoke_all_for_account(account.tax_code)
         await self.account_repository.commit()
 
-    async def suspend(self, account: Account, status: AccountStatusEnum) -> None:
-        account.status = status
+    # By an administrator: its owner is told by email, and a lost email lifts nothing.
+    async def suspend(self, account: Account) -> None:
+        account.status = AccountStatusEnum.DISABLED
 
         await self.account_repository.save(account)
         await self.refresh_token_repository.revoke_all_for_account(account.tax_code)
         await self.account_repository.commit()
+
+        self._send_account_suspended_email(account)
 
     async def reactivate(self, account: Account) -> None:
         account.status = AccountStatusEnum.ACTIVE
