@@ -153,16 +153,31 @@ pw.Widget _badge(AccountingPdfStyles styles, String text, {required bool ahead})
   );
 }
 
-// As on the page: the mark, the words, and the line under them.
+// As on the page: a line for each thing it says.
 pw.Widget _situation(AccountingPdfStyles styles, StudentStanding situation, DateTime month)
 {
-  final StandingWords? said = situation.wordsIn(month);
+  final List<StandingWords> lines = situation.wordsIn(month);
 
-  if (said == null)
+  if (lines.isEmpty)
   {
     return accountingDash(styles);
   }
 
+  return pw.Column(
+    mainAxisSize: pw.MainAxisSize.min,
+    crossAxisAlignment: pw.CrossAxisAlignment.start,
+    children: [
+      for (final (int index, StandingWords said) in lines.indexed) ...[
+        if (index > 0) pw.SizedBox(height: 2.5),
+        _situationLine(styles, said),
+      ],
+    ],
+  );
+}
+
+// The mark, the words, and the line under them.
+pw.Widget _situationLine(AccountingPdfStyles styles, StandingWords said)
+{
   final String? below = said.below;
   final String? badge = said.badge;
 

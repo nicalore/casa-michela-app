@@ -281,6 +281,8 @@ class SettlementsData(BaseModel):
         le=_MAX_PACKAGE_HOURS * 60,
         multiple_of=_QUARTER_HOUR,
     )
+    # The window counted the hours still to confirm too.
+    to_confirm: bool = False
     payment: PaymentData
     # A part payment: the money received, which pays the items in order (fees
     # whole, then hours, purchases, balances, the renewal and the hours ahead);
@@ -462,6 +464,8 @@ class LessonPartResponse(BaseModel):
     # At the line's own rate, which settling keeps unless another is asked; past a
     # package or without a fee, what it costs once due by the hour.
     cents: int = 0
+    # Its band is still to confirm: in the administrator's payment window alone.
+    to_confirm: bool = False
 
 
 class HoursLineResponse(BaseModel):
@@ -572,6 +576,8 @@ class HistoryRowResponse(BaseModel):
     left_by_paid_on: date | None = None
     left_by_paid_cents: int | None = None
     left_by_whole_cents: int | None = None
+    # Hours ahead nobody bought as such: the day they were paid for and not done.
+    left_day: date | None = None
     # Paid in part: the balances it left in turn, and what of them is already paid
     # (revoking it revokes those too).
     balance_steps: list[BalanceStepResponse] = []
@@ -641,6 +647,9 @@ class StudentPaymentsResponse(BaseModel):
     tariff_to_agree_since: date | None = None
     # January's renewal still to pay.
     annual_renewal: AnnualRenewalResponse | None = None
+    # For an administrator, while hours are still to confirm: the account with them
+    # counted, as the payment window offers it; of the history only what is owed.
+    to_pay: "StudentPaymentsResponse | None" = None
 
 
 # What blocking a pupil's bookings would do, for its confirmation.

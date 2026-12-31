@@ -1,7 +1,7 @@
 import '../../../core/language/app_language.dart';
 import '../../../core/utils/money.dart';
 import '../../../core/utils/week_range.dart';
-import '../../people/utils/payments_strings.dart' show hoursText;
+import '../../people/utils/payments_strings.dart' show usedLabel;
 
 // Contabilità › «Configurazione iniziale».
 
@@ -133,10 +133,10 @@ String get kHoursLeftChoice => tr('Ore rimaste', 'Hours left');
 String get kPackageEndedChoice => tr('Pacchetto esaurito', 'Package used up');
 String get kOverPackageLabel => tr('Ore oltre il pacchetto da pagare', 'Hours beyond the package due');
 
-// «11h 30m usati su 18h», «11h usate su 18h».
+// «11h 30m usati su 18h», «11h usate su 18h», «1h usata su 18h».
 String usedOf(int used, int hours) => tr(
-  '${hoursText(used)} ${used % 60 != 0 ? 'usati' : 'usate'} su ${hours}h',
-  '${hoursText(used)} used of ${hours}h',
+  '${usedLabel(used)} su ${hours}h',
+  '${usedLabel(used)} of ${hours}h',
 );
 
 String get kHoursState => tr('Situazione delle ore', 'Hours status');

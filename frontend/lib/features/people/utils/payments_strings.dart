@@ -57,22 +57,32 @@ Map<String, String> get kPaymentMethodLabels => {
   'IN_APP': tr('In App', 'In-app'),
 };
 
-// Agrees with the last unit: "7h rimaste", "7h 30m rimasti".
 bool _endsInMinutes(int minutes) => minutes % 60 != 0;
+
+// Agrees with the last unit: "1h rimasta", "7h rimaste", "7h 30m rimasti".
+String _agreeing(int minutes, String one, String many, String masculine)
+{
+  if (_endsInMinutes(minutes))
+  {
+    return masculine;
+  }
+
+  return _one(minutes) ? one : many;
+}
 
 // «0h», never «0m».
 String hoursText(int minutes) => minutes == 0 ? '0h' : formatMinutes(minutes);
 
 String usedLabel(int minutes) =>
-    '${hoursText(minutes)} ${tr(_endsInMinutes(minutes) ? 'usati' : 'usate', 'used')}';
+    '${hoursText(minutes)} ${tr(_agreeing(minutes, 'usata', 'usate', 'usati'), 'used')}';
 
 String leftLabel(int minutes) =>
     '${hoursText(minutes)} ${leftWord(minutes)}';
 
 // The word after the hours alone, for figures setting the hours larger.
-String leftWord(int minutes) => tr(_endsInMinutes(minutes) ? 'rimasti' : 'rimaste', 'left');
+String leftWord(int minutes) => tr(_agreeing(minutes, 'rimasta', 'rimaste', 'rimasti'), 'left');
 
-String paidWord(int minutes) => tr(_endsInMinutes(minutes) ? 'pagati' : 'pagate', 'paid');
+String paidWord(int minutes) => tr(_agreeing(minutes, 'pagata', 'pagate', 'pagati'), 'paid');
 
 String get kToPayUnit => tr('da pagare', 'due');
 
@@ -101,7 +111,11 @@ String get kFeePaidCell => tr('Quota pagata', 'Fee paid');
 String get kFeePartPaidCell => tr('Quota pagata parzialmente', 'Fee partly paid');
 String get kPackagePartPaidCell => tr('Pacchetto pagato parzialmente', 'Package partly paid');
 String get kPackageNotPaidCell => tr('Pacchetto non pagato', 'Package not paid');
+String get kAheadPartPaidCell => tr('Anticipo pagato parzialmente', 'Advance partly paid');
 String get kFeeNotPaidCell => tr('Quota non pagata', 'Fee not paid');
+
+// The online hours at the weekend paid ahead in part: their card's title.
+String get kWeekendAheadPartPaid => tr('Anticipo weekend pagato parzialmente', 'Weekend advance partly paid');
 
 String get kNoActivePackage => tr('Nessuna tariffa attiva', 'No active fare');
 
@@ -110,7 +124,7 @@ String hoursLineUnit(String kind, int minutes)
 {
   return switch (kind)
   {
-    'HOURLY' => tr(_endsInMinutes(minutes) ? 'svolti' : 'svolte', 'done'),
+    'HOURLY' => tr(_agreeing(minutes, 'svolta', 'svolte', 'svolti'), 'done'),
     'OVER_PACKAGE' => tr('oltre il pacchetto', 'over the package'),
     'OVER_FEE' => tr('oltre la quota', 'over the fee'),
     _ => tr('online nel weekend da pagare', 'online at the weekend due'),
@@ -360,6 +374,11 @@ String cancelPaymentMessage(PaymentHistoryRow row)
   // Paid in part: the balance it left goes with it.
   final String balance = kept(row.leftCents);
 
+  if (row.isUnusedAhead)
+  {
+    return _unusedAheadRevoked(row, amount, balance, kept(row.laterPaidCents));
+  }
+
   // Its balance already paid, in part or whole: the whole payment is revoked.
   if (row.laterPaidCents > 0)
   {
@@ -407,6 +426,43 @@ String cancelPaymentMessage(PaymentHistoryRow row)
           'Il pagamento di $amount verrà revocato e dovrà essere nuovamente saldato.',
           'The payment of $amount will be revoked and will have to be settled again.',
         );
+}
+
+// No lesson has drawn on them: nothing to settle again.
+String _unusedAheadRevoked(PaymentHistoryRow row, String amount, String balance, String later)
+{
+  final bool refunded = row.refundsInApp || row.laterInApp;
+  final String revoked = row.laterPaidCents > 0
+      ? refunded
+          ? tr(
+              'Il pagamento di $amount e il saldo già pagato di $later verranno revocati e rimborsati.',
+              'The payment of $amount and the balance of $later already paid will be revoked and refunded.',
+            )
+          : tr(
+              'Il pagamento di $amount e il saldo già pagato di $later verranno revocati.',
+              'The payment of $amount and the balance of $later already paid will be revoked.',
+            )
+      : row.isPartial
+          ? refunded
+              ? tr(
+                  'Il pagamento di $amount verrà revocato e rimborsato, e il saldo di $balance verrà tolto.',
+                  'The payment of $amount will be revoked and refunded, and the balance of $balance will be removed.',
+                )
+              : tr(
+                  'Il pagamento di $amount verrà revocato e il saldo di $balance verrà tolto.',
+                  'The payment of $amount will be revoked and the balance of $balance will be removed.',
+                )
+          : refunded
+              ? tr(
+                  'Il pagamento di $amount verrà revocato e rimborsato.',
+                  'The payment of $amount will be revoked and refunded.',
+                )
+              : tr('Il pagamento di $amount verrà revocato.', 'The payment of $amount will be revoked.');
+
+  return '$revoked ${tr(
+    'Le ore non sono state svolte: non ci sarà nulla da pagare.',
+    'The hours were not done: there will be nothing to pay.',
+  )}';
 }
 
 String get kUnsettledTakenNow =>
@@ -547,7 +603,7 @@ String aheadHours(int minutes)
 
 String aheadTitle(int minutes) => tr('Anticipo di ${aheadHours(minutes)}', 'Advance of ${aheadHours(minutes)}');
 
-// Under the status, over the bar of the hours paid ahead.
+// The card of the hours paid ahead; the PDF's line.
 String aheadPaidLine(int minutes)
 {
   final String said = aheadHours(minutes);
@@ -567,7 +623,13 @@ String weekendAheadTitle(int minutes) => tr(
   'Advance of ${aheadHours(minutes)} online at the weekend',
 );
 
-// Over the bar of the online hours at the weekend paid ahead.
+// Over the bar of a weekend advance paid in part.
+String weekendAheadHours(int minutes) => tr(
+  '${aheadHours(minutes)} online nel weekend',
+  '${aheadHours(minutes)} online at the weekend',
+);
+
+// The card of the online hours at the weekend paid ahead.
 String weekendAheadPaidLine(int minutes)
 {
   final String said = aheadHours(minutes);
@@ -941,6 +1003,26 @@ String historyTitle(PaymentHistoryRow row)
 // Minutes the initial set-up carries, in place of a lesson's day: «Al 15 novembre».
 String atOpeningDay(DateTime day) => tr('Al ${formatDayMonthFull(day)}', 'As of ${formatDayMonthFull(day)}');
 
+// Hours paid with a day's and not done: what the advance they left comes from.
+String paidNotDone(DateTime day) => tr(
+  'Ore di ${formatWeekdayColumnLabel(day).toLowerCase()} pagate e non svolte',
+  'Hours of ${formatWeekdayColumnLabel(day)} paid and not done',
+);
+
+// Under the facts: the part payment a balance is of, the day hours ahead were left by.
+String? leftByLine(PaymentHistoryRow row)
+{
+  if (row.isBalance)
+  {
+    return balanceLeftByLine(row);
+  }
+
+  return row.leftDay == null ? null : '${paidNotDone(row.leftDay!)}.';
+}
+
+// After a day in the payment window, its band still to confirm.
+String get kToConfirmDay => tr('(da confermare)', '(to be confirmed)');
+
 // The days of its lessons: a package running says since when, one paid ahead when it starts.
 String? historyLine(PaymentHistoryRow row)
 {
@@ -950,6 +1032,11 @@ String? historyLine(PaymentHistoryRow row)
   if (first != null && row.lessons.isNotEmpty && row.lessons.every((lesson) => lesson.opening))
   {
     return atOpeningDay(first);
+  }
+
+  if (row.isUnusedAhead && row.leftDay != null)
+  {
+    return paidNotDone(row.leftDay!);
   }
 
   if (row.state == PaymentHistoryState.waiting)
@@ -1051,7 +1138,7 @@ String _tariffTitle(StudentPaymentsItem payments)
   return owed.isEmpty ? tr('Pacchetto in corso', 'Package running') : (unpaid ? kPackageNotPaidCell : kPackagePartPaidCell);
 }
 
-// Over the package's bar or the months when renewing is due; what lapsed, should the title tell the amount.
+// Under the title when renewing is due: when the package ended; the month alone in the PDF.
 String? renewalLine(StudentPaymentsItem payments, DateTime today)
 {
   if (payments.state != PaymentState.renew)
@@ -1097,7 +1184,7 @@ String _overHours(int minutes, String after, String one, String many, String mas
 }
 
 String _doneWhen(int minutes, String when) =>
-    '${_hoursAndMinutes(minutes) ? 'svolte' : (_endsInMinutes(minutes) ? 'svolti' : (_one(minutes) ? 'svolta' : 'svolte'))} $when';
+    '${_hoursAndMinutes(minutes) ? 'svolte' : _agreeing(minutes, 'svolta', 'svolte', 'svolti')} $when';
 
 // The same words in the state card, the history and the notification.
 String get kDonePackageUsedUp => tr('Ore svolte con pacchetto esaurito', 'Hours done with the package used up');
@@ -1174,7 +1261,7 @@ String get kWhichFeeLabel => tr('Mesi da pagare', 'Months to pay');
 String doneInMonth(int minutes) => minutes == 0
     ? tr('Nessuna lezione svolta', 'No lessons done')
     : tr(
-        '${formatMinutes(minutes)} ${_endsInMinutes(minutes) ? 'svolti' : (_one(minutes) ? 'svolta' : 'svolte')}',
+        '${formatMinutes(minutes)} ${_agreeing(minutes, 'svolta', 'svolte', 'svolti')}',
         '${formatMinutes(minutes)} done',
       );
 
@@ -1239,7 +1326,7 @@ List<DateTime> feesToPay(StudentPaymentsItem payments, DateTime today)
   }.toList()..sort();
 }
 
-// Under the state's title: the hours past the package or without a fee, told and never priced.
+// Over the bar or the months when renewing is due: the hours past the package or without a fee, never priced.
 String? overHoursLine(StudentPaymentsItem payments)
 {
   final HoursLineItem? package = payments.line('OVER_PACKAGE');
@@ -1247,9 +1334,7 @@ String? overHoursLine(StudentPaymentsItem payments)
 
   if (payments.state != PaymentState.renew)
   {
-    final int owed = tariffOwedRows(payments).fold(0, (sum, row) => sum + row.amountCents);
-
-    return owed > 0 ? toPay(owed) : null;
+    return null;
   }
 
   if (package != null)
@@ -1261,6 +1346,30 @@ String? overHoursLine(StudentPaymentsItem payments)
   return fee == null
       ? null
       : '${doneFeeNotPaid(several: feesToPay(payments, romeNow()).length > 1)}: ${hoursText(fee.minutes)}';
+}
+
+// Under «Quote non pagate»: «Dicembre», «Novembre e dicembre».
+String? monthsInWords(List<DateTime> months)
+{
+  if (months.isEmpty)
+  {
+    return null;
+  }
+
+  final String joined = _joinedItems([for (final month in months) formatMonthName(month)]);
+
+  return joined[0].toUpperCase() + joined.substring(1);
+}
+
+// What is owed on a card of its own: «Ore svolte da pagare», «Saldo delle ore svolte da pagare».
+String itemToPay(String name) => tr('$name da pagare', '$name to be paid');
+
+// Under it: «€ 28,00 per 2h», the amount alone when no hours are priced.
+String itemAmount(int cents, int? minutes)
+{
+  final String amount = formatAmount(cents);
+
+  return minutes == null ? amount : tr('$amount per ${hoursText(minutes)}', '$amount for ${hoursText(minutes)}');
 }
 
 // Nothing renewed: what lapsed, which renewing is not owed for.
@@ -1289,10 +1398,7 @@ String? paymentStateLine(StudentPaymentsItem payments, DateTime today)
 String get kToPayFlag => tr('Da pagare', 'Due');
 String get kExhaustedBadge => tr('Pacchetto esaurito', 'Package used up');
 String get kTakenBadge => tr('Scalate al rinnovo', 'Deducted at renewal');
-String get kAheadExhaustedBadge => tr('Anticipo esaurito', 'Advance used up');
 String get kTakenAtPaymentBadge => tr('Scalate al pagamento', 'Deducted at payment');
-
-String exhaustedBadge(PaymentHistoryRow row) => row.isAhead ? kAheadExhaustedBadge : kExhaustedBadge;
 
 String takenBadge(PaymentHistoryRow row) => row.isAhead ? kTakenAtPaymentBadge : kTakenBadge;
 

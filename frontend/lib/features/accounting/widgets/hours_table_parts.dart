@@ -10,6 +10,7 @@ import '../../../core/utils/week_range.dart';
 import '../../../shared/widgets/app_add_row_button.dart';
 import '../../../shared/widgets/app_dropdown_field.dart';
 import '../../../shared/widgets/app_menu.dart';
+import '../../../shared/widgets/app_tooltip.dart';
 import '../../../shared/widgets/hover_gold_frame.dart';
 import '../../../shared/widgets/page_density.dart';
 import '../models/teacher_hours_items.dart';
@@ -445,11 +446,19 @@ class HoursRowMenu extends StatelessWidget
 {
   final List<(IconData, String, VoidCallback)> entries;
 
-  const HoursRowMenu({super.key, required this.entries});
+  // Why nothing of the row can be corrected: the menu stays, off.
+  final String? disabledReason;
+
+  const HoursRowMenu({super.key, required this.entries, this.disabledReason});
 
   @override
   Widget build(BuildContext context)
   {
+    if (disabledReason case final String reason)
+    {
+      return AppTooltip(message: reason, child: const _MenuButton(open: false));
+    }
+
     return AppAnchoredMenu(
       alignEnd: true,
       gap: 6,
@@ -478,9 +487,11 @@ class HoursRowMenu extends StatelessWidget
 class _MenuButton extends StatefulWidget
 {
   final bool open;
-  final VoidCallback onTap;
 
-  const _MenuButton({required this.open, required this.onTap});
+  // Null: off.
+  final VoidCallback? onTap;
+
+  const _MenuButton({required this.open, this.onTap});
 
   @override
   State<_MenuButton> createState() => _MenuButtonState();
@@ -493,11 +504,12 @@ class _MenuButtonState extends State<_MenuButton>
   @override
   Widget build(BuildContext context)
   {
-    final bool lit = _hover || widget.open;
+    final bool off = widget.onTap == null;
+    final bool lit = !off && (_hover || widget.open);
 
     // The gold face fades in over the grey one: a hue lerped through grey flickers.
     return MouseRegion(
-      cursor: SystemMouseCursors.click,
+      cursor: off ? SystemMouseCursors.basic : SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
       child: GestureDetector(
@@ -525,7 +537,11 @@ class _MenuButtonState extends State<_MenuButton>
                   child: const SizedBox.expand(),
                 ),
               ),
-              Icon(Icons.more_horiz_rounded, size: 20, color: AppTheme.trialTealDeepText),
+              Icon(
+                Icons.more_horiz_rounded,
+                size: 20,
+                color: off ? AppTheme.trialTealDeepText.withValues(alpha: 0.4) : AppTheme.trialTealDeepText,
+              ),
             ],
           ),
         ),

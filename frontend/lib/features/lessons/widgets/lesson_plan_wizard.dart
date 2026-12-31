@@ -377,11 +377,7 @@ class _LessonPlanWizardState extends State<LessonPlanWizard>
 
     if (total > _booking.duration)
     {
-      return tr(
-        'Le lezioni coprono ${formatMinutes(total)} delle ${formatMinutes(_booking.duration)} '
-            'richieste.',
-        'The lessons cover ${formatMinutes(total)} of the ${formatMinutes(_booking.duration)} requested.',
-      );
+      return lessonsOverRequestRefusal(total, _booking.duration);
     }
 
     return null;

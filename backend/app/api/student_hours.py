@@ -16,6 +16,7 @@ from app.schemas.student_hours import (
 from app.schemas.teacher_hours import HoursSpan
 from app.services import student_hours
 from app.services.accounting_lock import lock_band
+from app.services.something_to_pay import with_something_to_pay
 from app.services.student_hours import UNSET, PupilBandSummary, PupilRow
 from app.services.worked_hours import Span, minutes_of, time_of
 
@@ -38,7 +39,7 @@ def _time(minutes: int | None) -> time | None:
     return None if minutes is None else time_of(minutes)
 
 
-def _row(row: PupilRow) -> StudentHoursRowResponse:
+def _row(row: PupilRow, *, payable: bool) -> StudentHoursRowResponse:
     situation = row.situation
 
     return StudentHoursRowResponse(
@@ -52,6 +53,7 @@ def _row(row: PupilRow) -> StudentHoursRowResponse:
         work=[_span(span) for span in row.work],
         minutes=row.minutes,
         in_tariff=row.in_tariff,
+        payable=payable,
         situation=StudentSituationResponse(
             kind=situation.kind,
             tariff_kind=(
@@ -64,16 +66,20 @@ def _row(row: PupilRow) -> StudentHoursRowResponse:
             cost_cents=situation.cost_cents,
             part_paid=situation.part_paid,
             unpaid=situation.unpaid,
+            left_minutes=situation.left_minutes,
         ),
     )
 
 
-def _band(summary: PupilBandSummary) -> StudentHoursBandResponse:
+def _band(
+    summary: PupilBandSummary,
+    payable: set[str],
+) -> StudentHoursBandResponse:
     return StudentHoursBandResponse(
         date=summary.day,
         band=summary.band,
         status=summary.status.value,
-        rows=[_row(row) for row in summary.rows],
+        rows=[_row(row, payable=row.tax_code in payable) for row in summary.rows],
         last_end=_time(summary.last_end),
         lessons_over=summary.lessons_over,
         next_change=_time(summary.next_change),
@@ -82,7 +88,11 @@ def _band(summary: PupilBandSummary) -> StudentHoursBandResponse:
 
 
 async def _summary(db: DbSession, day: date, band: str) -> StudentHoursBandResponse:
-    return _band(await student_hours.band_summary(db, day, band, now_in_rome()))
+    now = now_in_rome()
+    summary = await student_hours.band_summary(db, day, band, now)
+    codes = [row.tax_code for row in summary.rows]
+
+    return _band(summary, await with_something_to_pay(db, codes, now))
 
 
 @router.get("/{day}/{band}", response_model=StudentHoursBandResponse)

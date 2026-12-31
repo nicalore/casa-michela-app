@@ -287,17 +287,7 @@ class _AvailabilityTabState extends State<AvailabilityTab>
     if (!isOpenOn(widget.openingDays, widget.selectedDay, kPresenceMode) &&
         !isOpenOn(widget.openingDays, widget.selectedDay, kOnlineMode))
     {
-      return LessonsClosedDay(
-        leftovers: [
-          for (final group in _dayGroups)
-            AvailabilityCard(
-              group: group,
-              onEditRequested: widget.readOnly ? null : (onSaved) => _showWizard(group: group, onEditSaved: onSaved),
-              onDelete: widget.readOnly ? null : () => widget.onDeleteGroup(group.slots),
-              onOpenTeacher: _openerOf(group),
-            ),
-        ],
-      );
+      return const LessonsClosedDay();
     }
 
     final groups = _filteredGroups;

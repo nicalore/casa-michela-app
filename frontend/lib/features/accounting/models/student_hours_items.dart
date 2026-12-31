@@ -1,4 +1,18 @@
 import '../../people/models/person_face.dart';
+import '../../people/utils/payments_strings.dart'
+    show
+        feeTitle,
+        hoursLineUnit,
+        hoursText,
+        kAheadPartPaidCell,
+        kExhaustedBadge,
+        kFeeNotPaid,
+        kPackageNotPaidCell,
+        kPackagePartPaidCell,
+        leftLabel;
+import '../utils/accounting_strings.dart';
+import '../utils/opening_strings.dart' show kOpeningPending;
+import 'student_month_items.dart' show StandingWords;
 import 'teacher_hours_items.dart';
 
 enum StudentSituationKind
@@ -53,7 +67,7 @@ class StudentSituation
   final int? tariffCents;
   final int? packageHours;
 
-  // Left of the package or of the hours paid ahead; once they ran out, those not covered.
+  // Left of the package or of the hours paid ahead; of a band to settle, those past the hours paid.
   final int minutes;
 
   // The package running from this band is a renewal, already paid.
@@ -68,6 +82,9 @@ class StudentSituation
   // The package it draws on was bought and not paid, owed whole.
   final bool unpaid;
 
+  // Paid for this band and not done, still to confirm: they stay as hours ahead.
+  final int leftMinutes;
+
   const StudentSituation({
     required this.kind,
     required this.tariffKind,
@@ -78,6 +95,7 @@ class StudentSituation
     required this.costCents,
     this.partPaid = false,
     this.unpaid = false,
+    this.leftMinutes = 0,
   });
 
   factory StudentSituation.fromJson(Map<String, dynamic> json)
@@ -92,23 +110,52 @@ class StudentSituation
       costCents: json['cost_cents'] as int,
       partPaid: json['part_paid'] as bool? ?? false,
       unpaid: json['unpaid'] as bool? ?? false,
+      leftMinutes: json['left_minutes'] as int? ?? 0,
     );
   }
 
-  // Teal in order, gold for what is to pay or renew.
-  bool get isDue => switch (kind)
+  // What the row says, a line for each thing: what is not paid first, then the hours left.
+  // [day]: the band's, whose month the fee speaks of.
+  List<StandingWords> wordsOn(DateTime day)
   {
-    StudentSituationKind.packageLeft || StudentSituationKind.aheadLeft => partPaid || unpaid,
-    StudentSituationKind.packageEnded ||
-    StudentSituationKind.monthPartPaid ||
-    StudentSituationKind.monthNotPaid ||
-    StudentSituationKind.monthUnpaid ||
-    StudentSituationKind.settle ||
-    StudentSituationKind.partPaid ||
-    StudentSituationKind.aheadEnded ||
-    StudentSituationKind.toAgree => true,
-    _ => false,
-  };
+    StandingWords one(String text, {String? below, String? badge, bool ahead = false, bool due = false}) =>
+        (text: text, below: below, badge: badge, ahead: ahead, due: due);
+
+    return switch (kind)
+    {
+      StudentSituationKind.none => const [],
+      StudentSituationKind.packageLeft => [
+          if (partPaid || unpaid) one(partPaid ? kPackagePartPaidCell : kPackageNotPaidCell, due: true),
+          one(leftLabel(minutes), badge: renewed ? kRenewalBadge : null),
+        ],
+      StudentSituationKind.packageEnded => [
+          one(
+            kExhaustedBadge,
+            below: minutes == 0 ? null : '${hoursText(minutes)} ${hoursLineUnit('OVER_PACKAGE', minutes)}',
+            due: true,
+          ),
+        ],
+      StudentSituationKind.monthPaid => [one(monthPaidSituation(day))],
+      StudentSituationKind.monthPartPaid => [one(kPartPaidSituation, below: feeTitle(day), due: true)],
+      StudentSituationKind.monthNotPaid => [one(kFeeNotPaid, below: feeTitle(day), due: true)],
+      StudentSituationKind.monthUnpaid => [one(monthUnpaidSituation(day), due: true)],
+      StudentSituationKind.settle => [
+          one(kToSettleSituation, below: minutes == 0 ? null : overPaidHours(hoursText(minutes)), due: true),
+        ],
+      StudentSituationKind.paid => [one(kPaidSituation)],
+      StudentSituationKind.partPaid => [one(kPartPaidSituation, due: true)],
+      StudentSituationKind.aheadLeft => [
+          if (partPaid) one(kAheadPartPaidCell, due: true),
+          one(leftLabel(minutes), badge: kAheadBadge, ahead: true),
+        ],
+      // The last of the hours ahead paid for the band.
+      StudentSituationKind.aheadEnded => [
+          partPaid ? one(kAheadPartPaidCell, due: true) : one(kPaidSituation, badge: kAheadBadge, ahead: true),
+        ],
+      StudentSituationKind.pending => [one(kOpeningPending)],
+      StudentSituationKind.toAgree => [one(kToAgreeSituation, due: true)],
+    };
+  }
 }
 
 class StudentHoursRow implements PersonFace
@@ -135,6 +182,9 @@ class StudentHoursRow implements PersonFace
   // False for online hours paid apart at their own rate: by default at the weekend.
   final bool inTariff;
 
+  // «PAGA» has something for them.
+  final bool payable;
+
   const StudentHoursRow({
     required this.taxCode,
     required this.firstName,
@@ -147,6 +197,7 @@ class StudentHoursRow implements PersonFace
     required this.minutes,
     required this.situation,
     this.inTariff = true,
+    this.payable = true,
   });
 
   factory StudentHoursRow.fromJson(Map<String, dynamic> json)
@@ -165,6 +216,7 @@ class StudentHoursRow implements PersonFace
       minutes: json['minutes'] as int,
       situation: StudentSituation.fromJson(json['situation'] as Map<String, dynamic>),
       inTariff: json['in_tariff'] as bool? ?? true,
+      payable: json['payable'] as bool? ?? true,
     );
   }
 
@@ -174,6 +226,9 @@ class StudentHoursRow implements PersonFace
   String get fullName => '$firstName $lastName';
 
   bool get isOnline => mode == kOnline;
+
+  // Paid for this band, then taken out of the calendar: here for the hours their payment leaves.
+  bool get gone => planned == null && !added;
 
   // Differs from the calendar's stretch at that place.
   bool changedAt(int index, {required bool end})

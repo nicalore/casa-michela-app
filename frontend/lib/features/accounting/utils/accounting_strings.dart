@@ -244,6 +244,11 @@ String monthUnpaidSituation(DateTime month) => tr(
 );
 String get kToSettleSituation => tr('Da pagare', 'Due');
 String get kPaidSituation => tr('Pagata', 'Paid');
+// Under «Da pagare», once part of the day was paid: «30m oltre le ore pagate in anticipo».
+String overPaidHours(String hours) =>
+    tr('$hours oltre le ore pagate in anticipo', '$hours over the hours paid in advance');
+// Paid for the band, then out of the calendar: nothing to correct in their row.
+String get kNoLongerPlanned => tr('Non è più nel calendario', 'No longer in the calendar');
 // Back to collaborating by a booking, the rate not set yet.
 String get kToAgreeSituation => tr('Tariffa da concordare', 'Rate to be agreed');
 // The day a part payment's money stopped in.

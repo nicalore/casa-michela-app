@@ -1,6 +1,6 @@
 import logging
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Final
 
@@ -66,6 +66,11 @@ _SETTLE_AGAIN: Final[Bilingual] = Bilingual(
 _REFUNDED: Final[Bilingual] = Bilingual(
     "È stato rimborsato e dovrà essere nuovamente saldato.",
     "It has been refunded and will have to be settled again.",
+)
+# Hours ahead not used: nothing to settle again.
+_REFUNDED_ONLY: Final[Bilingual] = Bilingual(
+    "È stato rimborsato.",
+    "It has been refunded.",
 )
 
 _AT_PACKAGE_END: Final[Bilingual] = Bilingual(
@@ -271,25 +276,30 @@ async def _recorded(
     )
 
 
-# What was revoked: its items, the money they had brought, and whether it was paid
-# in the app (so refunded).
+# What was revoked: its items, the money they had brought, whether it was paid in
+# the app (so refunded) and whether it is owed again.
 @dataclass(frozen=True)
 class Revoked:
     items: tuple[Item, ...]
     cents: int
     in_app: bool
+    owed_again: bool = True
 
 
 def revoked_payment(
     payment: StudentPayment,
     balances: Sequence[PaymentBalance],
+    *,
+    owed_again: bool = True,
 ) -> Revoked:
-    return _revoked(
+    revoked = _revoked(
         (_PAYMENT, payment.id),
         payment.amount_cents,
         payment.online_payment_id,
         balances,
     )
+
+    return replace(revoked, owed_again=owed_again)
 
 
 # January's two fees, always whole and revoked together.
@@ -379,14 +389,23 @@ async def _revoked_told(
         for code, name in await _payers(db, pupil, but)
         if code not in undone
     ]
-    reason = _REFUNDED if revoked.in_app else _SETTLE_AGAIN
+    bodies = _TO_DETAILS
+
+    if revoked.owed_again or revoked.in_app:
+        reason = _REFUNDED if revoked.in_app else _SETTLE_AGAIN
+
+        if not revoked.owed_again:
+            reason = _REFUNDED_ONLY
+
+        bodies = (_joined(reason, _TO_DETAILS[0]), _joined(reason, _TO_DETAILS[1]))
+
     told = await _tell(
         db,
         pupil,
         payers,
         kind=_REVOKED,
         titles=_REVOKED_TITLES,
-        bodies=(_joined(reason, _TO_DETAILS[0]), _joined(reason, _TO_DETAILS[1])),
+        bodies=bodies,
         known=_known(list(revoked.items)),
         amount=revoked.cents,
     )

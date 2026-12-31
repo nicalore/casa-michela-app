@@ -15,6 +15,8 @@ class SettleDay
   final bool opening;
   // Under the tariff in force: what a renewal or hours ahead may take.
   final bool current;
+  // Not confirmed yet: its hours may still change.
+  final bool toConfirm;
 
   const SettleDay({
     required this.day,
@@ -22,6 +24,7 @@ class SettleDay
     required this.cents,
     required this.opening,
     required this.current,
+    this.toConfirm = false,
   });
 }
 
@@ -103,31 +106,9 @@ List<SettleItem> settleItemsOf(StudentPaymentsItem payments)
   ];
 }
 
-// Owed besides the package or the fee: a card of its own, «SALDA» in it.
-List<SettleItem> owedApartOf(StudentPaymentsItem payments)
-{
-  if (!byPackageOrMonth(payments))
-  {
-    return const [];
-  }
-
-  final List<PaymentHistoryRow> tariff = tariffOwedRows(payments);
-
-  return [
-    for (final item in settleItemsOf(payments))
-      if (!item.isFee && !tariff.contains(item.whole)) item,
-  ];
-}
-
 // The enrolment and the insurance, always owed together: a card of their own.
 List<SettleItem> owedFeesOf(StudentPaymentsItem payments) =>
-    byPackageOrMonth(payments) ? settleItemsOf(payments).where((item) => item.isFee).toList() : const [];
-
-// «Ore online nel weekend (3h)», «Assicurazione 2026».
-String owedApartName(SettleItem item) =>
-    item.line == null ? item.name : '${item.name} (${hoursText(item.line!.minutes).replaceAll(' ', '\u00A0')})';
-
-int owedApartCents(List<SettleItem> items) => items.fold(0, (sum, item) => sum + item.cents);
+    settleItemsOf(payments).where((item) => item.isFee).toList();
 
 // The administrator's window: the fees on top, as the money pays them first.
 List<SettleItem> feesFirst(List<SettleItem> items) => [
@@ -154,6 +135,7 @@ List<SettleDay> _daysOf(HoursLineItem line)
         cents: byDay[day]!.fold(0, (sum, part) => sum + part.cents),
         opening: byDay[day]!.every((part) => part.opening),
         current: byDay[day]!.every((part) => part.current),
+        toConfirm: byDay[day]!.any((part) => part.toConfirm),
       ),
   ];
 }

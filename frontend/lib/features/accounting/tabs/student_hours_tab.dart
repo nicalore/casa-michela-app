@@ -26,11 +26,15 @@ import '../../../shared/widgets/search_reveal.dart';
 import '../../../shared/widgets/snackbar.dart';
 import '../../association/models/opening_day_item.dart';
 import '../../association/tabs/opening_hours/calendar_bounds.dart';
+import '../../bookings/utils/bookings_block_strings.dart' show kBookingsUnblockedByPayment;
 import '../../lessons/utils/calendar_jump.dart';
 import '../../lessons/utils/opening_window.dart';
 import '../../lessons/widgets/lessons_day_bar.dart';
 import '../../people/models/person_item.dart';
-import '../../people/utils/payments_strings.dart' show kPaymentsSection;
+import '../../people/models/student_payments_item.dart';
+import '../../people/utils/payments_strings.dart' show kPaymentsSection, kSettled;
+import '../../people/widgets/admin_pay_dialog.dart';
+import '../../people/widgets/student_payment_dialogs.dart' show goesOnOverInAppPayment;
 import '../accounting_page.dart';
 import '../export/accounting_pdf_export.dart';
 import '../export/student_hours_pdf.dart';
@@ -85,6 +89,7 @@ class _StudentHoursTabState extends State<StudentHoursTab> with DestinationRefre
   Object? _error;
   bool _busy = false;
   bool _exporting = false;
+  bool _paying = false;
 
   // A later answer for another day or band drops an earlier one.
   int _request = 0;
@@ -416,6 +421,63 @@ class _StudentHoursTabState extends State<StudentHoursTab> with DestinationRefre
     }
   }
 
+  // The window of their record, on what they owe now: the line follows by itself.
+  Future<void> _pay(StudentHoursRow row) async
+  {
+    if (_paying)
+    {
+      return;
+    }
+
+    _paying = true;
+
+    final PersonItem person = PersonItem(
+      fiscalCode: row.taxCode,
+      firstName: row.firstName,
+      lastName: row.lastName,
+      roles: const [_studentRole],
+      createdAt: _today,
+    );
+
+    try
+    {
+      final StudentPaymentsItem payments = await _api.getStudentPayments(row.taxCode);
+
+      if (!mounted || !await goesOnOverInAppPayment(context, person, payments) || !mounted)
+      {
+        return;
+      }
+
+      final StudentPaymentsItem? saved = await showAdminPayDialog(context: context, person: person, payments: payments);
+
+      if (!mounted)
+      {
+        return;
+      }
+
+      if (saved != null)
+      {
+        final bool unblocked = payments.bookingsBlockedSince != null && saved.bookingsBlockedSince == null;
+
+        CustomSnackBar.show(context: context, message: unblocked ? '$kSettled $kBookingsUnblockedByPayment' : kSettled);
+      }
+
+      // Read again even when nothing was saved: the window may have been refused for hours changed since.
+      await _load();
+    }
+    catch (error)
+    {
+      if (mounted)
+      {
+        CustomSnackBar.show(context: context, message: readableApiError(error), isError: true);
+      }
+    }
+    finally
+    {
+      _paying = false;
+    }
+  }
+
   // Their record, on its payments; its way back leads here.
   void _openStudent(StudentHoursRow row)
   {
@@ -453,7 +515,8 @@ class _StudentHoursTabState extends State<StudentHoursTab> with DestinationRefre
         day: _day,
         band: _band,
         students: students,
-        present: {for (final row in data.rows) row.taxCode},
+        // Out of the calendar, they may have come all the same.
+        present: {for (final row in data.rows) if (!row.gone) row.taxCode},
       );
 
       if (added != null && mounted)
@@ -710,6 +773,7 @@ class _StudentHoursTabState extends State<StudentHoursTab> with DestinationRefre
                           onAction: _act,
                           onAddStudent: () => unawaited(_addStudent()),
                           onOpenStudent: _openStudent,
+                          onPay: (row) => unawaited(_pay(row)),
                           search: _search,
                         ),
                       ),

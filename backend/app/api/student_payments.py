@@ -87,8 +87,10 @@ from app.services.payment_balances import (
 )
 from app.services.push import joined
 from app.services.role_service import RoleService
+from app.services.student_hours import hours_to_confirm
 from app.services.student_payments import (
     HistoryRow,
+    ToConfirm,
     days_interleaved,
     shown_state,
     student_payment_status,
@@ -484,6 +486,7 @@ def _history_row(row: HistoryRow) -> HistoryRowResponse:
         whole_cents=(
             payment.whole_cents if payment is not None and not payment.unpaid else None
         ),
+        left_day=payment.left_day if payment is not None else None,
     )
 
 
@@ -513,6 +516,7 @@ async def _response(
     member: Member,
     *,
     with_fees: bool = True,
+    to_confirm: ToConfirm | None = None,
 ) -> StudentPaymentsResponse:
     student = await db.get(Student, member.tax_code) is not None
     blocked = await bookings_block.blocked_at(db, member.tax_code) if student else None
@@ -527,7 +531,12 @@ async def _response(
     owed = owed_cents(fees, balances)
     part_months = await part_paid_months(db, balances)
     found = (
-        await student_payment_status(db, member.tax_code, now_in_rome())
+        await student_payment_status(
+            db,
+            member.tax_code,
+            now_in_rome(),
+            to_confirm=to_confirm,
+        )
         if student
         else None
     )
@@ -707,6 +716,7 @@ async def _response(
                         current=part.tariff_id == current_id,
                         opening=part.opening,
                         cents=part.cents,
+                        to_confirm=part.lesson_id in (to_confirm or {}),
                     )
                     for part in line.parts
                 ],
@@ -734,6 +744,35 @@ async def _response(
         bookings_in_order=bookable,
         tariff_to_agree_since=agree,
         annual_renewal=renewal,
+    )
+
+
+# As an administrator reads it: beside the account, what the payment window offers
+# with the hours still to confirm.
+async def _admin_response(
+    db: AsyncSession,
+    member: Member,
+) -> StudentPaymentsResponse:
+    response = await _response(db, member)
+
+    if not response.student:
+        return response
+
+    pending = await hours_to_confirm(db, member.tax_code, now_in_rome())
+
+    if not pending:
+        return response
+
+    to_pay = await _response(db, member, to_confirm=pending)
+
+    return response.model_copy(
+        update={
+            "to_pay": to_pay.model_copy(
+                update={
+                    "history": [row for row in to_pay.history if row.paid_on is None],
+                },
+            ),
+        },
     )
 
 
@@ -840,6 +879,8 @@ async def student_payments(
 
     if view == "FEES" or only_fees:
         response = await _fees_response(db, member)
+    elif identity.is_admin and not family and not without_fees:
+        response = await _admin_response(db, member)
     else:
         response = await _response(db, member, with_fees=not without_fees)
 
@@ -890,7 +931,7 @@ async def _saved(
         joined([push.queued(db), *([told] if told is not None else [])]),
     )
 
-    return await _response(db, member)
+    return await _admin_response(db, member)
 
 
 async def _pupil_or_404(db: AsyncSession, tax_code: str) -> Member:
@@ -939,7 +980,7 @@ async def block_bookings(
     await db.commit()
     background.add_task(push.deliver, told)
 
-    return await _response(db, member)
+    return await _admin_response(db, member)
 
 
 @router.delete(
@@ -958,7 +999,7 @@ async def unblock_bookings(
     await db.commit()
     background.add_task(push.deliver, told)
 
-    return await _response(db, member)
+    return await _admin_response(db, member)
 
 
 # A family's choice, priced here and paid on Stripe's page.
@@ -1231,6 +1272,9 @@ async def settle_items(
     now = now_in_rome()
     await online_payments.close_open(db, member.tax_code, now)
     before = await payment_notices.paid_items(db, member.tax_code)
+    pending = (
+        await hours_to_confirm(db, member.tax_code, now) if payload.to_confirm else None
+    )
 
     if payload.buys:
         await _writable(db, member)
@@ -1294,6 +1338,7 @@ async def settle_items(
             SettlementData(**choice.model_dump(), payment=payload.payment),
             now,
             at_most=budget.next(),
+            to_confirm=pending,
         )
         budget.spend(payment.amount_cents)
 
@@ -1321,7 +1366,7 @@ async def settle_items(
             )
             budget.spend(settled.cash_cents)
 
-    await _buy(db, member.tax_code, payload, now, budget)
+    await _buy(db, member.tax_code, payload, now, budget, pending)
     budget.close()
     return await _saved(db, member, identity, background, before)
 
@@ -1333,6 +1378,7 @@ async def _buy(
     payload: SettlementsData,
     now: datetime,
     budget: Budget,
+    to_confirm: ToConfirm | None,
 ) -> None:
     renewal, ahead = payload.renewal, payload.ahead
 
@@ -1345,6 +1391,7 @@ async def _buy(
             payload.payment,
             now,
             budget,
+            to_confirm,
         )
 
     bought: list[StudentPayment] = []
@@ -1360,6 +1407,7 @@ async def _buy(
                     payment=payload.payment,
                 ),
                 now,
+                to_confirm=to_confirm,
             ),
         )
 
@@ -1475,7 +1523,15 @@ async def cancel_payment(
         paid_in_app = (payment.online_payment_id, payment.amount_cents)
         # Paid in part: the whole goes, its balances' payments too.
         taken = await balances_after(db, payment_id=payment.id)
-        revoked = payment_notices.revoked_payment(payment, taken)
+        revoked = payment_notices.revoked_payment(
+            payment,
+            taken,
+            owed_again=not await payments_service.unused_ahead(
+                db,
+                payment,
+                now_in_rome(),
+            ),
+        )
         await _take_back(db, taken)
 
     await _refund(db, paid_in_app, f"payment-{payment_id}")
@@ -1570,4 +1626,4 @@ async def _revoked(
     await db.commit()
     background.add_task(push.deliver, push.queued(db))
 
-    return await _response(db, member)
+    return await _admin_response(db, member)

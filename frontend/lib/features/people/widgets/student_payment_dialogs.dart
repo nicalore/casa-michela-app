@@ -204,12 +204,18 @@ Future<StudentPaymentsItem?> confirmOverInAppPayment({
     // What was read stays: the server closes Stripe's page whatever happens.
   }
 
-  if (!fresh.payingInApp || !context.mounted)
+  return context.mounted && await goesOnOverInAppPayment(context, person, fresh) && context.mounted ? fresh : null;
+}
+
+// Whether the administrator goes on, with a family on Stripe's page.
+Future<bool> goesOnOverInAppPayment(BuildContext context, PersonItem person, StudentPaymentsItem payments) async
+{
+  if (!payments.payingInApp)
   {
-    return context.mounted ? fresh : null;
+    return true;
   }
 
-  final bool confirmed = await askPersonConfirmation(
+  return askPersonConfirmation(
     context,
     eyebrow: kPaymentEyebrow,
     message: [TextSpan(text: inAppUnderWay(person.firstName))],
@@ -217,8 +223,6 @@ Future<StudentPaymentsItem?> confirmOverInAppPayment({
     confirmIcon: Icons.arrow_forward_rounded,
     danger: false,
   );
-
-  return confirmed && context.mounted ? fresh : null;
 }
 
 // ---------------------------------------------------------------- cancel

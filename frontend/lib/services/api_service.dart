@@ -2874,9 +2874,12 @@ class ApiService
     ({int minutes, int centsPerHour})? ahead,
     int? weekendAheadMinutes,
     int? paidCents,
+    // The hours still to confirm too, as the summary writes them.
+    bool toConfirm = false,
   })
   {
     return _postStudentPayments(taxCode, 'settlements', {
+      'to_confirm': toConfirm,
       if (annualRenewal != null)
         'annual_renewal': {
           'membership_cents': annualRenewal.membershipCents,

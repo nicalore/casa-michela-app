@@ -23,6 +23,7 @@ from app.models.student_payment import (
 from app.models.student_tariff import StudentTariff, TariffKindEnum
 from app.services.enrollment_spans import EnrolledSpan, hours_spans, is_enrolled_on
 from app.services.opening_state import money_from
+from app.services.paid_not_done import paid_bands
 from app.services.payment_balances import owed_payment_ids
 from app.services.standard_tariffs import PaymentRates
 from app.services.student_hours import pupil_band_ends
@@ -51,7 +52,6 @@ StandingKind = Literal[
     "SETTLE",
     "SETTLED",
     "AHEAD_LEFT",
-    "AHEAD_ENDED",
     "PENDING",
     "TO_AGREE",
 ]
@@ -60,8 +60,8 @@ StandingKind = Literal[
 @dataclass(frozen=True)
 class Standing:
     kind: StandingKind
-    # Left of the package or of the hours paid ahead; once they ran out, those of
-    # them not covered.
+    # Left of the package or of the hours paid ahead; once the package ran out,
+    # those it did not cover.
     minutes: int = 0
     # All that is left to settle.
     due_cents: int = 0
@@ -198,13 +198,15 @@ async def _month_state(
     end = month_after(month)
     ends = await pupil_band_ends(db, month, end)
     added = await _added_bands(db, month, end)
+    # Paid for before being confirmed: to confirm even with nobody left in them.
+    paid = await paid_bands(db, month, end)
     confirmations = await _confirmations(db, month, end)
     first = await money_from(db)
 
     pending: set[tuple[date, str]] = set()
     coming = False
 
-    for key in {*ends, *added, *confirmations}:
+    for key in {*ends, *added, *paid, *confirmations}:
         # The set-up covers the bands before the accounting start.
         if first is not None and key[0] < first:
             continue
@@ -231,7 +233,6 @@ async def _month_state(
 
 def standing_of(
     status: PaymentStatus | None,
-    payments: Sequence[StudentPayment],
     owed_cents: int = 0,
     *,
     fee_part_paid: bool = False,
@@ -285,12 +286,6 @@ def standing_of(
             minutes=ahead.total_minutes - ahead.used_minutes,
             due_cents=due,
         )
-
-    hourly = status.line(HoursKindEnum.HOURLY)
-    paid_ahead = any(item.kind == StudentPaymentKindEnum.AHEAD for item in payments)
-
-    if hourly is not None and hourly.minutes > 0 and paid_ahead:
-        return Standing("AHEAD_ENDED", minutes=hourly.minutes, due_cents=due)
 
     return Standing("SETTLE" if due else "SETTLED", due_cents=due)
 
@@ -363,7 +358,6 @@ def _standing(ledger: _Ledger, day: date) -> Standing:
 
     return standing_of(
         status,
-        payments,
         owed,
         fee_part_paid=fee_part_paid,
         fee_not_paid=fee_not_paid,

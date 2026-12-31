@@ -18,11 +18,11 @@ import '../../../features/people/models/person_face.dart';
 import '../../../features/people/models/person_item.dart';
 import '../../../features/people/models/student_payments_item.dart';
 import '../../../features/people/person_jump.dart';
+import '../../../features/people/utils/payment_cards.dart';
 import '../../../features/people/utils/payments_strings.dart';
 import '../../../features/people/widgets/family_pay_choice.dart' show familyCanPay;
 import '../../../features/people/widgets/month_labels.dart';
 import '../../../features/people/widgets/person_detail_widgets.dart' show DetailRowData;
-import '../../../features/people/widgets/settle_items.dart';
 import '../../../features/people/widgets/student_payment_history.dart' show PaymentDueFlag, ToAgreeFlag, hoursUse;
 import '../../../services/api_service.dart';
 import '../../../shared/widgets/whole_words.dart';
@@ -762,6 +762,10 @@ class _PaymentsView extends StatelessWidget
     // No tariff to show while it is to be agreed.
     final bool summary = payments.student && !payments.tariffToAgree;
 
+    // Everything paid or to pay has its card, once there is a rate; the annual fees even without.
+    final bool listed = payments.state != null && !payments.tariffToAgree;
+    final List<PaymentCardItem> items = listed ? paymentCardsOf(payments) : annualFeesCardsOf(payments);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -771,17 +775,24 @@ class _PaymentsView extends StatelessWidget
           if (summary) const SizedBox(height: _gap),
           MobileRenewalCard(renewal: renewal, tablet: tablet),
         ],
-        if (payments.tariffToAgree) ...[
-          if (payments.renewal != null) const SizedBox(height: _gap),
-          _ToAgreeCard(tablet: tablet),
-        ]
-        else if (payments.state != null) ...[
+        if (items.isNotEmpty) ...[
           if (summary || payments.renewal != null) const SizedBox(height: _gap),
-          _tourCard(kFamilyTourStatus, _StatusCard(payments: payments, tablet: tablet)),
-          if (owedApartOf(payments) case final owed when owed.isNotEmpty) ...[
-            const SizedBox(height: _gap),
-            _OwedCard(items: owed, tablet: tablet),
-          ],
+          _tourCard(
+            listed ? kFamilyTourStatus : null,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (index, item) in items.indexed) ...[
+                  if (index > 0) const SizedBox(height: _gap),
+                  _ItemCard(item: item, tablet: tablet),
+                ],
+              ],
+            ),
+          ),
+        ],
+        if (payments.tariffToAgree) ...[
+          if (payments.renewal != null || items.isNotEmpty) const SizedBox(height: _gap),
+          _ToAgreeCard(tablet: tablet),
         ],
         // Anything to pay: «PAGA» under the state, on the sea like the page's other buttons.
         if (familyCanPay(payments)) ...[
@@ -909,62 +920,97 @@ class _SummaryCard extends StatelessWidget
   }
 }
 
-// The badge and the state's title, the line under it.
-class _StateLine extends StatelessWidget
+// One thing paid or to pay: how it stands, then its hours or its months.
+class _ItemCard extends StatelessWidget
 {
-  final StudentPaymentsItem payments;
+  final PaymentCardItem item;
   final bool tablet;
 
-  const _StateLine({required this.payments, required this.tablet});
+  const _ItemCard({required this.item, required this.tablet});
+
+  Widget _text(String text, {required double size, required FontWeight weight, required Color colour, double? height})
+  {
+    return WholeWords(
+      child: Text(
+        withoutOrphans(text),
+        style: GoogleFonts.plusJakartaSans(fontSize: size, fontWeight: weight, height: height, color: colour),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context)
   {
-    final bool ok = tariffInOrder(payments);
+    final bool ok = item.inOrder;
     final double badge = tablet ? 50 : 44;
-    final String? instead = overHoursLine(payments);
 
-    return Row(
-      children: [
-        Container(
-          width: badge,
-          height: badge,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: ok ? AppTheme.brandGradient : AppTheme.goldGradient,
-          ),
-          child: Icon(ok ? Icons.check_rounded : Icons.warning_amber_rounded, size: badge * 0.54, color: Colors.white),
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
+    return MobileGlassPanel(
+      padding: tablet ? const EdgeInsets.fromLTRB(24, 18, 24, 20) : const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      borderRadius: const BorderRadius.all(Radius.circular(_cardRadius)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
-              WholeWords(
-                child: Text(
-                  withoutOrphans(paymentStateTitle(payments)),
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: tablet ? 24 : 21,
-                    fontWeight: FontWeight.w800,
-                    color: ok ? AppTheme.trialOceanText : AppTheme.modifiedAccent,
-                  ),
+              Container(
+                width: badge,
+                height: badge,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: ok ? AppTheme.brandGradient : AppTheme.goldGradient,
+                ),
+                child: Icon(
+                  switch (ok)
+                  {
+                    true => Icons.check_rounded,
+                    false => item.annual ? Icons.autorenew_rounded : Icons.warning_amber_rounded,
+                  },
+                  size: badge * 0.54,
+                  color: Colors.white,
                 ),
               ),
-              // The amount's other way: renewing takes the hours owed.
-              if (instead != null) ...[
-                const SizedBox(height: 3),
-                _PartLine(instead, tablet: tablet),
-              ],
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _text(
+                      item.title,
+                      size: tablet ? 24 : 21,
+                      weight: FontWeight.w800,
+                      height: 1.2,
+                      colour: ok ? AppTheme.trialOceanText : AppTheme.modifiedAccent,
+                    ),
+                    if (item.line case final String line) ...[
+                      const SizedBox(height: 3),
+                      _text(
+                        line,
+                        size: tablet ? 16 : 15,
+                        weight: FontWeight.w600,
+                        colour: AppTheme.trialOceanText,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ],
           ),
-        ),
-      ],
+          if (item.hasDetails) const _Hairline(),
+          if (item.hoursLine case final String line) ...[
+            _PartLine(line, tablet: tablet),
+            const SizedBox(height: 8),
+          ],
+          if (item.hours case final hours?)
+            _HoursBar(used: hours.used, total: hours.total, tablet: tablet, ahead: item.ahead),
+          if (item.months case final months?) _MonthStrip(months: months, tablet: tablet),
+        ],
+      ),
     );
   }
 }
 
-// Over a part of the status card: each names itself under the hairline.
+// Over a card's bar or months: each names itself under the hairline.
 class _PartLine extends StatelessWidget
 {
   final String text;
@@ -999,117 +1045,6 @@ class _Hairline extends StatelessWidget
       margin: const EdgeInsets.symmetric(vertical: 14),
       height: 1,
       color: AppTheme.trialInk.withValues(alpha: 0.09),
-    );
-  }
-}
-
-// The package's hours, or those paid ahead, the school year's months.
-List<Widget> _details(StudentPaymentsItem payments, bool tablet)
-{
-  final PackageStatusItem? package = payments.package;
-  final AheadStatusItem? ahead = payments.ahead;
-  final AheadStatusItem? weekend = payments.weekendAhead;
-  final List<MonthStateItem>? months = payments.months;
-  final String? renewal = renewalLine(payments, romeNow());
-
-  return [
-    if (payments.tariff?.isPackage == true && (package != null || renewal != null)) ...[
-      const _Hairline(),
-      if (renewal != null) _PartLine(renewal, tablet: tablet),
-      if (package != null) ...[
-        if (renewal != null) const SizedBox(height: 8),
-        _HoursBar(used: package.usedMinutes, total: package.totalMinutes, tablet: tablet),
-      ],
-    ],
-    if (ahead != null && payments.tariff?.isHourly == true) ...[
-      const _Hairline(),
-      _PartLine(aheadPaidLine(ahead.totalMinutes), tablet: tablet),
-      const SizedBox(height: 8),
-      _HoursBar(used: ahead.usedMinutes, total: ahead.totalMinutes, tablet: tablet),
-    ],
-    if (months != null) ...[
-      const _Hairline(),
-      if (renewal != null) ...[
-        _PartLine(renewal, tablet: tablet),
-        const SizedBox(height: 8),
-      ],
-      _MonthStrip(months: months, tablet: tablet),
-    ],
-    // Under any tariff: its own line names it.
-    if (weekend != null) ...[
-      const _Hairline(),
-      _PartLine(weekendAheadPaidLine(weekend.totalMinutes), tablet: tablet),
-      const SizedBox(height: 8),
-      _HoursBar(used: weekend.usedMinutes, total: weekend.totalMinutes, tablet: tablet),
-    ],
-  ];
-}
-
-// Owed besides the package or the fee: «PAGA» under it pays both.
-class _OwedCard extends StatelessWidget
-{
-  final List<SettleItem> items;
-  final bool tablet;
-
-  const _OwedCard({required this.items, required this.tablet});
-
-  @override
-  Widget build(BuildContext context)
-  {
-    final double badge = tablet ? 50 : 44;
-
-    return MobileGlassPanel(
-      padding: tablet ? const EdgeInsets.fromLTRB(24, 18, 24, 20) : const EdgeInsets.fromLTRB(18, 16, 18, 16),
-      borderRadius: const BorderRadius.all(Radius.circular(_cardRadius)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: badge,
-                height: badge,
-                decoration: BoxDecoration(shape: BoxShape.circle, gradient: AppTheme.goldGradient),
-                child: Icon(Icons.receipt_long_rounded, size: badge * 0.54, color: Colors.white),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: WholeWords(
-                  child: Text(
-                    withoutOrphans(toPay(owedApartCents(items))),
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: tablet ? 24 : 21,
-                      fontWeight: FontWeight.w800,
-                      color: AppTheme.modifiedAccent,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const _Hairline(),
-          for (final (index, item) in items.indexed) ...[
-            if (index > 0) const SizedBox(height: 6),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: _PartLine(owedApartName(item), tablet: tablet)),
-                if (items.length > 1) ...[
-                  const SizedBox(width: 12),
-                  Text(
-                    formatAmount(item.cents),
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: tablet ? 15 : 14,
-                      fontWeight: FontWeight.w800,
-                      color: AppTheme.modifiedAccent,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ],
-        ],
-      ),
     );
   }
 }
@@ -1164,42 +1099,21 @@ class _ToAgreeCard extends StatelessWidget
   }
 }
 
-class _StatusCard extends StatelessWidget
-{
-  final StudentPaymentsItem payments;
-  final bool tablet;
-
-  const _StatusCard({required this.payments, required this.tablet});
-
-  @override
-  Widget build(BuildContext context)
-  {
-    return MobileGlassPanel(
-      padding: tablet ? const EdgeInsets.fromLTRB(24, 18, 24, 20) : const EdgeInsets.fromLTRB(18, 16, 18, 16),
-      borderRadius: const BorderRadius.all(Radius.circular(_cardRadius)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _StateLine(payments: payments, tablet: tablet),
-          ..._details(payments, tablet),
-        ],
-      ),
-    );
-  }
-}
-
 class _HoursBar extends StatelessWidget
 {
   final int used;
   final int total;
   final bool tablet;
 
-  const _HoursBar({required this.used, required this.total, required this.tablet});
+  // Hours ahead are simply used, with nothing to renew: only a package used up is gold.
+  final bool ahead;
+
+  const _HoursBar({required this.used, required this.total, required this.tablet, this.ahead = false});
 
   @override
   Widget build(BuildContext context)
   {
-    final bool usedUp = used >= total;
+    final bool gold = used >= total && !ahead;
     final double share = total == 0 ? 1 : (used / total).clamp(0, 1).toDouble();
     final TextStyle label = GoogleFonts.plusJakartaSans(
       fontSize: tablet ? 15 : 14,
@@ -1216,8 +1130,8 @@ class _HoursBar extends StatelessWidget
             Expanded(child: Text(usedLabel(used), style: label)),
             const SizedBox(width: 16),
             Text(
-              leftLabel(usedUp ? 0 : total - used),
-              style: usedUp ? label.copyWith(color: AppTheme.modifiedAccent) : label,
+              leftLabel(used >= total ? 0 : total - used),
+              style: gold ? label.copyWith(color: AppTheme.modifiedAccent) : label,
             ),
           ],
         ),
@@ -1236,7 +1150,7 @@ class _HoursBar extends StatelessWidget
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(height / 2),
                       gradient: LinearGradient(
-                        colors: usedUp ? AppTheme.goldGradient.colors : [AppTheme.trialTurquoise, AppTheme.trialTealDeep],
+                        colors: gold ? AppTheme.goldGradient.colors : [AppTheme.trialTurquoise, AppTheme.trialTealDeep],
                       ),
                     ),
                   ),
@@ -1823,7 +1737,7 @@ class _PaymentSheetState extends State<_PaymentSheet>
         if (row.isPartial) DetailRowData(kBalanceFact, formatAmount(row.leftCents)),
       ],
     );
-    final String? leftBy = row.isBalance ? balanceLeftByLine(row) : null;
+    final String? leftBy = leftByLine(row);
 
     if (leftBy == null && !row.partsUnderFacts)
     {
@@ -1847,6 +1761,8 @@ class _PaymentSheetState extends State<_PaymentSheet>
               ),
             ),
           ),
+          // As the room each fact keeps under itself.
+          if (!row.partsUnderFacts) const SizedBox(height: 12),
         ],
         if (row.partsUnderFacts) ...[
           const SizedBox(height: 12),
@@ -1972,7 +1888,7 @@ class _PaymentSheetState extends State<_PaymentSheet>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   _fitted(lesson.opening ? atOpeningDay(lesson.day) : formatWeekdayColumnLabel(lesson.day), day),
-                  if (lesson.exhausted) ...[const SizedBox(height: 4), _badge(exhaustedBadge(row))],
+                  if (lesson.exhausted && row.isPackage) ...[const SizedBox(height: 4), _badge(kExhaustedBadge)],
                   if (lesson.beforePayment) ...[const SizedBox(height: 4), _badge(takenBadge(row), blue: true)],
                 ],
               ),
@@ -2056,7 +1972,7 @@ class _PaymentSheetState extends State<_PaymentSheet>
             if (use != null) ...[
               Padding(
                 padding: const EdgeInsets.only(top: 4),
-                child: _HoursBar(used: use.$1, total: use.$2, tablet: false),
+                child: _HoursBar(used: use.$1, total: use.$2, tablet: false, ahead: row.isAhead),
               ),
               const SizedBox(height: 18),
             ],

@@ -37,6 +37,8 @@ class StudentSituationResponse(BaseModel):
     unpaid: bool = False
     # What this band's hours add to what is left to settle.
     cost_cents: int
+    # Hours paid for this band and not done in it, still to use.
+    left_minutes: int = 0
 
 
 class StudentHoursRowResponse(BaseModel):
@@ -53,6 +55,8 @@ class StudentHoursRowResponse(BaseModel):
     minutes: int
     # False for online hours paid apart at their own rate: by default at the weekend.
     in_tariff: bool = True
+    # The payment window has something to pay for them.
+    payable: bool = True
     situation: StudentSituationResponse
 
 

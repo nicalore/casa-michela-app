@@ -1,6 +1,6 @@
 import '../../people/models/person_face.dart';
 import '../../people/utils/payments_strings.dart'
-    show hoursLineUnit, hoursText, kAheadExhaustedBadge, kExhaustedBadge, kFeeNotPaidCell, kFeePartPaidCell, leftLabel;
+    show hoursLineUnit, hoursText, kExhaustedBadge, kFeeNotPaidCell, kFeePartPaidCell, leftLabel;
 import '../utils/accounting_strings.dart';
 import 'teacher_month_items.dart';
 import '../utils/opening_strings.dart' show kOpeningPending;
@@ -22,7 +22,6 @@ enum StudentStandingKind
   settle,
   settled,
   aheadLeft,
-  aheadEnded,
   pending,
   toAgree,
 }
@@ -40,7 +39,6 @@ StudentStandingKind _standingKind(String text)
     'SETTLE' => StudentStandingKind.settle,
     'SETTLED' => StudentStandingKind.settled,
     'AHEAD_LEFT' => StudentStandingKind.aheadLeft,
-    'AHEAD_ENDED' => StudentStandingKind.aheadEnded,
     'PENDING' => StudentStandingKind.pending,
     'TO_AGREE' => StudentStandingKind.toAgree,
     _ => StudentStandingKind.none,
@@ -55,7 +53,7 @@ class StudentStanding
 {
   final StudentStandingKind kind;
 
-  // Left of the package or of the hours paid ahead; once they ran out, those not covered.
+  // Left of the package or of the hours paid ahead; once the package ran out, those not covered.
   final int minutes;
 
   // All that is left to settle.
@@ -76,9 +74,9 @@ class StudentStanding
     );
   }
 
-  // The daily summary's words; something left to settle comes first, the state under it.
+  // The daily summary's words, a line for each thing they say: what is to pay first.
   // [month]: the summary's, whose fee a monthly tariff speaks of.
-  StandingWords? wordsIn(DateTime month)
+  List<StandingWords> wordsIn(DateTime month)
   {
     final String left = leftLabel(minutes);
 
@@ -106,13 +104,6 @@ class StudentStanding
       StudentStandingKind.settle => (text: toSettleAmount(dueCents), below: null, badge: null, ahead: false, due: true),
       StudentStandingKind.settled => (text: kNothingToSettle, below: null, badge: null, ahead: false, due: false),
       StudentStandingKind.aheadLeft => (text: left, below: null, badge: kAheadBadge, ahead: true, due: false),
-      StudentStandingKind.aheadEnded => (
-          text: kAheadExhaustedBadge,
-          below: minutes == 0 ? null : '${hoursText(minutes)} ${kToSettleSituation.toLowerCase()}',
-          badge: null,
-          ahead: false,
-          due: true,
-        ),
       StudentStandingKind.pending => (text: kOpeningPending, below: null, badge: null, ahead: false, due: false),
       // Hours owed from before the return come first, the rate to agree under them.
       StudentStandingKind.toAgree => (
@@ -127,11 +118,20 @@ class StudentStanding
 
     if (said == null || said.due || dueCents == 0)
     {
-      return said;
+      return [?said];
     }
 
-    // In order with the tariff, yet hours to settle (online at the weekend, say).
-    return (text: toSettleAmount(dueCents), below: said.text, badge: said.badge, ahead: said.ahead, due: true);
+    final String owed = toSettleAmount(dueCents);
+
+    return switch (kind)
+    {
+      // What is owed is the fee's: one thing, said by the line under it.
+      StudentStandingKind.monthPartPaid || StudentStandingKind.monthNotPaid => [
+          (text: owed, below: said.text, badge: null, ahead: false, due: true),
+        ],
+      // In order with the tariff, and something else to pay (online at the weekend, say).
+      _ => [(text: owed, below: null, badge: null, ahead: false, due: true), said],
+    };
   }
 }
 

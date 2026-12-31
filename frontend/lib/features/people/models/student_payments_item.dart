@@ -129,12 +129,16 @@ class LessonPartItem
   // At the line's own rate, which settling keeps unless another is asked.
   final int cents;
 
+  // Its band still to confirm: administrators alone read it.
+  final bool toConfirm;
+
   const LessonPartItem({
     required this.day,
     required this.minutes,
     required this.current,
     this.opening = false,
     this.cents = 0,
+    this.toConfirm = false,
   });
 
   factory LessonPartItem.fromJson(Map<String, dynamic> json)
@@ -145,6 +149,7 @@ class LessonPartItem
       current: json['current'] as bool? ?? false,
       opening: json['opening'] as bool? ?? false,
       cents: json['cents'] as int? ?? 0,
+      toConfirm: json['to_confirm'] as bool? ?? false,
     );
   }
 }
@@ -320,6 +325,9 @@ class PaymentHistoryRow
   final int laterPaidCents;
   final bool laterInApp;
 
+  // Hours ahead left by a payment: the day they were paid for and not done.
+  final DateTime? leftDay;
+
   const PaymentHistoryRow({
     required this.kind,
     this.paidOn,
@@ -351,6 +359,7 @@ class PaymentHistoryRow
     this.balanceSteps = const [],
     this.laterPaidCents = 0,
     this.laterInApp = false,
+    this.leftDay,
   });
 
   bool get isPaid => paidOn != null;
@@ -388,6 +397,8 @@ class PaymentHistoryRow
   // By the hour or online at the weekend: both count down what was bought.
   bool get isAhead => kind == 'AHEAD' || isWeekendAhead;
   bool get isWeekendAhead => kind == 'WEEKEND_AHEAD';
+  // No lesson has drawn on them: revoked, nothing is owed again.
+  bool get isUnusedAhead => isAhead && lessons.isEmpty;
   // Hours done since a return by booking, before the rate was agreed: no price yet.
   // Past the package or without the month's fee: told, never settled.
   bool get isOver => paidOn == null && const {'OVER_PACKAGE', 'OVER_FEE'}.contains(kind);
@@ -464,6 +475,7 @@ class PaymentHistoryRow
       ],
       laterPaidCents: json['later_paid_cents'] as int? ?? 0,
       laterInApp: json['later_in_app'] as bool? ?? false,
+      leftDay: json['left_day'] == null ? null : DateTime.parse(json['left_day'] as String),
     );
   }
 }
@@ -566,6 +578,10 @@ class StudentPaymentsItem
   // January: the new year's fees, while the year before is enrolled and this one is not yet.
   final AnnualRenewalItem? renewal;
 
+  // Administrators only: the same payments with the hours still to confirm, as «PAGA» reads them. Null when
+  // there are none.
+  final StudentPaymentsItem? toPay;
+
   const StudentPaymentsItem({
     this.student = true,
     this.readOnly = false,
@@ -593,7 +609,11 @@ class StudentPaymentsItem
     this.bookingsBlockedSince,
     this.bookingsInOrder = true,
     this.renewal,
+    this.toPay,
   });
+
+  // What the administrators' window pays.
+  StudentPaymentsItem get payable => toPay ?? this;
 
   // Until the set-up says how the pupil stood, nothing but the fees is paid here.
   bool get openingPending => opening == 'PENDING';
@@ -702,6 +722,7 @@ class StudentPaymentsItem
       renewal: json['annual_renewal'] == null
           ? null
           : AnnualRenewalItem.fromJson(json['annual_renewal'] as Map<String, dynamic>),
+      toPay: json['to_pay'] == null ? null : StudentPaymentsItem.fromJson(json['to_pay'] as Map<String, dynamic>),
     );
   }
 }

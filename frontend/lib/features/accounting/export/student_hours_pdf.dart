@@ -10,24 +10,14 @@ import '../../../core/utils/week_range.dart';
 import '../../lessons/export/calendar_pdf_palette.dart';
 import '../../people/utils/payments_strings.dart'
     show
-        feeTitle,
-        hoursLineUnit,
-        hoursText,
-        kAheadExhaustedBadge,
         kCostColumn,
-        kExhaustedBadge,
-        kFeeNotPaid,
-        kHoursPartPaid,
-        kPackageNotPaid,
-        kPackagePartPaid,
         kTariffKindLabels,
-        leftLabel,
         tariffCost;
 import '../models/student_hours_items.dart';
+import '../models/student_month_items.dart' show StandingWords;
 import '../models/teacher_hours_items.dart';
 import '../utils/accounting_strings.dart';
 import 'accounting_pdf_look.dart';
-import '../utils/opening_strings.dart' show kOpeningPending;
 
 typedef StudentHoursPdfBand = ({TimeBucket band, StudentHoursBand data});
 
@@ -183,55 +173,32 @@ pw.Widget _chip(AccountingPdfStyles styles, String text, {required bool ahead})
   );
 }
 
-// As on the page: the mark, the text, and the hours not covered under it.
+// As on the page: a line for each thing it says.
 pw.Widget _situation(AccountingPdfStyles styles, StudentSituation situation, DateTime day)
 {
-  final int minutes = situation.minutes;
+  final List<StandingWords> lines = situation.wordsOn(day);
 
-  final ({String text, String? below, String? badge, bool ahead})? said = switch (situation.kind)
-  {
-    StudentSituationKind.packageLeft => (
-        text: leftLabel(minutes),
-        below: situation.partPaid ? kPackagePartPaid : (situation.unpaid ? kPackageNotPaid : null),
-        badge: situation.renewed ? kRenewalBadge : null,
-        ahead: false,
-      ),
-    StudentSituationKind.packageEnded => (
-        text: kExhaustedBadge,
-        below: minutes == 0 ? null : '${hoursText(minutes)} ${hoursLineUnit('OVER_PACKAGE', minutes)}',
-        badge: null,
-        ahead: false,
-      ),
-    StudentSituationKind.monthPaid => (text: monthPaidSituation(day), below: null, badge: null, ahead: false),
-    StudentSituationKind.monthPartPaid => (text: kPartPaidSituation, below: feeTitle(day), badge: null, ahead: false),
-    StudentSituationKind.monthNotPaid => (text: kFeeNotPaid, below: feeTitle(day), badge: null, ahead: false),
-    StudentSituationKind.monthUnpaid => (text: monthUnpaidSituation(day), below: null, badge: null, ahead: false),
-    StudentSituationKind.settle => (text: kToSettleSituation, below: null, badge: null, ahead: false),
-    StudentSituationKind.paid => (text: kPaidSituation, below: null, badge: null, ahead: false),
-    StudentSituationKind.partPaid => (text: kPartPaidSituation, below: null, badge: null, ahead: false),
-    StudentSituationKind.aheadLeft => (
-        text: leftLabel(minutes),
-        below: situation.partPaid ? kHoursPartPaid : null,
-        badge: kAheadBadge,
-        ahead: true,
-      ),
-    StudentSituationKind.aheadEnded => (
-        text: kAheadExhaustedBadge,
-        below: minutes == 0 ? null : '${hoursText(minutes)} ${kToSettleSituation.toLowerCase()}',
-        badge: null,
-        ahead: false,
-      ),
-    StudentSituationKind.pending => (text: kOpeningPending, below: null, badge: null, ahead: false),
-    StudentSituationKind.toAgree => (text: kToAgreeSituation, below: null, badge: null, ahead: false),
-    StudentSituationKind.none => null,
-  };
-
-  if (said == null)
+  if (lines.isEmpty)
   {
     return accountingDash(styles);
   }
 
-  final bool due = situation.isDue;
+  return pw.Column(
+    mainAxisSize: pw.MainAxisSize.min,
+    crossAxisAlignment: pw.CrossAxisAlignment.start,
+    children: [
+      for (final (int index, StandingWords said) in lines.indexed) ...[
+        if (index > 0) pw.SizedBox(height: 2.5),
+        _situationLine(styles, said),
+      ],
+    ],
+  );
+}
+
+// The mark, the text, and the line under it.
+pw.Widget _situationLine(AccountingPdfStyles styles, StandingWords said)
+{
+  final bool due = said.due;
   final String? below = said.below;
   final String? badge = said.badge;
 

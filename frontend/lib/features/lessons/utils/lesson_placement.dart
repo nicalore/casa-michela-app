@@ -154,9 +154,26 @@ String noSharedDisciplineRefusal(String teacher) => tr(
 );
 
 String remainingMinutesRefusal(int minutes) => tr(
-  'Restano solo ${formatMinutes(minutes)} di questa prenotazione.',
+  '${minutes ~/ 60 == 1 ? 'Resta' : 'Restano'} solo ${formatMinutes(minutes)} di questa prenotazione.',
   'Only ${formatMinutes(minutes)} of this booking is left.',
 );
+
+String lessonsOverRequestRefusal(int total, int requested)
+{
+  final String hours = formatMinutes(requested);
+  final String of = switch (requested)
+  {
+    < 60 => 'dei $hours richiesti',
+    60 => 'della $hours richiesta',
+    _ when requested % 60 != 0 => 'delle ore richieste ($hours)',
+    _ => 'delle $hours richieste',
+  };
+
+  return tr(
+    'Le lezioni coprono ${formatMinutes(total)} $of.',
+    'The lessons cover ${formatMinutes(total)} of the $hours requested.',
+  );
+}
 
 String leaveRoomForTheRestRefusal(int minutes, Iterable<String> disciplines) => tr(
   'Al massimo ${formatMinutes(minutes)}: ${disciplines.join(', ')} resta da pianificare.',

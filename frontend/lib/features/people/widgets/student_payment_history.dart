@@ -66,7 +66,7 @@ Color get _closingRule => AppTheme.trialInk.withValues(alpha: 0.28);
   return null;
 }
 
-// As the status card's: used on the left, left on the right, the bar under them; gold once used up.
+// As the status card's: used on the left, left on the right, the bar under them; a package used up is gold.
 class PaymentHoursBar extends StatelessWidget
 {
   final int used;
@@ -74,12 +74,22 @@ class PaymentHoursBar extends StatelessWidget
   final double fontSize;
   final double height;
 
-  const PaymentHoursBar({super.key, required this.used, required this.total, required this.fontSize, required this.height});
+  // Hours ahead are simply used, with nothing to renew.
+  final bool ahead;
+
+  const PaymentHoursBar({
+    super.key,
+    required this.used,
+    required this.total,
+    required this.fontSize,
+    required this.height,
+    required this.ahead,
+  });
 
   @override
   Widget build(BuildContext context)
   {
-    final bool usedUp = used >= total;
+    final bool gold = used >= total && !ahead;
     final double share = total == 0 ? 1 : (used / total).clamp(0, 1).toDouble();
     final TextStyle label = GoogleFonts.plusJakartaSans(
       fontSize: fontSize,
@@ -95,8 +105,8 @@ class PaymentHoursBar extends StatelessWidget
             Expanded(child: Text(usedLabel(used), style: label)),
             const SizedBox(width: 16),
             Text(
-              leftLabel(usedUp ? 0 : total - used),
-              style: usedUp ? label.copyWith(color: AppTheme.modifiedAccent) : label,
+              leftLabel(used >= total ? 0 : total - used),
+              style: gold ? label.copyWith(color: AppTheme.modifiedAccent) : label,
             ),
           ],
         ),
@@ -115,7 +125,7 @@ class PaymentHoursBar extends StatelessWidget
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(height / 2),
                       gradient: LinearGradient(
-                        colors: usedUp ? AppTheme.goldGradient.colors : [AppTheme.trialTurquoise, AppTheme.trialTealDeep],
+                        colors: gold ? AppTheme.goldGradient.colors : [AppTheme.trialTurquoise, AppTheme.trialTealDeep],
                       ),
                     ),
                   ),
@@ -977,10 +987,11 @@ class _PaymentDetailsState extends State<_PaymentDetails>
     );
   }
 
-  // A balance says which part payment left it; anything else paid in part, what it paid and left.
+  // A balance says which part payment left it, hours ahead the day they were not done; anything else paid in
+  // part, what it paid and left.
   Widget _factsPill()
   {
-    final String? leftBy = row.isBalance ? balanceLeftByLine(row) : null;
+    final String? leftBy = leftByLine(row);
     final bool parts = row.partsUnderFacts;
     final int? insurance = row.insuranceCents;
 
@@ -1116,7 +1127,7 @@ class _PaymentDetailsState extends State<_PaymentDetails>
                         lesson.opening ? atOpeningDay(lesson.day) : formatWeekdayColumnLabel(lesson.day),
                         style: cell.copyWith(fontWeight: FontWeight.w600),
                       ),
-                      if (lesson.exhausted) _Badge(exhaustedBadge(row)),
+                      if (lesson.exhausted && row.isPackage) _Badge(kExhaustedBadge),
                       if (lesson.beforePayment) _Badge(takenBadge(row), blue: true),
                     ],
                   ),
@@ -1243,7 +1254,7 @@ class _PaymentDetailsState extends State<_PaymentDetails>
                 children: [
                   _lessonsTitle(),
                   if (hoursUse(row) case (final int used, final int total)) ...[
-                    PaymentHoursBar(used: used, total: total, fontSize: 15, height: 10),
+                    PaymentHoursBar(used: used, total: total, fontSize: 15, height: 10, ahead: row.isAhead),
                     const SizedBox(height: 20),
                   ],
                   _lessons(),

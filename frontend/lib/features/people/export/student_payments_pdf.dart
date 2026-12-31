@@ -365,7 +365,10 @@ pw.TableRow _lessonRow(
       pw.Row(
         children: [
           pw.Text(formatWeekdayColumnLabel(lesson.day), style: styles.cell),
-          if (lesson.exhausted) ...[pw.SizedBox(width: 4), accountingTag(styles, exhaustedBadge(row).toUpperCase())],
+          if (lesson.exhausted && row.isPackage) ...[
+            pw.SizedBox(width: 4),
+            accountingTag(styles, kExhaustedBadge.toUpperCase()),
+          ],
           if (lesson.beforePayment) ...[pw.SizedBox(width: 4), accountingTag(styles, takenBadge(row).toUpperCase())],
         ],
       ),

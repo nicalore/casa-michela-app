@@ -32,6 +32,7 @@ const double _wordsInset = _tickInset + AppCheckMark.size + _tickGap;
 
 // Everything an administrator can be paid, in one window and one payment: the tariff to renew, what is owed,
 // and what is paid ahead. The family's blocks, with the amounts, the day and the method to write.
+// With the hours still to confirm, when there are any.
 Future<StudentPaymentsItem?> showAdminPayDialog({
   required BuildContext context,
   required PersonItem person,
@@ -41,7 +42,7 @@ Future<StudentPaymentsItem?> showAdminPayDialog({
   return showBlurredDialog<StudentPaymentsItem>(
     context: context,
     barrierLabel: 'Payment',
-    builder: (_) => _AdminPayDialog(person: person, payments: payments),
+    builder: (_) => _AdminPayDialog(person: person, payments: payments.payable),
   );
 }
 
@@ -344,6 +345,7 @@ class _AdminPayDialogState extends State<_AdminPayDialog>
     {
       saved = await ApiService().settleStudentItems(
         taxCode: widget.person.fiscalCode,
+        toConfirm: true,
         hours: [
           for (final int i in ticked)
             if (items[i].line case final HoursLineItem line)
@@ -580,7 +582,10 @@ class _AdminPayDialogState extends State<_AdminPayDialog>
           partial: chosen.isNotEmpty && chosen.length < free.length,
           muted: whole,
           onTap: whole ? null : () => setState(() => _choice.toggleItem(index)),
-          lines: [if (item.period case final String period) _line(period)],
+          lines: [
+            if (item.period case final String period)
+              _line(item.days.length == 1 && item.days.single.toConfirm ? '$period $kToConfirmDay' : period),
+          ],
           amount: formatAmount(_itemCents(item, chosen.isEmpty ? free : chosen)),
           fields: index != _editable
               ? null
@@ -607,8 +612,14 @@ class _AdminPayDialogState extends State<_AdminPayDialog>
             AppCheckMark(selected: ticked || covered, muted: covered),
             const SizedBox(width: 12),
             Expanded(
-              child: Text(
-                day.opening ? atOpeningDay(day.day) : formatWeekdayColumnLabel(day.day),
+              child: Text.rich(
+                TextSpan(
+                  text: day.opening ? atOpeningDay(day.day) : formatWeekdayColumnLabel(day.day),
+                  children: [
+                    if (day.toConfirm)
+                      TextSpan(text: ' $kToConfirmDay', style: TextStyle(color: AppTheme.trialMutedText)),
+                  ],
+                ),
                 style: _text(14.5, FontWeight.w500, covered ? AppTheme.trialMutedText : AppTheme.trialOceanText),
               ),
             ),

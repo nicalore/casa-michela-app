@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show max;
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -30,11 +31,11 @@ import '../../association/models/standard_tariffs_item.dart';
 import '../models/annual_renewal_item.dart';
 import '../models/person_item.dart';
 import '../models/student_payments_item.dart';
+import '../utils/payment_cards.dart';
 import '../utils/payments_strings.dart';
 import '../utils/renewal_strings.dart';
 import '../widgets/bookings_block_actions.dart';
 import '../widgets/person_detail_widgets.dart';
-import '../widgets/settle_items.dart';
 import '../widgets/admin_pay_dialog.dart';
 import '../widgets/month_labels.dart';
 import '../widgets/student_payment_dialogs.dart';
@@ -542,7 +543,7 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
   }
 
   // Owed, to renew or ahead: administrators only, a family's is under the cards.
-  bool _pays(StudentPaymentsItem payments) => !widget.family && familyCanPay(payments);
+  bool _pays(StudentPaymentsItem payments) => !widget.family && familyCanPay(payments.payable);
 
   // Without a tariff's buttons, in their place: the PDF on small windows, the first tariff, «PAGA».
   Widget _otherActions(StudentPaymentsItem payments, {required bool exports, required bool firstTariff})
@@ -728,6 +729,25 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
     );
   }
 
+  // A card for each thing paid or to pay; the bookings' block on the first of the lessons not in order.
+  List<Widget> _itemCards(StudentPaymentsItem payments, _Metrics metrics, double gap)
+  {
+    final List<PaymentCardItem> items = paymentCardsOf(payments);
+    final int blocking = max(0, items.indexWhere((item) => !item.inOrder && !item.annual));
+
+    return [
+      for (final (index, item) in items.indexed) ...[
+        if (index > 0) SizedBox(height: gap),
+        _ItemCard(
+          item: item,
+          metrics: metrics,
+          blockActions: index == blocking ? _blockActions(payments) : const [],
+          blockedSince: index == blocking && !widget.family ? payments.bookingsBlockedSince : null,
+        ),
+      ],
+    ];
+  }
+
   @override
   Widget build(BuildContext context)
   {
@@ -764,8 +784,8 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
         !own && payments.student && payments.tariff == null && !payments.readOnly && !payments.tariffToAgree;
     final AnnualRenewalItem? renewal = payments.renewal;
 
-    final List<SettleItem> owedApart = owedApartOf(payments);
-    final List<SettleItem> owedFees = owedFeesOf(payments);
+    // Everything paid or to pay has its card, once the rate and the initial set-up are there.
+    final bool listed = payments.state != null && !payments.tariffToAgree && !payments.openingPending;
 
     // A family's one «PAGA», for everything: under the cards, always in the same place.
     final List<Widget> pay = own && familyCanPay(payments) ? [SizedBox(height: gap), _payButton(payments)] : const [];
@@ -796,16 +816,12 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
         SizedBox(height: gap),
         _RenewalCard(renewal: renewal, metrics: metrics),
       ],
-      // As January's card: the two fees together.
-      if (owedFees.isNotEmpty) ...[
-        SizedBox(height: gap),
-        _OwedCard(
-          title: feesToPayTitle(owedFees.first.whole!.year!),
-          lines: [for (final item in owedFees) item.period ?? item.name],
-          icon: Icons.autorenew_rounded,
-          metrics: metrics,
-        ),
-      ],
+      // As January's card: among the others when they are all listed.
+      if (!listed)
+        for (final PaymentCardItem fees in annualFeesCardsOf(payments)) ...[
+          SizedBox(height: gap),
+          _ItemCard(item: fees, metrics: metrics),
+        ],
       if (payments.tariffToAgree) ...[
         SizedBox(height: gap),
         _ToAgreeCard(
@@ -829,32 +845,15 @@ class _PersonPaymentsTabState extends State<PersonPaymentsTab>
         ...pay,
         ..._history(payments, gap),
       ]
-      else if (payments.state != null) ...[
-        // Whoever left: only what is still owed.
-        if (!payments.readOnly || owedApart.isEmpty) ...[
+      else if (listed) ...[
         SizedBox(height: gap),
         DesktopTourTarget(
           id: widget.tour == FamilyTabTour.child ? kTourFamilyStatus : null,
-          child: _StatusCard(
-            payments: payments,
-            metrics: metrics,
-            blockActions: _blockActions(payments),
-            blockedSince: own ? null : payments.bookingsBlockedSince,
-            family: own,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: _itemCards(payments, metrics, gap),
           ),
         ),
-        ],
-        if (owedApart.isNotEmpty) ...[
-          SizedBox(height: gap),
-          _OwedCard(
-            title: toPay(owedApartCents(owedApart)),
-            lines: [
-              for (final item in owedApart)
-                owedApart.length == 1 ? owedApartName(item) : '${owedApartName(item)}: ${formatAmount(item.cents)}',
-            ],
-            metrics: metrics,
-          ),
-        ],
         ...pay,
         ..._history(payments, gap),
       ]
@@ -1105,33 +1104,26 @@ class _SummaryCard extends StatelessWidget
   }
 }
 
-class _StatusCard extends StatelessWidget
+// One thing paid or to pay: how it stands, then its hours or its months.
+class _ItemCard extends StatelessWidget
 {
-  final StudentPaymentsItem payments;
+  final PaymentCardItem item;
   final _Metrics metrics;
 
   // The administrator's: blocking or unblocking the pupil's bookings, and since when they are blocked.
   final List<Widget> blockActions;
   final DateTime? blockedSince;
 
-  // The family reading their own: the lines speak to them, else of them.
-  final bool family;
-
-  const _StatusCard({
-    required this.payments,
+  const _ItemCard({
+    required this.item,
     required this.metrics,
     this.blockActions = const [],
     this.blockedSince,
-    this.family = true,
   });
-
-  bool get _ok => tariffInOrder(payments);
-
-  String get _title => paymentStateTitle(payments);
 
   Widget _header()
   {
-    final String? instead = overHoursLine(payments);
+    final bool ok = item.inOrder;
 
     return Row(
       children: [
@@ -1140,10 +1132,14 @@ class _StatusCard extends StatelessWidget
           height: metrics.badge,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            gradient: _ok ? AppTheme.brandGradient : AppTheme.goldGradient,
+            gradient: ok ? AppTheme.brandGradient : AppTheme.goldGradient,
           ),
           child: Icon(
-            _ok ? Icons.check_rounded : Icons.warning_amber_rounded,
+            switch (ok)
+            {
+              true => Icons.check_rounded,
+              false => item.annual ? Icons.autorenew_rounded : Icons.warning_amber_rounded,
+            },
             size: metrics.badgeIcon,
             color: Colors.white,
           ),
@@ -1155,17 +1151,23 @@ class _StatusCard extends StatelessWidget
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                _title,
+                item.title,
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: metrics.titleText,
                   fontWeight: FontWeight.w800,
-                  color: _ok ? AppTheme.trialOceanText : AppTheme.modifiedAccent,
+                  color: ok ? AppTheme.trialOceanText : AppTheme.modifiedAccent,
                 ),
               ),
-              // The amount's other way: renewing takes the hours owed.
-              if (instead != null) ...[
+              if (item.line case final String line) ...[
                 const SizedBox(height: 4),
-                _line(instead),
+                Text(
+                  line,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: metrics.subtitleText + 1,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.trialOceanText,
+                  ),
+                ),
               ],
               if (blockedSince case final DateTime since) ...[
                 const SizedBox(height: 6),
@@ -1178,60 +1180,6 @@ class _StatusCard extends StatelessWidget
     );
   }
 
-  // Each part under the rule names itself, so several read alike.
-  Widget _line(String text)
-  {
-    return Text(
-      text,
-      style: GoogleFonts.plusJakartaSans(
-        fontSize: metrics.subtitleText,
-        fontWeight: FontWeight.w500,
-        color: AppTheme.trialMutedText,
-      ),
-    );
-  }
-
-  List<Widget> _details()
-  {
-    final PackageStatusItem? package = payments.package;
-    final AheadStatusItem? ahead = payments.ahead;
-    final AheadStatusItem? weekend = payments.weekendAhead;
-    final List<MonthStateItem>? months = payments.months;
-    final String? renewal = renewalLine(payments, romeNow());
-
-    return [
-      if (payments.tariff?.isPackage == true && (package != null || renewal != null)) ...[
-        _Rule(metrics: metrics),
-        if (renewal != null) _line(renewal),
-        if (package != null) ...[
-          if (renewal != null) const SizedBox(height: 10),
-          _HoursBar(used: package.usedMinutes, total: package.totalMinutes, metrics: metrics),
-        ],
-      ],
-      if (ahead != null && payments.tariff?.isHourly == true) ...[
-        _Rule(metrics: metrics),
-        _line(aheadPaidLine(ahead.totalMinutes)),
-        const SizedBox(height: 10),
-        _HoursBar(used: ahead.usedMinutes, total: ahead.totalMinutes, metrics: metrics),
-      ],
-      if (months != null) ...[
-        _Rule(metrics: metrics),
-        if (renewal != null) ...[
-          _line(renewal),
-          const SizedBox(height: 10),
-        ],
-        _MonthStrip(months: months, metrics: metrics),
-      ],
-      // Under any tariff: its own line names it.
-      if (weekend != null) ...[
-        _Rule(metrics: metrics),
-        _line(weekendAheadPaidLine(weekend.totalMinutes)),
-        const SizedBox(height: 10),
-        _HoursBar(used: weekend.usedMinutes, total: weekend.totalMinutes, metrics: metrics),
-      ],
-    ];
-  }
-
   @override
   Widget build(BuildContext context)
   {
@@ -1241,7 +1189,21 @@ class _StatusCard extends StatelessWidget
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           blockActions.isEmpty ? _header() : _WithActions(actions: blockActions, child: _header()),
-          ..._details(),
+          if (item.hasDetails) _Rule(metrics: metrics),
+          if (item.hoursLine case final String line) ...[
+            Text(
+              line,
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: metrics.subtitleText,
+                fontWeight: FontWeight.w500,
+                color: AppTheme.trialMutedText,
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+          if (item.hours case final hours?)
+            _HoursBar(used: hours.used, total: hours.total, ahead: item.ahead, metrics: metrics),
+          if (item.months case final months?) _MonthStrip(months: months, metrics: metrics),
         ],
       ),
     );
@@ -1292,68 +1254,6 @@ class _RenewalCard extends StatelessWidget
                     color: AppTheme.trialMutedText,
                   ),
                 ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// Owed besides the package or the fee, under the state; a family pays it with its one «PAGA».
-class _OwedCard extends StatelessWidget
-{
-  final String title;
-  final List<String> lines;
-  final IconData icon;
-  final _Metrics metrics;
-
-  const _OwedCard({
-    required this.title,
-    required this.lines,
-    this.icon = Icons.receipt_long_rounded,
-    required this.metrics,
-  });
-
-  @override
-  Widget build(BuildContext context)
-  {
-    return _Card(
-      metrics: metrics,
-      child: Row(
-        children: [
-          Container(
-            width: metrics.badge,
-            height: metrics.badge,
-            decoration: BoxDecoration(shape: BoxShape.circle, gradient: AppTheme.goldGradient),
-            child: Icon(icon, size: metrics.badgeIcon, color: Colors.white),
-          ),
-          const SizedBox(width: 18),
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: metrics.titleText,
-                    fontWeight: FontWeight.w800,
-                    color: AppTheme.modifiedAccent,
-                  ),
-                ),
-                for (final String line in lines) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    line,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: metrics.subtitleText,
-                      fontWeight: FontWeight.w500,
-                      color: AppTheme.trialMutedText,
-                    ),
-                  ),
-                ],
               ],
             ),
           ),
@@ -1588,15 +1488,18 @@ class _HoursBar extends StatelessWidget
   final int total;
   final _Metrics metrics;
 
-  const _HoursBar({required this.used, required this.total, required this.metrics});
+  // Hours ahead are simply used, with nothing to renew: only a package used up is gold.
+  final bool ahead;
+
+  const _HoursBar({required this.used, required this.total, required this.metrics, this.ahead = false});
 
   @override
   Widget build(BuildContext context)
   {
-    final bool usedUp = used >= total;
+    final bool usedUp = used >= total && !ahead;
     final double share = total == 0 ? 1 : (used / total).clamp(0, 1).toDouble();
 
-    final String right = leftLabel(usedUp ? 0 : total - used);
+    final String right = leftLabel(max(0, total - used));
 
     final TextStyle label = GoogleFonts.plusJakartaSans(
       fontSize: metrics.barText,

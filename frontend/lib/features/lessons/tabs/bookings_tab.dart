@@ -386,9 +386,7 @@ class _BookingsTabState extends State<BookingsTab>
     if (!isOpenOn(widget.openingDays, widget.selectedDay, kPresenceMode) &&
         !isOpenOn(widget.openingDays, widget.selectedDay, kOnlineMode))
     {
-      return LessonsClosedDay(
-        leftovers: [for (final group in _dayGroups) _buildRequestCard(group)],
-      );
+      return const LessonsClosedDay();
     }
 
     final groups = _filteredGroups;

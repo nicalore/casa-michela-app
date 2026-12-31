@@ -25,6 +25,9 @@ const double _partHeight = 52;
 // A row's first two text lines need this much, a line under the situation too.
 const double _lineGap = 2;
 
+// Between two things a situation says.
+const double _thingGap = 2;
+
 // Tariff and situation read from the left, off the group's rule.
 const double _tariffInset = 14;
 const double _situationInset = 16;
@@ -422,9 +425,9 @@ List<double> _needs(BuildContext context, StudentMonth month, _Fit fit)
       online += part.onlineMinutes;
     }
 
-    final StandingWords? said = month.situationShown ? row.situation?.wordsIn(month.month) : null;
+    final List<StandingWords>? lines = month.situationShown ? row.situation?.wordsIn(month.month) : null;
 
-    if (said != null)
+    for (final StandingWords said in lines ?? const [])
     {
       final String? chip = said.badge;
       final double chipWidth = chip == null ? 0 : _badgeGap + 2 * _badgeSide + _widthOf(chip, badge, scaler);
@@ -711,13 +714,27 @@ class _Situation extends StatelessWidget
   @override
   Widget build(BuildContext context)
   {
-    final StandingWords? said = situation.wordsIn(month);
+    final List<StandingWords> lines = situation.wordsIn(month);
 
-    if (said == null)
+    if (lines.isEmpty)
     {
       return _value(columns, null);
     }
 
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final (int index, StandingWords said) in lines.indexed) ...[
+          if (index > 0) const SizedBox(height: _thingGap),
+          _line(said),
+        ],
+      ],
+    );
+  }
+
+  Widget _line(StandingWords said)
+  {
     final bool due = said.due;
     final String? below = said.below;
     final String? badge = said.badge;

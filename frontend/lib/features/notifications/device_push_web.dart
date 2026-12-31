@@ -68,6 +68,28 @@ Future<PushPermission> askPushPermission() async
 // Once per app start: with no page in its scope, the browser never checks for a newer worker.
 bool _updateAsked = false;
 
+// Set while someone listens to the news.
+void Function()? _onRenewed;
+
+// A browser may lose the worker's script, as in a profile `flutter run` copied: it says active, but
+// the first push finds nothing to run and is lost. Made again, and its subscription with it.
+Future<void> _update(web.ServiceWorkerRegistration registration) async
+{
+  try
+  {
+    await registration.update().toDart;
+  }
+  catch (error)
+  {
+    // Offline is another error.
+    if ('$error'.startsWith('AbortError'))
+    {
+      await registration.unregister().toDart;
+      _onRenewed?.call();
+    }
+  }
+}
+
 // Asked of the browser every time: a registration kept from before may have been dropped since.
 Future<web.ServiceWorkerRegistration> _registration() async
 {
@@ -78,7 +100,7 @@ Future<web.ServiceWorkerRegistration> _registration() async
   if (!_updateAsked && registration.active != null)
   {
     _updateAsked = true;
-    unawaited(registration.update().toDart.then<void>((_) {}, onError: (Object _) {}));
+    unawaited(_update(registration));
   }
 
   // Subscribing needs a worker already active, not one still installing.
@@ -267,6 +289,7 @@ Stream<PushNews> pushNews()
         news.add(PushNews(PushNewsType.opened, opened));
       }
 
+      _onRenewed = () => news.add(const PushNews(PushNewsType.renewed, 0));
       channel = web.BroadcastChannel(_channelName)
         ..onmessage = ((web.MessageEvent event)
         {
@@ -280,6 +303,7 @@ Stream<PushNews> pushNews()
     },
     onCancel: ()
     {
+      _onRenewed = null;
       channel?.close();
       channel = null;
     },

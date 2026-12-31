@@ -98,6 +98,11 @@ class StudentPayment(CreatedAtMixin, Base):
             "whole_cents IS NULL OR whole_cents > amount_cents",
             name="student_payment_part_paid",
         ),
+        CheckConstraint(
+            "(left_day IS NULL) = (left_band IS NULL) "
+            "AND (left_day IS NULL OR kind IN ('AHEAD', 'WEEKEND_AHEAD'))",
+            name="student_payment_left_of_a_band",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -131,6 +136,10 @@ class StudentPayment(CreatedAtMixin, Base):
 
     # Hours paid ahead, by the quarter hour.
     ahead_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    # Hours ahead nobody bought as such: paid for this band and not done in it.
+    left_day: Mapped[date | None] = mapped_column(Date, nullable=True)
+    left_band: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
     hours_kind: Mapped[HoursKindEnum | None] = mapped_column(
         SqlEnum(HoursKindEnum, name="hours_kind_enum"),

@@ -1,5 +1,5 @@
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from typing import Final, Literal
@@ -285,6 +285,11 @@ class PupilLesson:
         return self.opening or self.day.weekday() >= _SATURDAY
 
 
+# The bands still to confirm, as the daily summary has them; none for one confirmed
+# before and now without hours. An administrator is paid for them all the same.
+ToConfirm = Mapping[int, PupilLesson | None]
+
+
 @dataclass(frozen=True)
 class LessonPart:
     lesson_id: int
@@ -435,7 +440,7 @@ def unit_band(unit: int) -> tuple[date, str]:
 
 
 # Half a cent goes up, as the windows of the app work it out.
-def _cents(minutes: int, cents_per_hour: int) -> int:
+def hour_cents(minutes: int, cents_per_hour: int) -> int:
     return (minutes * cents_per_hour * 2 + 60) // 120
 
 
@@ -626,7 +631,7 @@ class _Walk:
                 minutes,
                 tariff_id,
                 lesson.minutes,
-                _cents(minutes, cents_per_hour),
+                hour_cents(minutes, cents_per_hour),
                 opening=lesson.opening,
             )
         )
@@ -1103,7 +1108,7 @@ def payment_history(
                     item.lesson.day,
                     item.minutes,
                     item.lesson.minutes,
-                    cents=_cents(item.minutes, rate),
+                    cents=hour_cents(item.minutes, rate),
                     opening=item.lesson.opening,
                 )
                 for item in settled
@@ -1537,11 +1542,32 @@ class StudentPayments:
     agree_from: date | None = None
 
 
+def _with_unconfirmed(
+    confirmed: Sequence[PupilLesson],
+    to_confirm: ToConfirm | None,
+    since: date,
+) -> list[PupilLesson]:
+    if not to_confirm:
+        return list(confirmed)
+
+    return [
+        *(lesson for lesson in confirmed if lesson.id not in to_confirm),
+        *(
+            lesson
+            for lesson in to_confirm.values()
+            if lesson is not None and lesson.day >= since
+        ),
+    ]
+
+
 async def student_payment_status(
     db: AsyncSession,
     tax_code: str,
     now: datetime,
+    *,
+    to_confirm: ToConfirm | None = None,
 ) -> StudentPayments:
+    """to_confirm: the hours not confirmed yet counted too, for the payment window."""
     tariffs = list(
         await db.scalars(
             select(StudentTariff).where(StudentTariff.student_tax_code == tax_code),
@@ -1582,7 +1608,11 @@ async def student_payment_status(
         )
 
     since = min([row.starts_on for row in tariffs] + ([agree] if agree else []))
-    confirmed = await _confirmed_lessons(db, tax_code, since, now)
+    confirmed = _with_unconfirmed(
+        await _confirmed_lessons(db, tax_code, since, now),
+        to_confirm,
+        since,
+    )
     lessons = counted_lessons(confirmed, start)
     spans = (await enrolled_spans(db, [tax_code])).get(tax_code, [])
     settled = await settled_lessons(db, tax_code, lessons)
@@ -1841,6 +1871,17 @@ class PupilAccount:
     start: PupilStart = field(default_factory=PupilStart)
     # Paid in part with the rest still owed, as it stands now.
     part_paid: PartPaid = field(default_factory=PartPaid)
+    # Each payment's own part of what is settled, and what is still owed of it.
+    shares: list[SettledLesson] = field(default_factory=list)
+    owed: dict[int, int] = field(default_factory=dict)
+
+
+# Hours paid for a band and not done in it: they stay as hours ahead.
+@dataclass(frozen=True)
+class LeftHours:
+    minutes: int = 0
+    # Paid as online hours at the weekend: good for others of theirs alone.
+    weekend: bool = False
 
 
 # Where a pupil stands right after one band, with that band's hours.
@@ -1851,8 +1892,8 @@ class BandSituation:
     # By the hour, the package or the month, as the tariff is paid.
     tariff_cents: int | None = None
     package_hours: int | None = None
-    # Left of the package or of the hours paid ahead; once they ran out, those
-    # of this band they did not cover.
+    # Left of the package or of the hours paid ahead; of a band to settle, those
+    # past the hours paid.
     minutes: int = 0
     # The package running from this band is a renewal, already paid.
     renewed: bool = False
@@ -1862,6 +1903,8 @@ class BandSituation:
     part_paid: bool = False
     # The package it draws on was bought and is not paid.
     unpaid: bool = False
+    # Hours paid for this band and not done in it, still to use.
+    left_minutes: int = 0
 
 
 async def pupil_account(
@@ -1881,7 +1924,8 @@ async def pupil_account(
     )
     rates = await payment_rates(db, await school_level(db, tax_code))
     start = await pupil_start(db, tax_code)
-    part = await part_paid(db, payments, await member_balances(db, tax_code))
+    balances = await member_balances(db, tax_code)
+    part = await part_paid(db, payments, balances)
 
     if not tariffs:
         return PupilAccount(tariffs, payments, [], {}, rates, start, part)
@@ -1889,8 +1933,9 @@ async def pupil_account(
     since = min(row.starts_on for row in tariffs)
     lessons = await _pupil_lessons(db, tax_code, since, now, start)
     settled: dict[int, int] = defaultdict(int)
+    shares = await settled_lessons(db, tax_code, lessons)
 
-    for item in await settled_lessons(db, tax_code, lessons):
+    for item in shares:
         settled[item.lesson.id] += item.minutes
 
     return PupilAccount(
@@ -1901,6 +1946,12 @@ async def pupil_account(
         rates,
         start,
         part,
+        shares,
+        {
+            balance.payment_id: balance.amount_cents
+            for balance in balances
+            if balance.payment_id is not None and balance.paid_on is None
+        },
     )
 
 
@@ -1919,7 +1970,9 @@ def band_situation(
     online: bool,
     *,
     apart: bool | None = None,
+    left: LeftHours | None = None,
 ) -> BandSituation:
+    """left: hours paid for the band and past those it has now, still to confirm."""
     first = account.start.money_from
 
     if first is not None and day < first:
@@ -1993,7 +2046,16 @@ def band_situation(
             for payment_id, left in lefts.items()
         )
 
-    base = BandSituation("SETTLE", cost_cents=cost)
+    # Of a band already confirmed, they are hours ahead by now.
+    unused = after.ahead_left | after.weekend_left
+    kept_ahead = [
+        item
+        for item in account.payments
+        if (item.left_day, item.left_band) == (day, band) and unused[item.id] > 0
+    ]
+    still = left or LeftHours()
+    left_minutes = still.minutes + sum(unused[item.id] for item in kept_ahead)
+    base = BandSituation("SETTLE", cost_cents=cost, left_minutes=left_minutes)
 
     if not agreeing:
         base = replace(
@@ -2003,9 +2065,36 @@ def band_situation(
             package_hours=row.package_hours,
         )
 
+    # The last of the hours ahead: they paid for the band, or for a part of it.
+    def ahead_ended(lefts: dict[int, int], over: int) -> BandSituation:
+        if over > 0:
+            return replace(base, minutes=over)
+
+        return replace(base, kind="AHEAD_ENDED", part_paid=ahead_part_paid(lefts))
+
+    # Nothing done of what was paid: what is left of it is the band's whole story.
+    if here is None and left_minutes > 0:
+        weekend = still.weekend or any(
+            item.kind == StudentPaymentKindEnum.WEEKEND_AHEAD for item in kept_ahead
+        )
+        lefts = after.weekend_left if weekend else after.ahead_left
+
+        return replace(
+            base,
+            kind="AHEAD_LEFT",
+            minutes=sum(lefts.values()) + still.minutes,
+            part_paid=ahead_part_paid(lefts),
+        )
+
+    # Paid for already, but not for as long as it lasted.
+    paid_before = account.settled.get(unit, 0) > 0
+
     if here is not None and here.online_apart:
         weekend_before = sum(prior.weekend_left.values())
         weekend_after = sum(after.weekend_left.values())
+
+        if still.weekend:
+            weekend_after += still.minutes
 
         if weekend_after > 0:
             return replace(
@@ -2016,13 +2105,18 @@ def band_situation(
             )
 
         if weekend_before > 0:
-            return replace(
-                base,
-                kind="AHEAD_ENDED",
-                minutes=uncovered(HoursKindEnum.WEEKEND_ONLINE),
+            return ahead_ended(
+                prior.weekend_left,
+                uncovered(HoursKindEnum.WEEKEND_ONLINE),
             )
 
-        return replace(base, kind=paid_kind) if paid else base
+        if paid:
+            return replace(base, kind=paid_kind)
+
+        return replace(
+            base,
+            minutes=uncovered(HoursKindEnum.WEEKEND_ONLINE) if paid_before else 0,
+        )
 
     # A month paid before the tariff changed, or the month of a monthly fee.
     kept = after.kept_fee(day)
@@ -2082,6 +2176,9 @@ def band_situation(
     ahead_before = sum(prior.ahead_left.values())
     ahead_after = sum(after.ahead_left.values())
 
+    if not still.weekend:
+        ahead_after += still.minutes
+
     if ahead_after > 0:
         return replace(
             base,
@@ -2091,13 +2188,15 @@ def band_situation(
         )
 
     if ahead_before > 0:
-        return replace(
-            base,
-            kind="AHEAD_ENDED",
-            minutes=uncovered(HoursKindEnum.HOURLY),
-        )
+        return ahead_ended(prior.ahead_left, uncovered(HoursKindEnum.HOURLY))
 
-    return replace(base, kind=paid_kind) if paid else base
+    if paid:
+        return replace(base, kind=paid_kind)
+
+    return replace(
+        base,
+        minutes=uncovered(HoursKindEnum.HOURLY) if paid_before else 0,
+    )
 
 
 def _bad_request(detail: str) -> HTTPException:
@@ -2167,8 +2266,13 @@ async def buy(
     return payment
 
 
-async def _running(db: AsyncSession, tax_code: str, now: datetime) -> StudentPayments:
-    payments = await student_payment_status(db, tax_code, now)
+async def _running(
+    db: AsyncSession,
+    tax_code: str,
+    now: datetime,
+    to_confirm: ToConfirm | None = None,
+) -> StudentPayments:
+    payments = await student_payment_status(db, tax_code, now, to_confirm=to_confirm)
 
     if payments.status is None:
         gender = await PersonRepository(db).gender(tax_code)
@@ -2179,8 +2283,13 @@ async def _running(db: AsyncSession, tax_code: str, now: datetime) -> StudentPay
 
 
 # The tariff's state for a purchase; refused without a tariff.
-async def running(db: AsyncSession, tax_code: str, now: datetime) -> PaymentStatus:
-    current = (await _running(db, tax_code, now)).status
+async def running(
+    db: AsyncSession,
+    tax_code: str,
+    now: datetime,
+    to_confirm: ToConfirm | None = None,
+) -> PaymentStatus:
+    current = (await _running(db, tax_code, now, to_confirm)).status
     assert current is not None
 
     return current
@@ -2236,6 +2345,8 @@ async def renew(
     tax_code: str,
     data: RenewalData,
     now: datetime,
+    *,
+    to_confirm: ToConfirm | None = None,
 ) -> StudentPayment:
     """A package or a month bought again: renewing is paying."""
     refuse_over_price(data.amount_cents, data.paid_cents)
@@ -2248,6 +2359,7 @@ async def renew(
         data.payment,
         data.paid_cents,
         now,
+        to_confirm,
     )
 
 
@@ -2270,8 +2382,9 @@ async def _renewal(
     data: PaymentData | None,
     paid_cents: int | None,
     now: datetime,
+    to_confirm: ToConfirm | None = None,
 ) -> StudentPayment:
-    current = (await _running(db, tax_code, now)).status
+    current = (await _running(db, tax_code, now, to_confirm)).status
     assert current is not None
     _refuse_queued(current)
     today = now.date()
@@ -2319,10 +2432,11 @@ async def buy_months(
     data: PaymentData,
     now: datetime,
     budget: Budget | None = None,
+    to_confirm: ToConfirm | None = None,
 ) -> list[StudentPayment]:
     """The monthly fees chosen among those due, one payment each, the oldest first;
     the next month's once none is due."""
-    current = await running(db, tax_code, now)
+    current = await running(db, tax_code, now, to_confirm)
     today = now.date()
     row = current.tariff
 
@@ -2787,15 +2901,17 @@ async def settle(
     now: datetime,
     *,
     at_most: int | None = None,
+    to_confirm: ToConfirm | None = None,
 ) -> StudentPayment:
     """A line of hours paid by the hour, whole or the days chosen of it.
 
     at_most: a part payment's money left; what it leaves of the price is a balance.
+    to_confirm: the hours not confirmed yet, paid with the others.
     """
     if data.hours_kind in OVER_KINDS:
         raise _conflict(_NOT_BY_THE_HOUR_ERROR.for_request())
 
-    payments = await _running(db, tax_code, now)
+    payments = await _running(db, tax_code, now, to_confirm)
     current = payments.status
     assert current is not None
     line = current.line(data.hours_kind)
@@ -2827,7 +2943,7 @@ async def settle(
     amount = (
         sum(part.cents for part in parts)
         if rate == line.cents_per_hour
-        else _cents(minutes_settled, rate)
+        else hour_cents(minutes_settled, rate)
     )
     # A part payment reaches every day chosen, the earliest first.
     if at_most is not None:
@@ -2840,7 +2956,7 @@ async def settle(
             [
                 sum(part.cents for part in day_parts)
                 if rate == line.cents_per_hour
-                else _cents(sum(part.minutes for part in day_parts), rate)
+                else hour_cents(sum(part.minutes for part in day_parts), rate)
                 for _, day_parts in sorted(by_day.items())
             ],
             at_most,
@@ -2908,7 +3024,7 @@ async def pay_ahead(
     # Outside every tariff: no change waits for them.
     if data.weekend_online:
         rate = payments.rates.weekend_online_cents
-        price = max(_cents(data.minutes, rate), 1)
+        price = max(hour_cents(data.minutes, rate), 1)
         refuse_over_price(price, data.paid_cents)
         payment = _payment(
             tax_code,
@@ -2931,7 +3047,7 @@ async def pay_ahead(
     if current.queued == "CHANGE":
         raise _conflict(_ALREADY_CHANGED_ERROR.for_request())
 
-    price = max(_cents(data.minutes, data.cents_per_hour), 1)
+    price = max(hour_cents(data.minutes, data.cents_per_hour), 1)
     refuse_over_price(price, data.paid_cents)
     payment = _payment(
         tax_code,
@@ -3010,6 +3126,24 @@ async def pay_purchase(
         await db.flush()
 
     return paid
+
+
+async def unused_ahead(
+    db: AsyncSession,
+    payment: StudentPayment,
+    now: datetime,
+) -> bool:
+    """Hours ahead no lesson has used yet: revoked, nothing is owed for them."""
+    if payment.kind not in _AHEAD_KINDS:
+        return False
+
+    found = await student_payment_status(db, payment.student_tax_code, now)
+
+    return not any(
+        row.lessons
+        for row in found.history
+        if row.payment is not None and row.payment.id == payment.id
+    )
 
 
 async def cancel_payment(db: AsyncSession, tax_code: str, payment_id: int) -> None:

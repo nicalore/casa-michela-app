@@ -6,23 +6,16 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/money.dart';
 import '../../../core/utils/search_terms.dart';
 import '../../../core/utils/week_range.dart';
+import '../../../shared/widgets/app_gradient_button.dart';
 import '../../../shared/widgets/app_text_link.dart';
 import '../../people/utils/payments_strings.dart'
     show
-        feeTitle,
-        hoursLineUnit,
-        hoursText,
-        kAheadExhaustedBadge,
         kCostColumn,
-        kExhaustedBadge,
-        kFeeNotPaid,
-        kHoursPartPaid,
-        kPackageNotPaid,
-        kPackagePartPaid,
+        kPayLabel,
         kTariffKindLabels,
-        leftLabel,
         tariffCost;
 import '../models/student_hours_items.dart';
+import '../models/student_month_items.dart' show StandingWords;
 import '../models/teacher_hours_items.dart';
 import '../utils/accounting_strings.dart';
 import 'hours_table_parts.dart';
@@ -30,13 +23,14 @@ import 'summary_search.dart';
 import '../utils/opening_strings.dart' show kOpeningPending;
 
 // Shares of the width left once the action column is taken.
-const double _nameShare = 21;
-const double _timeShare = 11;
-const double _hoursShare = 8.5;
-const double _tariffShare = 14.5;
-const double _situationShare = 27;
-const double _costShare = 9;
-const double _shares = _nameShare + 2 * _timeShare + _hoursShare + _tariffShare + _situationShare + _costShare;
+const double _nameShare = 172;
+const double _timeShare = 91;
+const double _hoursShare = 68;
+const double _tariffShare = 154;
+const double _situationShare = 260;
+const double _costShare = 76;
+const double _payShare = 116;
+const double _shares = _nameShare + 2 * _timeShare + _hoursShare + _tariffShare + _situationShare + _costShare + _payShare;
 
 // Room for a tariff's cost and a situation whole: narrower, the table keeps it and scrolls under its names.
 const double _leastWidth = 1090;
@@ -77,6 +71,9 @@ class StudentHoursTable extends StatelessWidget
   // A pupil's name leads to their payments.
   final ValueChanged<StudentHoursRow> onOpenStudent;
 
+  // «PAGA», the same as in their record.
+  final ValueChanged<StudentHoursRow> onPay;
+
   // Who is looked for by name.
   final ValueListenable<SearchTerms?>? search;
 
@@ -90,6 +87,7 @@ class StudentHoursTable extends StatelessWidget
     required this.onAction,
     required this.onAddStudent,
     required this.onOpenStudent,
+    required this.onPay,
     this.search,
   });
 
@@ -116,6 +114,7 @@ class StudentHoursTable extends StatelessWidget
             onWork: onWork,
             onAction: onAction,
             onOpen: onOpenStudent,
+            onPay: onPay,
             search: search,
           );
         }
@@ -168,6 +167,7 @@ class _Columns
   final double tariff;
   final double situation;
   final double cost;
+  final double pay;
 
   // Too narrow for its least width: it keeps that and scrolls.
   final bool scrolls;
@@ -185,7 +185,8 @@ class _Columns
         hours = (width - kHoursActionWidth) * _hoursShare / _shares,
         tariff = (width - kHoursActionWidth) * _tariffShare / _shares,
         situation = (width - kHoursActionWidth) * _situationShare / _shares,
-        cost = (width - kHoursActionWidth) * _costShare / _shares;
+        cost = (width - kHoursActionWidth) * _costShare / _shares,
+        pay = (width - kHoursActionWidth) * _payShare / _shares;
 }
 
 const EdgeInsets _leftPadding = EdgeInsets.only(left: 14, right: 8);
@@ -232,7 +233,7 @@ class _Head extends StatelessWidget
             child: hoursCellsOf([
               SizedBox(width: c.name),
               _group(kLessonsGroup, 2 * c.time + c.hours),
-              _group(kPaymentGroup, c.tariff + c.situation + c.cost),
+              _group(kPaymentGroup, c.tariff + c.situation + c.cost + c.pay),
               const SizedBox(width: kHoursActionWidth),
             ], part),
           ),
@@ -252,6 +253,7 @@ class _Head extends StatelessWidget
               _head(kTariffColumn, c.tariff, opens: true, left: true),
               _head(kSituationColumn, c.situation, left: true),
               _head(kCostColumn, c.cost),
+              SizedBox(width: c.pay),
               const SizedBox(width: kHoursActionWidth),
             ], part),
           ),
@@ -274,6 +276,7 @@ class _Row extends StatelessWidget
   final StudentWorkEdit onWork;
   final void Function(StudentHoursRow row, StudentHoursAction action) onAction;
   final ValueChanged<StudentHoursRow> onOpen;
+  final ValueChanged<StudentHoursRow> onPay;
   final ValueListenable<SearchTerms?>? search;
 
   const _Row({
@@ -288,6 +291,7 @@ class _Row extends StatelessWidget
     required this.onWork,
     required this.onAction,
     required this.onOpen,
+    required this.onPay,
     required this.search,
   });
 
@@ -392,8 +396,8 @@ class _Row extends StatelessWidget
           width: c.situation,
           alignment: Alignment.centerLeft,
           padding: _leftPadding,
-          // Absent, the band changes nothing: a dash, as in the cost.
-          child: row.absent
+          // Absent, the band changes nothing but the hours paid for it: a dash, as in the cost.
+          child: row.absent && row.situation.leftMinutes == 0
               ? Text('—', style: hoursCellStyle(color: kHoursDashInk))
               : _Situation(situation: row.situation, day: day),
         ),
@@ -404,6 +408,7 @@ class _Row extends StatelessWidget
             style: hoursCellStyle(strong: cost != 0, color: cost == 0 ? kHoursDashInk : null),
           ),
         ),
+        HoursCell(width: c.pay, child: _PayButton(row: row, onPay: onPay)),
         SizedBox(
           width: kHoursActionWidth,
           child: Center(child: editable ? _RowMenu(row: row, onAction: onAction) : hoursRowArrow()),
@@ -461,7 +466,7 @@ class _Tariff extends StatelessWidget
   }
 }
 
-// The pupil's state after the band: teal when in order, gold when something is to pay.
+// The pupil's state after the band, a line for each thing: teal when in order, gold when something is to pay.
 class _Situation extends StatelessWidget
 {
   final StudentSituation situation;
@@ -471,60 +476,31 @@ class _Situation extends StatelessWidget
 
   const _Situation({required this.situation, required this.day});
 
-  ({String text, String? below, String? badge, bool ahead})? get _said
-  {
-    final int minutes = situation.minutes;
-
-    return switch (situation.kind)
-    {
-      StudentSituationKind.packageLeft => (
-          text: leftLabel(minutes),
-          below: situation.partPaid ? kPackagePartPaid : (situation.unpaid ? kPackageNotPaid : null),
-          badge: situation.renewed ? kRenewalBadge : null,
-          ahead: false,
-        ),
-      StudentSituationKind.packageEnded => (
-          text: kExhaustedBadge,
-          below: minutes == 0 ? null : '${hoursText(minutes)} ${hoursLineUnit('OVER_PACKAGE', minutes)}',
-          badge: null,
-          ahead: false,
-        ),
-      StudentSituationKind.monthPaid => (text: monthPaidSituation(day), below: null, badge: null, ahead: false),
-      StudentSituationKind.monthPartPaid => (text: kPartPaidSituation, below: feeTitle(day), badge: null, ahead: false),
-      StudentSituationKind.monthNotPaid => (text: kFeeNotPaid, below: feeTitle(day), badge: null, ahead: false),
-      StudentSituationKind.monthUnpaid => (text: monthUnpaidSituation(day), below: null, badge: null, ahead: false),
-      StudentSituationKind.settle => (text: kToSettleSituation, below: null, badge: null, ahead: false),
-      StudentSituationKind.paid => (text: kPaidSituation, below: null, badge: null, ahead: false),
-      StudentSituationKind.partPaid => (text: kPartPaidSituation, below: null, badge: null, ahead: false),
-      StudentSituationKind.aheadLeft => (
-          text: leftLabel(minutes),
-          below: situation.partPaid ? kHoursPartPaid : null,
-          badge: kAheadBadge,
-          ahead: true,
-        ),
-      StudentSituationKind.aheadEnded => (
-          text: kAheadExhaustedBadge,
-          below: minutes == 0 ? null : '${hoursText(minutes)} ${kToSettleSituation.toLowerCase()}',
-          badge: null,
-          ahead: false,
-        ),
-      StudentSituationKind.pending => (text: kOpeningPending, below: null, badge: null, ahead: false),
-      StudentSituationKind.toAgree => (text: kToAgreeSituation, below: null, badge: null, ahead: false),
-      StudentSituationKind.none => null,
-    };
-  }
-
   @override
   Widget build(BuildContext context)
   {
-    final said = _said;
+    final List<StandingWords> lines = situation.wordsOn(day);
 
-    if (said == null)
+    if (lines.isEmpty)
     {
       return Text('—', style: hoursCellStyle(color: kHoursDashInk));
     }
 
-    final bool due = situation.isDue;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final (int index, StandingWords said) in lines.indexed) ...[
+          if (index > 0) const SizedBox(height: 2),
+          _line(said),
+        ],
+      ],
+    );
+  }
+
+  Widget _line(StandingWords said)
+  {
+    final bool due = said.due;
     final Color ink = due ? AppTheme.modifiedAccent : AppTheme.trialOceanText;
     final String? below = said.below;
     final String? badge = said.badge;
@@ -563,9 +539,15 @@ class _Situation extends StatelessWidget
             padding: const EdgeInsets.only(left: _situationIcon + _situationGap, top: 2),
             child: Text(
               below,
-              maxLines: 1,
+              // The longest hours past those paid ahead take two.
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.plusJakartaSans(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppTheme.trialMutedText),
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                height: 1.2,
+                color: AppTheme.trialMutedText,
+              ),
             ),
           ),
       ],
@@ -633,12 +615,51 @@ class _Totals extends StatelessWidget
         ),
         HoursCell(width: c.time, opensGroup: true, child: const SizedBox.shrink()),
         SizedBox(width: c.time),
-        HoursCell(width: c.hours, child: Text(formatMinutes(minutes), style: strong)),
+        HoursCell(
+          width: c.hours,
+          padding: EdgeInsets.zero,
+          child: Text(formatMinutes(minutes), maxLines: 1, softWrap: false, style: strong),
+        ),
         HoursCell(width: c.tariff, opensGroup: true, child: const SizedBox.shrink()),
         SizedBox(width: c.situation),
         HoursCell(width: c.cost, child: Text(formatAmount(cost), style: strong)),
+        SizedBox(width: c.pay),
         const SizedBox(width: kHoursActionWidth),
       ], part),
+    );
+  }
+}
+
+// On every line, always in the same place: off with its reason when there is nothing to pay.
+class _PayButton extends StatelessWidget
+{
+  final StudentHoursRow row;
+  final ValueChanged<StudentHoursRow> onPay;
+
+  const _PayButton({required this.row, required this.onPay});
+
+  @override
+  Widget build(BuildContext context)
+  {
+    final String? off = row.payable
+        ? null
+        : switch (row.situation.kind)
+          {
+            StudentSituationKind.toAgree => kToAgreeSituation,
+            StudentSituationKind.pending => kOpeningPending,
+            _ => kNothingToSettle,
+          };
+
+    return AppGradientButton(
+      label: kPayLabel,
+      icon: Icons.payments_outlined,
+      height: 32,
+      radius: 16,
+      width: 108,
+      fontSize: 11,
+      horizontalPadding: 6,
+      disabledReason: off,
+      onPressed: () => onPay(row),
     );
   }
 }
@@ -685,6 +706,7 @@ class _RowMenu extends StatelessWidget
   Widget build(BuildContext context)
   {
     return HoursRowMenu(
+      disabledReason: row.gone ? kNoLongerPlanned : null,
       entries: [for (final (icon, text, action) in _entries) (icon, text, () => onAction(row, action))],
     );
   }
