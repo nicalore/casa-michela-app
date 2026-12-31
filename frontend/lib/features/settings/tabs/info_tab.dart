@@ -17,15 +17,10 @@ import '../utils/settings_strings.dart';
 import '../widgets/problem_report_dialog.dart';
 import '../widgets/settings_panel.dart';
 
-// Matches the own page's report pill.
-const double _reportHeight = 50;
-const double _reportRadius = 25;
-const double _reportFontSize = 14;
-
 const double _logoSize = 96;
 
-// Narrower, the report button goes under the logo.
-const double _stackedBelow = 560;
+// Narrower, the version goes under the copyright.
+const double _stackedBelow = 480;
 
 const double _cardRadius = 28;
 const double _documentRadius = 22;
@@ -102,7 +97,8 @@ class _InfoTabState extends State<InfoTab>
   @override
   Widget build(BuildContext context)
   {
-    final double gap = AppPageDensity.of(context) ? _denseDocumentGap : _documentGap;
+    final bool dense = AppPageDensity.of(context);
+    final double gap = dense ? _denseDocumentGap : _documentGap;
 
     return SettingsColumn(
       children: [
@@ -135,6 +131,16 @@ class _InfoTabState extends State<InfoTab>
                 );
               },
             ),
+            SizedBox(height: settingsButtonGap(dense: dense)),
+            Center(
+              child: AppGradientButton(
+                label: kReportProblemLabel.toUpperCase(),
+                icon: Icons.flag_rounded,
+                gradient: AppTheme.dismissGradient,
+                accent: AppTheme.dismissAccent,
+                onPressed: () => showProblemReportDialog(context),
+              ),
+            ),
           ],
         ),
       ],
@@ -161,97 +167,78 @@ class _AboutCard extends StatelessWidget
         boxShadow: AppTheme.cardShadow,
       ),
       foregroundDecoration: AppTheme.cardEdge(dense ? _denseCardRadius : _cardRadius),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          LayoutBuilder(
-            builder: (context, constraints)
-            {
-              final bool stacked = constraints.maxWidth < _stackedBelow;
+      child: LayoutBuilder(
+        builder: (context, constraints)
+        {
+          final bool stacked = constraints.maxWidth < _stackedBelow;
 
-              final Widget version = Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: dense
-                        ? const EdgeInsets.symmetric(horizontal: 9, vertical: 3)
-                        : const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                    // Deep teal at 0.08 vanishes on the dark card: a tint of its own text and an edge there.
-                    decoration: BoxDecoration(
-                      color: ThemeColours.isDark
-                          ? AppTheme.trialTealDeepText.withValues(alpha: 0.16)
-                          : AppTheme.trialTealDeep.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(999),
-                      border: ThemeColours.isDark
-                          ? Border.all(color: AppTheme.trialTealDeepText.withValues(alpha: 0.45))
-                          : null,
-                    ),
-                    child: Text(
-                      kAppVersionLabel,
+          return Row(
+            children: [
+              AssociationLogo(size: dense ? _denseLogoSize : _logoSize),
+              SizedBox(width: dense ? 16 : 24),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      kAssociationName,
                       style: GoogleFonts.plusJakartaSans(
-                        fontSize: dense ? 11.5 : 13,
+                        fontSize: dense ? 17 : 23,
                         fontWeight: FontWeight.w700,
-                        color: AppTheme.trialTealDeepText,
+                        color: AppTheme.trialOceanText,
                       ),
                     ),
-                  ),
-                  SizedBox(height: dense ? 4 : 6),
-                  Text(appCopyright(DateTime.now().year), style: settingsLineStyle(dense: dense)),
-                ],
-              );
+                    SizedBox(height: dense ? 2 : 4),
+                    Text(appCopyright(DateTime.now().year), style: settingsLineStyle(dense: dense)),
+                    if (stacked) ...[
+                      const SizedBox(height: 8),
+                      const _VersionPill(),
+                    ],
+                  ],
+                ),
+              ),
+              if (!stacked) ...[
+                const SizedBox(width: 16),
+                const _VersionPill(),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
 
-              final Widget report = AppGradientButton(
-                label: kReportProblemLabel.toUpperCase(),
-                icon: Icons.flag_rounded,
-                gradient: AppTheme.dismissGradient,
-                accent: AppTheme.dismissAccent,
-                height: _reportHeight,
-                radius: _reportRadius,
-                fontSize: _reportFontSize,
-                onPressed: () => showProblemReportDialog(context),
-              );
+class _VersionPill extends StatelessWidget
+{
+  const _VersionPill();
 
-              final Widget who = Row(
-                children: [
-                  AssociationLogo(size: dense ? _denseLogoSize : _logoSize),
-                  SizedBox(width: dense ? 16 : 24),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          kAssociationName,
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: dense ? 17 : 23,
-                            fontWeight: FontWeight.w700,
-                            color: AppTheme.trialOceanText,
-                          ),
-                        ),
-                        SizedBox(height: dense ? 5 : 8),
-                        // The button level with the version and the copyright.
-                        if (stacked)
-                          version
-                        else
-                          Row(children: [Expanded(child: version), const SizedBox(width: 16), report]),
-                      ],
-                    ),
-                  ),
-                ],
-              );
+  @override
+  Widget build(BuildContext context)
+  {
+    final bool dense = AppPageDensity.of(context);
 
-              if (!stacked)
-              {
-                return who;
-              }
-
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [who, SizedBox(height: dense ? 14 : 20), report],
-              );
-            },
-          ),
-        ],
+    return Container(
+      padding: dense
+          ? const EdgeInsets.symmetric(horizontal: 9, vertical: 3)
+          : const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      // Deep teal at 0.08 vanishes on the dark card: a tint of its own text and an edge there.
+      decoration: BoxDecoration(
+        color: ThemeColours.isDark
+            ? AppTheme.trialTealDeepText.withValues(alpha: 0.16)
+            : AppTheme.trialTealDeep.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(999),
+        border: ThemeColours.isDark
+            ? Border.all(color: AppTheme.trialTealDeepText.withValues(alpha: 0.45))
+            : null,
+      ),
+      child: Text(
+        kAppVersionLabel,
+        style: GoogleFonts.plusJakartaSans(
+          fontSize: dense ? 11.5 : 13,
+          fontWeight: FontWeight.w700,
+          color: AppTheme.trialTealDeepText,
+        ),
       ),
     );
   }

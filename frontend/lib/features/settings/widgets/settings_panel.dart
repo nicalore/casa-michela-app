@@ -32,6 +32,8 @@ const double _bandGap = 14;
 
 const double _trailingGap = 16;
 
+const double _buttonGap = 40;
+
 // Narrower rows put their control under the text.
 const double _stackedBelow = 480;
 
@@ -48,6 +50,7 @@ const double _denseBandTop = 12;
 const double _denseBandBottom = 14;
 const double _denseBandGap = 10;
 const double _denseTrailingGap = 12;
+const double _denseButtonGap = 18;
 
 class SettingsColumn extends StatelessWidget
 {
@@ -310,6 +313,9 @@ class SettingsIconTile extends StatelessWidget
     );
   }
 }
+
+// Above a button centred under a section's cards.
+double settingsButtonGap({bool dense = false}) => dense ? _denseButtonGap : _buttonGap;
 
 TextStyle settingsTitleStyle({bool dense = false}) => GoogleFonts.plusJakartaSans(
       fontSize: dense ? 14.5 : 16,

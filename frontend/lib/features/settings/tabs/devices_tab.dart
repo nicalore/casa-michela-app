@@ -29,10 +29,6 @@ const double _minCardWidth = 300;
 const double _cardGap = 20;
 const double _denseCardGap = 12;
 
-const double _buttonGap = 40;
-const double _denseButtonGap = 18;
-
-
 class DevicesTab extends StatefulWidget
 {
   const DevicesTab({super.key});
@@ -270,7 +266,7 @@ class _DevicesTabState extends State<DevicesTab>
                 revoking: _revoking,
                 onRevoke: _confirmRevoke,
               ),
-              SizedBox(height: AppPageDensity.of(context) ? _denseButtonGap : _buttonGap),
+              SizedBox(height: settingsButtonGap(dense: AppPageDensity.of(context))),
               Center(
                 child: AppGradientButton(
                   label: kRevokeOthersLabel.toUpperCase(),
