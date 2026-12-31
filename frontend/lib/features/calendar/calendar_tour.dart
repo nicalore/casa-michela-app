@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../../core/language/app_language.dart';
 import '../../services/api_service.dart';
 import '../../shared/widgets/desktop_tour.dart';
+import '../people/utils/student_notes_strings.dart' show kDiaryNoteTourText, kDiaryTourText;
 
 const String kTourCalendarBands = 'calendar.bands';
 const String kTourCalendarDay = 'calendar.day';
@@ -13,8 +14,8 @@ const String kTourCalendarPickerDays = 'calendar.picker.days';
 
 const String kTourLessonDetails = 'calendar.dialog.details';
 const String kTourLessonStudent = 'calendar.dialog.student';
-const String kTourLessonTechnical = 'calendar.dialog.technical';
 const String kTourLessonMethodological = 'calendar.dialog.methodological';
+const String kTourLessonDiary = 'calendar.dialog.diary';
 const String kTourLessonSensitive = 'calendar.dialog.sensitive';
 const String kTourLessonNote = 'calendar.dialog.note';
 
@@ -35,15 +36,15 @@ const int _pickerVersion = 3;
 const (String, int) _callSeen = ('calendar.call', 2);
 
 // Lesson window parts, each told when first shown. Bump a version on every change to that step.
-enum CalendarLessonMark { details, facts, technical, methodological, sensitive, note }
+enum CalendarLessonMark { details, facts, methodological, sensitive, diary, note }
 
 const Map<CalendarLessonMark, int> _markVersions = {
   CalendarLessonMark.details: 1,
   CalendarLessonMark.facts: 1,
-  CalendarLessonMark.technical: 1,
   CalendarLessonMark.methodological: 1,
   CalendarLessonMark.sensitive: 1,
-  CalendarLessonMark.note: 1,
+  CalendarLessonMark.diary: 1,
+  CalendarLessonMark.note: 2,
 };
 
 (String, int) _markSeen(CalendarLessonMark mark) => ('calendar.lesson.${mark.name}', _markVersions[mark]!);
@@ -188,13 +189,6 @@ DesktopTourStep _lessonStep(CalendarLessonMark mark, {VoidCallback? undo, bool F
           'This is some information about the student that can help you plan the lesson.',
         ),
       ),
-    CalendarLessonMark.technical => (
-        kTourLessonTechnical,
-        tr(
-          "Le osservazioni tecniche sono indicazioni sullo studente inserite dal Direttivo dell'Associazione.",
-          "Technical observations are notes about the student added by the Association's Board.",
-        ),
-      ),
     CalendarLessonMark.methodological => (
         kTourLessonMethodological,
         tr(
@@ -206,6 +200,7 @@ DesktopTourStep _lessonStep(CalendarLessonMark mark, {VoidCallback? undo, bool F
               "account to adapt the lesson to the student's specific needs.",
         ),
       ),
+    CalendarLessonMark.diary => (kTourLessonDiary, kDiaryTourText),
     CalendarLessonMark.sensitive => (
         kTourLessonSensitive,
         tr(
@@ -218,17 +213,7 @@ DesktopTourStep _lessonStep(CalendarLessonMark mark, {VoidCallback? undo, bool F
               "one else can see it, and never to share it, out of respect for the student.",
         ),
       ),
-    CalendarLessonMark.note => (
-        kTourLessonNote,
-        tr(
-          'Puoi aggiungere alcune note relative al comportamento e al rendimento dello studente durante la lezione. '
-              'Queste note verranno lette dal Direttivo e in seguito potrebbero essere comunicate alle famiglie oppure, '
-              'se ritenute utili per tutti i docenti, aggiunte alle osservazioni tecniche.',
-          "You can add some notes on the student's behaviour and performance during the lesson. These notes will "
-              'be read by the Board and may later be shared with the families or, if useful to all teachers, '
-              'added to the technical observations.',
-        ),
-      ),
+    CalendarLessonMark.note => (kTourLessonNote, kDiaryNoteTourText),
   };
 
   // The window closed under the tour takes it away.
@@ -248,12 +233,12 @@ DesktopTourStep _lessonStep(CalendarLessonMark mark, {VoidCallback? undo, bool F
         coming: coming,
         seen: _markSeen(mark),
       ),
-    CalendarLessonMark.technical || CalendarLessonMark.methodological => DesktopTourStep(
+    CalendarLessonMark.methodological || CalendarLessonMark.diary => DesktopTourStep(
         targets: [target],
         text: text,
         sides: _over,
-        pad: 10,
-        radius: 14,
+        pad: 6,
+        radius: 31,
         reveal: true,
         listen: calendarLessonOpen,
         gone: () => !calendarLessonOpen.value,

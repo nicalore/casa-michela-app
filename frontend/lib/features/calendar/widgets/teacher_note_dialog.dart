@@ -21,15 +21,30 @@ import '../../people/utils/student_notes_strings.dart';
 
 const double _dialogWidth = 900;
 
-const int _lines = 10;
+const int _lines = 3;
+const double _fieldGap = 16;
 
-// Every subject of the lesson, each once: the note is about the whole lesson.
-String lessonSubjects(LessonItem lesson, List<MinistrySubjectItem> ministrySubjects)
+// Every subject of the lesson, each once: the diaries its note goes in.
+Set<String> lessonSubjectNames(LessonItem lesson, List<MinistrySubjectItem> ministrySubjects)
 {
-  return {for (final entry in lesson.bookings) bookingTitle(entry.booking, ministrySubjects)}.join(', ');
+  return {for (final entry in lesson.bookings) bookingTitle(entry.booking, ministrySubjects)};
 }
 
-// True once sent; the teacher does not see the note again.
+String lessonSubjects(LessonItem lesson, List<MinistrySubjectItem> ministrySubjects)
+{
+  return lessonSubjectNames(lesson, ministrySubjects).join(', ');
+}
+
+// What was written in each field, null where nothing was.
+List<String?> diaryPartsOf(List<TextEditingController> fields)
+{
+  return [
+    for (final field in fields)
+      if (field.text.trim() case final text) text.isEmpty ? null : text,
+  ];
+}
+
+// True once sent: from then on the teacher only reads it, in the diary.
 Future<bool> showTeacherNoteDialog(
   BuildContext context,
   LessonItem lesson,
@@ -59,22 +74,26 @@ class _TeacherNoteDialog extends StatefulWidget
 class _TeacherNoteDialogState extends State<_TeacherNoteDialog>
 {
   final ApiService _apiService = ApiService();
-  final TextEditingController _controller = TextEditingController();
+  final List<TextEditingController> _fields = [for (final _ in kDiaryFields) TextEditingController()];
 
   bool _sending = false;
 
   @override
   void dispose()
   {
-    _controller.dispose();
+    for (final field in _fields)
+    {
+      field.dispose();
+    }
+
     super.dispose();
   }
 
   Future<void> _send() async
   {
-    final String text = _controller.text.trim();
+    final List<String?> parts = diaryPartsOf(_fields);
 
-    if (text.isEmpty)
+    if (parts.nonNulls.isEmpty)
     {
       CustomSnackBar.show(context: context, message: kEmptyNote, isError: true);
 
@@ -85,7 +104,7 @@ class _TeacherNoteDialogState extends State<_TeacherNoteDialog>
 
     try
     {
-      await _apiService.createTeacherNote(widget.lesson.id, text);
+      await _apiService.createTeacherNote(widget.lesson.id, parts);
 
       if (mounted)
       {
@@ -143,7 +162,7 @@ class _TeacherNoteDialogState extends State<_TeacherNoteDialog>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                kTeacherNoteHint,
+                diaryNoteHint(student.firstName, lessonSubjects(lesson, widget.ministrySubjects)),
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 14,
                   fontWeight: FontWeight.w500,
@@ -152,17 +171,20 @@ class _TeacherNoteDialogState extends State<_TeacherNoteDialog>
                 ),
               ),
               const SizedBox(height: 14),
-              AppTextField(
-                controller: _controller,
-                label: kTeacherNotesTitle,
-                showLabel: false,
-                hintText: '',
-                minLines: _lines,
-                maxLines: _lines,
-                maxLength: FieldLimits.studentNote,
-                textCapitalization: TextCapitalization.sentences,
-                keyboardType: TextInputType.multiline,
-              ),
+              for (final (index, label) in kDiaryFields.indexed)
+                Padding(
+                  padding: EdgeInsets.only(top: index == 0 ? 0 : _fieldGap),
+                  child: AppTextField(
+                    controller: _fields[index],
+                    label: label,
+                    hintText: '',
+                    minLines: _lines,
+                    maxLines: _lines,
+                    maxLength: FieldLimits.diaryPart,
+                    textCapitalization: TextCapitalization.sentences,
+                    keyboardType: TextInputType.multiline,
+                  ),
+                ),
             ],
           ),
         ),

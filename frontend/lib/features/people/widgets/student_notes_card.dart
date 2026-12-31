@@ -71,34 +71,14 @@ class StudentNotesCard extends StatelessWidget
     color: AppTheme.trialMutedText,
   );
 
-  static final TextStyle _bodyStyle = noticeTextStyle(fontSize: 16.5, height: 1.6);
+  static TextStyle get _bodyStyle => noticeTextStyle(fontSize: 16.5, height: 1.6);
 
   // Below the wide window (AppPageDensity).
-  static final TextStyle _denseBodyStyle = noticeTextStyle(fontSize: 14.5, height: 1.5);
-
-  Widget _buildSubject(String subject, bool dense)
-  {
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: dense ? 8 : 10, vertical: dense ? 2 : 3),
-      decoration: BoxDecoration(
-        color: AppTheme.todaySurface,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Text(
-        subject,
-        style: GoogleFonts.plusJakartaSans(
-          fontSize: dense ? 11.5 : 12.5,
-          fontWeight: FontWeight.w700,
-          color: AppTheme.trialTealDeepText,
-        ),
-      ),
-    );
-  }
+  static TextStyle get _denseBodyStyle => noticeTextStyle(fontSize: 14.5, height: 1.5);
 
   Widget _buildNote(StudentNoteItem note, {required bool toured, required bool dense})
   {
     final bool changeable = mayChange(note);
-    final String? subject = note.subject;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -109,25 +89,16 @@ class StudentNotesCard extends StatelessWidget
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      DesktopTourTarget(
-                        id: toured ? tourDate : null,
-                        child: Text(
-                          // A teacher's note goes by the day of its lesson.
-                          noteDate(note.lessonDate ?? note.createdAt),
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: dense ? 13.5 : 15,
-                            fontWeight: FontWeight.w800,
-                            color: AppTheme.trialOceanText,
-                          ),
-                        ),
+                  DesktopTourTarget(
+                    id: toured ? tourDate : null,
+                    child: Text(
+                      noteDate(note.createdAt),
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: dense ? 13.5 : 15,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.trialOceanText,
                       ),
-                      if (subject != null) ...[
-                        SizedBox(width: dense ? 8 : 10),
-                        Flexible(child: _buildSubject(subject, dense)),
-                      ],
-                    ],
+                    ),
                   ),
                   Text(note.authorName, maxLines: 1, overflow: TextOverflow.ellipsis, style: _authorStyle(dense)),
                 ],

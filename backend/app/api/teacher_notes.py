@@ -5,7 +5,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Response, status
 from app.api.dependencies import DbSession
 from app.api.rbac import IdentityContext, require_role
 from app.models.teacher_note import TeacherNote
-from app.schemas.student_note import StudentNoteWrite
+from app.schemas.student_note import TeacherNoteWrite
 from app.services import push
 from app.services.student_notes import note_of_student
 from app.services.teacher_note_notifications import (
@@ -14,8 +14,8 @@ from app.services.teacher_note_notifications import (
 )
 from app.services.teacher_notes import write_teacher_note
 
-# Written by the teacher once the band is published;
-# only administrators read or delete it.
+# Written by the teacher once the band is published, then never changed;
+# read in the diary of its subjects, deleted by administrators only.
 router = APIRouter(tags=["people"])
 
 Teacher = Annotated[IdentityContext, Depends(require_role("TEACHER"))]
@@ -28,7 +28,7 @@ Administrator = Annotated[IdentityContext, Depends(require_role("ADMIN"))]
 )
 async def create_teacher_note(
     lesson_id: int,
-    payload: StudentNoteWrite,
+    payload: TeacherNoteWrite,
     identity: Teacher,
     db: DbSession,
     background: BackgroundTasks,

@@ -724,6 +724,6 @@ class PersonResponse(BaseModel):
     # None for non-students, newest first.
     methodological_notes: list[StudentNoteResponse] | None = None
     technical_notes: list[StudentNoteResponse] | None = None
-    # Administrators only.
+    # Administrators, and the teachers of the notes' subjects.
     teacher_notes: list[TeacherNoteResponse] | None = None
     administrator_notes: list[StudentNoteResponse] | None = None

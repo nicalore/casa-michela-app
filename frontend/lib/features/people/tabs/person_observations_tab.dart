@@ -11,17 +11,19 @@ import '../../psychologist/widgets/certifications_dialog.dart';
 import '../models/person_item.dart';
 import '../models/student_note_item.dart';
 import '../utils/student_notes_strings.dart';
+import '../widgets/board_note_dialog.dart';
 import '../widgets/card_eye.dart';
 import '../widgets/person_detail_widgets.dart';
 import '../widgets/student_certifications_card.dart';
 import '../widgets/student_note_dialog.dart';
 import '../widgets/student_notes_card.dart';
 import '../widgets/teacher_evaluation_card.dart';
+import '../widgets/teaching_diary_card.dart';
 
 const double _cardsWidth = 1600;
 
-// A pupil's: certifications, then the notes. Any admin edits any technical note; methodological ones
-// are read-only behind an eye, as the certifications, teachers' only deletable.
+// A pupil's: certifications, methodological notes (read-only behind an eye, as the certifications) and
+// the diary, where each edits their own notes and deletes anybody's.
 // A teacher's: their evaluation, then the administrators' notes on them, which any admin edits too.
 class PersonObservationsTab extends StatelessWidget
 {
@@ -41,7 +43,11 @@ class PersonObservationsTab extends StatelessWidget
 
   Future<void> _write(BuildContext context, StudentNoteKind kind, {StudentNoteItem? note}) async
   {
-    if (!await showStudentNoteDialog(context, person, kind, note: note) || !context.mounted)
+    final bool saved = kind == StudentNoteKind.technical
+        ? await showBoardNoteDialog(context, person, note: note)
+        : await showStudentNoteDialog(context, person, kind, note: note);
+
+    if (!saved || !context.mounted)
     {
       return;
     }
@@ -142,28 +148,13 @@ class PersonObservationsTab extends StatelessWidget
                 if (pupil) ...[
                   StudentCertificationsCard(student: person, onEdit: () => _editCertifications(context)),
                   SizedBox(height: personCardGap(context)),
-                  StudentNotesCard(
-                    title: kTechnicalNotesTitle,
-                    icon: Icons.edit_note_rounded,
-                    taxCode: person.fiscalCode,
-                    kind: StudentNoteKind.technical,
-                    notes: person.technicalNotes ?? const [],
-                    onAdd: () => _write(context, StudentNoteKind.technical),
-                    mayChange: (_) => true,
-                    onEdit: (note) => _write(context, StudentNoteKind.technical, note: note),
-                    onDelete: (note) => _delete(context, StudentNoteKind.technical, note),
-                  ),
-                  SizedBox(height: personCardGap(context)),
                   _buildMethodologicalNotes(),
                   SizedBox(height: personCardGap(context)),
-                  StudentNotesCard(
-                    title: kTeacherNotesTitle,
-                    icon: Icons.rate_review_outlined,
-                    taxCode: person.fiscalCode,
-                    kind: StudentNoteKind.teacher,
-                    notes: person.teacherNotes ?? const [],
-                    mayChange: (_) => true,
-                    onDelete: (note) => _delete(context, StudentNoteKind.teacher, note),
+                  TeachingDiaryCard(
+                    student: person,
+                    onAdd: () => _write(context, StudentNoteKind.technical),
+                    onEdit: (note) => _write(context, StudentNoteKind.technical, note: note),
+                    onDelete: (kind, note) => _delete(context, kind, note),
                   ),
                 ],
                 if (pupil && teacher) SizedBox(height: personCardGap(context)),

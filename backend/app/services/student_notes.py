@@ -49,7 +49,7 @@ StudentNote = MethodologicalNote | TechnicalNote
 
 AnyNote = StudentNote | TeacherNote
 
-# Markdown with images, as a notice's message.
+# With images; Markdown, but for the technical notes written as plain text.
 RichNote = StudentNote | AdministratorNote
 
 # Sent as a form, with the images the text shows named by their keys.
@@ -91,6 +91,7 @@ def note_response(note: RichNote) -> StudentNoteResponse:
             StudentNoteImageResponse(key=image.image_key, size=image.size)
             for image in note.images
         ],
+        markdown=not isinstance(note, TechnicalNote) or note.markdown,
     )
 
 
@@ -191,17 +192,48 @@ async def settle_note_images(
     note.images = [*kept, *added]
 
 
-# Whoever is sent the notes with the pupil's record: see get_person in api/people.
-async def check_note_reader(
+def _forbidden() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail=_FORBIDDEN_ERROR.for_request(),
+    )
+
+
+# As the notes sent with the pupil's record: see get_person in api/people.
+async def check_technical_note_reader(
     db: AsyncSession,
     identity: IdentityContext,
     student_tax_code: str,
-    *,
-    methodological: bool,
 ) -> None:
-    if identity.is_admin and not methodological:
+    if identity.is_admin:
         return
 
+    if await taught_subjects(db, identity, student_tax_code) is None:
+        raise _forbidden()
+
+
+# What a teacher still has lessons about with the pupil, today included; None for
+# whoever has none, an empty set when the lessons name no subject.
+async def taught_subjects(
+    db: AsyncSession,
+    identity: IdentityContext,
+    student_tax_code: str,
+) -> frozenset[str] | None:
+    if "TEACHER" not in identity.roles:
+        return None
+
+    return await LessonRepository(db).paired_subjects(
+        identity.tax_code,
+        student_tax_code,
+        since=today_in_rome(),
+    )
+
+
+async def check_methodological_note_reader(
+    db: AsyncSession,
+    identity: IdentityContext,
+    student_tax_code: str,
+) -> None:
     member = await db.scalar(
         select(Member)
         .options(
@@ -211,35 +243,18 @@ async def check_note_reader(
         .where(Member.tax_code == student_tax_code)
     )
 
-    # Methodological notes are health data: without the consent nobody opens them.
-    consented = member is not None and member.special_category_data_consent
+    # Health data: without the consent nobody opens them.
+    if member is None or not member.special_category_data_consent:
+        raise _forbidden()
 
-    if identity.is_admin and consented:
+    if identity.is_admin:
         return
 
-    if methodological and not consented:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=_FORBIDDEN_ERROR.for_request(),
-        )
-
-    if methodological and "PSYCHOLOGIST" in identity.roles and is_followed(member):
+    if "PSYCHOLOGIST" in identity.roles and is_followed(member):
         return
 
-    if (
-        "TEACHER" in identity.roles
-        and await LessonRepository(db).has_paired(
-            identity.tax_code,
-            student_tax_code,
-            since=today_in_rome(),
-        )
-    ):
-        return
-
-    raise HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail=_FORBIDDEN_ERROR.for_request(),
-    )
+    if await taught_subjects(db, identity, student_tax_code) is None:
+        raise _forbidden()
 
 
 async def note_image(

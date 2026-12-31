@@ -10,7 +10,7 @@ from app.services.methodological_notes import followed_student, own_note
 from app.services.student_notes import (
     NoteImages,
     NoteText,
-    check_note_reader,
+    check_methodological_note_reader,
     load_note,
     note_image,
     note_response,
@@ -81,7 +81,7 @@ async def get_methodological_note_image(
     db: DbSession,
 ) -> Response:
     code = tax_code.upper()
-    await check_note_reader(db, identity, code, methodological=True)
+    await check_methodological_note_reader(db, identity, code)
     image = await note_image(
         db,
         MethodologicalNote,

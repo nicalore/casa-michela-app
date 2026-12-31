@@ -208,7 +208,6 @@ List<HomeFigure> teacherFigures(TeacherMonthSummaryItem month)
       ),
       link: const HomeStatsLink(),
     ),
-    // Last month up to the same day and hour, as the server reads it.
     if (cents != null)
       HomeFigure(
         label: tr('Compenso', 'Pay'),

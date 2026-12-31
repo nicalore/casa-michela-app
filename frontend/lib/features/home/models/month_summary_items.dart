@@ -59,7 +59,7 @@ class TeacherMonthSummaryItem extends TeacherMonthFiguresItem
   // The week still being filled; null once no opening is left in it.
   final TeacherWeekItem? currentWeek;
 
-  // Cut at the same day and hour, so the two compare like for like.
+  // The whole month before.
   final TeacherMonthFiguresItem lastMonth;
 
   const TeacherMonthSummaryItem({

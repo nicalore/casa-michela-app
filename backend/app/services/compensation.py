@@ -487,7 +487,6 @@ async def worked_bands(
 class PaidBands:
     bands: list[BandWork]
     confirmed: set[tuple[date, str]]
-    # Last month on the home is read up to today's hour.
     is_over: Callable[[date, time], bool]
 
     def _paid(self, work: BandWork) -> bool:

@@ -33,6 +33,7 @@ from app.api import (
     lessons,
     methodological_notes,
     ministry_subjects,
+    note_reads,
     notices,
     notifications,
     online_payments,
@@ -172,6 +173,7 @@ app.include_router(technical_notes.router)
 app.include_router(administrator_notes.router)
 app.include_router(teacher_evaluation.router)
 app.include_router(teacher_notes.router)
+app.include_router(note_reads.router)
 app.include_router(documents.router)
 app.include_router(support.router)
 app.include_router(statistics.router)

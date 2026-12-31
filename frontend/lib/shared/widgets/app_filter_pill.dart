@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -30,6 +32,12 @@ const Duration _menuFade = Duration(milliseconds: 180);
 const double _menuRadius = 16;
 const double _menuGap = 8;
 const double _menuMaxHeight = 350;
+const double _menuMargin = 8;
+const double _menuTextSize = 14;
+const EdgeInsets _menuRowPadding = EdgeInsets.symmetric(horizontal: 14, vertical: 11);
+const double _menuMarkGap = 12;
+const double _menuCheckGap = 8;
+const double _menuCheck = 16;
 
 const double _markWidth = 2;
 const double _markHeight = 16;
@@ -112,6 +120,9 @@ class AppFilterPill<T> extends StatefulWidget
   // In the minimal window the value alone, the icon saying what it is.
   final bool bareWhenMinimal;
 
+  // Neither the chosen label nor the menu's are cut, while the window has room.
+  final bool wholeLabels;
+
   final _PillKind _kind;
 
   const AppFilterPill.setting({
@@ -126,6 +137,7 @@ class AppFilterPill<T> extends StatefulWidget
     this.maxLabelWidth = kFilterPillLabelMaxWidth,
     this.bareWhenMinimal = false,
   })  : _kind = _PillKind.setting,
+        wholeLabels = false,
         onClear = null;
 
   const AppFilterPill.filter({
@@ -140,6 +152,7 @@ class AppFilterPill<T> extends StatefulWidget
     required this.menuWidth,
     this.maxLabelWidth = kFilterPillLabelMaxWidth,
     this.bareWhenMinimal = false,
+    this.wholeLabels = false,
   }) : _kind = _PillKind.filter;
 
   @override
@@ -227,6 +240,38 @@ class _AppFilterPillState<T> extends State<AppFilterPill<T>> with CloseOnResize
     super.dispose();
   }
 
+  double _menuWidth()
+  {
+    if (!widget.wholeLabels)
+    {
+      return widget.menuWidth;
+    }
+
+    final TextStyle style = DefaultTextStyle.of(context).style.merge(
+      GoogleFonts.plusJakartaSans(fontSize: _menuTextSize, fontWeight: FontWeight.w700),
+    );
+    double widest = 0;
+
+    for (final option in widget.options)
+    {
+      final TextPainter painter = TextPainter(
+        text: TextSpan(text: option.label, style: style),
+        textDirection: TextDirection.ltr,
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+
+      widest = math.max(widest, painter.width);
+      painter.dispose();
+    }
+
+    // And a pixel or two against rounding.
+    final double need =
+        widest + _menuRowPadding.horizontal + _markWidth + _menuMarkGap + _menuCheckGap + _menuCheck + 2;
+
+    return math.min(math.max(widget.menuWidth, need), MediaQuery.sizeOf(context).width - 2 * _menuMargin);
+  }
+
   void _toggleMenu()
   {
     if (_isOpen)
@@ -238,6 +283,7 @@ class _AppFilterPillState<T> extends State<AppFilterPill<T>> with CloseOnResize
 
     final renderBox = _pillKey.currentContext!.findRenderObject() as RenderBox;
     final offset = renderBox.localToGlobal(Offset.zero);
+    final double menuWidth = _menuWidth();
 
     _overlay = OverlayEntry(
       builder: (context) => Stack(
@@ -250,12 +296,12 @@ class _AppFilterPillState<T> extends State<AppFilterPill<T>> with CloseOnResize
           ),
           Positioned(
             top: offset.dy + renderBox.size.height + _menuGap,
-            left: filterMenuLeft(offset, renderBox.size.width, widget.menuWidth, MediaQuery.sizeOf(context).width),
+            left: filterMenuLeft(offset, renderBox.size.width, menuWidth, MediaQuery.sizeOf(context).width),
             child: _FilterMenu<T>(
               key: _menuKey,
               currentValue: widget.value,
               options: widget.options,
-              width: widget.menuWidth,
+              width: menuWidth,
               onSelected: (value)
               {
                 widget.onChanged(value);
@@ -335,7 +381,7 @@ class _AppFilterPillState<T> extends State<AppFilterPill<T>> with CloseOnResize
       children: [
         Icon(widget.icon, size: _pillIcon(context), color: contentColor),
         SizedBox(width: _densePill(context) ? 8 : 9),
-        _pillLabel(_buildLabel(contentColor), widget.maxLabelWidth),
+        _pillLabel(_buildLabel(contentColor), widget.wholeLabels ? double.infinity : widget.maxLabelWidth),
         const SizedBox(width: 6),
         AnimatedRotation(
           turns: _isOpen ? 0.5 : 0,
@@ -967,7 +1013,7 @@ class _FilterMenuRowState extends State<_FilterMenuRow>
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          padding: _menuRowPadding,
           child: Row(
             children: [
               SizedBox(
@@ -989,21 +1035,21 @@ class _FilterMenuRowState extends State<_FilterMenuRow>
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: _menuMarkGap),
               Expanded(
                 child: OverflowTooltipText(
                   text: widget.label,
                   maxLines: 1,
                   style: GoogleFonts.plusJakartaSans(
-                    fontSize: 14,
+                    fontSize: _menuTextSize,
                     fontWeight: widget.selected ? FontWeight.w700 : FontWeight.w500,
                     color: marked ? AppTheme.trialTealDeepText : AppTheme.trialMutedText,
                   ),
                 ),
               ),
               if (widget.selected) ...[
-                const SizedBox(width: 8),
-                Icon(Icons.check_rounded, size: 16, color: AppTheme.trialTurquoise),
+                const SizedBox(width: _menuCheckGap),
+                Icon(Icons.check_rounded, size: _menuCheck, color: AppTheme.trialTurquoise),
               ],
             ],
           ),

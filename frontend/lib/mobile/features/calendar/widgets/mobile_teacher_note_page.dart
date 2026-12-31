@@ -5,7 +5,7 @@ import '../../../../core/utils/error_message.dart';
 import '../../../../core/utils/week_range.dart';
 import '../../../../core/utils/word_lists.dart';
 import '../../../../features/association/models/ministry_subject_item.dart';
-import '../../../../features/calendar/widgets/teacher_note_dialog.dart' show lessonSubjects;
+import '../../../../features/calendar/widgets/teacher_note_dialog.dart' show diaryPartsOf, lessonSubjects;
 import '../../../../features/lessons/models/lesson_item.dart';
 import '../../../../features/people/utils/student_notes_strings.dart';
 import '../../../../services/api_service.dart';
@@ -18,10 +18,10 @@ import '../../../shared/widgets/mobile_text_field.dart';
 // Matches the lesson sheet's face.
 const double _faceSize = 72;
 
-const int _minLines = 5;
-const int _maxLines = 8;
+const int _minLines = 2;
+const int _maxLines = 5;
 
-// Sent to the administrators; the teacher does not see the note again.
+// Once sent the teacher only reads it, in the diary.
 class MobileTeacherNotePage extends StatefulWidget
 {
   final LessonItem lesson;
@@ -42,14 +42,18 @@ class MobileTeacherNotePage extends StatefulWidget
 
 class _MobileTeacherNotePageState extends State<MobileTeacherNotePage>
 {
-  final TextEditingController _text = TextEditingController();
+  final List<TextEditingController> _fields = [for (final _ in kDiaryFields) TextEditingController()];
 
   bool _busy = false;
 
   @override
   void dispose()
   {
-    _text.dispose();
+    for (final field in _fields)
+    {
+      field.dispose();
+    }
+
     super.dispose();
   }
 
@@ -61,9 +65,9 @@ class _MobileTeacherNotePageState extends State<MobileTeacherNotePage>
       return;
     }
 
-    final String text = _text.text.trim();
+    final List<String?> parts = diaryPartsOf(_fields);
 
-    if (text.isEmpty)
+    if (parts.nonNulls.isEmpty)
     {
       MobileNotice.show(context, kEmptyNote, error: true);
       return;
@@ -73,7 +77,7 @@ class _MobileTeacherNotePageState extends State<MobileTeacherNotePage>
 
     try
     {
-      await ApiService().createTeacherNote(widget.lesson.id, text);
+      await ApiService().createTeacherNote(widget.lesson.id, parts);
 
       if (mounted)
       {
@@ -110,20 +114,24 @@ class _MobileTeacherNotePageState extends State<MobileTeacherNotePage>
           size: _faceSize,
         ),
         aboveKeyboard: true,
-        unsaved: () => _text.text.trim().isEmpty ? MobileUnsaved.none : MobileUnsaved.text,
+        unsaved: () => diaryPartsOf(_fields).nonNulls.isEmpty ? MobileUnsaved.none : MobileUnsaved.text,
         saving: _busy,
         body: [
           const SizedBox(height: 18),
-          MobileSheetText(kTeacherNoteHint),
+          MobileSheetText(diaryNoteHint(student.firstName, lessonSubjects(lesson, widget.ministrySubjects))),
           const SizedBox(height: 18),
-          MobileTextField(
-            controller: _text,
-            label: kTeacherNoteFieldLabel,
-            maxLength: FieldLimits.studentNote,
-            minLines: _minLines,
-            maxLines: _maxLines,
-            textCapitalization: TextCapitalization.sentences,
-          ),
+          for (final (index, label) in kDiaryFields.indexed)
+            Padding(
+              padding: EdgeInsets.only(top: index == 0 ? 0 : 14),
+              child: MobileTextField(
+                controller: _fields[index],
+                label: label,
+                maxLength: FieldLimits.diaryPart,
+                minLines: _minLines,
+                maxLines: _maxLines,
+                textCapitalization: TextCapitalization.sentences,
+              ),
+            ),
         ],
         footer: Padding(
           padding: const EdgeInsets.only(top: 24),

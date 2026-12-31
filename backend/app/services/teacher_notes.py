@@ -9,11 +9,11 @@ from app.models.booking import Booking
 from app.models.lesson import Lesson
 from app.models.lesson_booking import LessonBooking
 from app.models.ministry_subject import MinistrySubject
-from app.models.teacher_note import TeacherNote
+from app.models.teacher_note import TeacherNote, TeacherNoteSubject
 from app.repositories.calendar_publication_repository import (
     CalendarPublicationRepository,
 )
-from app.schemas.student_note import StudentNoteWrite, TeacherNoteResponse
+from app.schemas.student_note import TeacherNoteResponse, TeacherNoteWrite
 from app.services.bilingual import Bilingual
 
 _LESSON_NOT_FOUND_ERROR: Final[Bilingual] = Bilingual(
@@ -34,31 +34,44 @@ _UNNAMED_SUBJECT: Final[str] = "Materia"
 
 
 def teacher_note_response(note: TeacherNote) -> TeacherNoteResponse:
+    parts = (note.worked_on, note.left_to_do, note.difficulties)
+
     return TeacherNoteResponse(
         id=note.id,
-        text=note.text,
+        text=note.text or "\n".join(part for part in parts if part),
+        worked_on=note.worked_on,
+        left_to_do=note.left_to_do,
+        difficulties=note.difficulties,
         author_tax_code=note.author_tax_code,
         author_name=f"{note.author.first_name} {note.author.last_name}",
         created_at=note.created_at,
         lesson_date=note.lesson_date,
         subject=note.subject,
+        subjects=note.subject_names,
     )
 
 
-async def _subject_of(db: AsyncSession, booking: Booking) -> str:
+async def _subject_of(
+    db: AsyncSession,
+    booking: Booking,
+) -> tuple[str, TeacherNoteSubject | None]:
     if booking.service_name is not None:
-        return booking.service_name
+        name = booking.service_name
+
+        return name, TeacherNoteSubject(service_name=name)
 
     if booking.association_subject is not None:
-        return booking.association_subject.name
+        discipline = booking.association_subject
+
+        return discipline.name, TeacherNoteSubject(association_subject=discipline)
 
     for requested in booking.subjects_requested:
         subject = await db.get(MinistrySubject, requested.ministry_subject_id)
 
         if subject is not None:
-            return subject.name
+            return subject.name, TeacherNoteSubject(ministry_subject=subject)
 
-    return _UNNAMED_SUBJECT
+    return _UNNAMED_SUBJECT, None
 
 
 async def write_teacher_note(
@@ -66,7 +79,7 @@ async def write_teacher_note(
     *,
     teacher_tax_code: str,
     lesson_id: int,
-    payload: StudentNoteWrite,
+    payload: TeacherNoteWrite,
 ) -> TeacherNote:
     booking_load = joinedload(Lesson.lesson_bookings).joinedload(LessonBooking.booking)
     stmt = (
@@ -111,7 +124,7 @@ async def write_teacher_note(
         )
 
     # The note is about the whole lesson: every subject in it, each named once.
-    subjects = dict.fromkeys([await _subject_of(db, booking) for booking in bookings])
+    subjects = dict([await _subject_of(db, booking) for booking in bookings])
 
     note = TeacherNote(
         student_tax_code=bookings[0].presence.student_tax_code,
@@ -119,7 +132,11 @@ async def write_teacher_note(
         lesson_id=lesson.id,
         lesson_date=lesson.date,
         subject=", ".join(subjects),
+        subjects=[subject for subject in subjects.values() if subject is not None],
         text=payload.text,
+        worked_on=payload.worked_on,
+        left_to_do=payload.left_to_do,
+        difficulties=payload.difficulties,
     )
     db.add(note)
 

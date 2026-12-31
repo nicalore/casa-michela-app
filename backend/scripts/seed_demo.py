@@ -95,7 +95,7 @@ from app.models.study_program import (
 from app.models.study_program_subject import StudyProgramSubject
 from app.models.subject_requested import SubjectRequested
 from app.models.teacher import CRITERION_POINTS, TEACHER_CRITERIA, Teacher
-from app.models.teacher_note import TeacherNote
+from app.models.teacher_note import TeacherNote, TeacherNoteSubject
 from app.models.teacher_room_assignment import MIDNIGHT, TeacherRoomAssignment
 from app.models.teacher_service import TeacherService
 from app.models.teaching_competence import TeachingCompetence
@@ -403,12 +403,33 @@ _BOOKING_NOTES: Final[tuple[str, ...]] = (
     "Compiti delle vacanze ancora da finire.",
 )
 
-_TEACHER_NOTES: Final[tuple[str, ...]] = (
-    "Lezione produttiva: abbiamo ripassato {topic} e svolto gli esercizi per casa.",
-    "In vista della verifica servirebbe un'altra ora su {topic}.",
-    "Mancava il materiale della scuola: abbiamo lavorato su schede stampate qui.",
-    "Oggi poca concentrazione dopo la prima mezz'ora: meglio fare pause brevi.",
-    "Ottimi progressi su {topic}: la verifica di ieri è andata bene.",
+# Worked on, left to do, difficulties: any of them may be missing.
+_TEACHER_NOTES: Final[tuple[tuple[str | None, str | None, str | None], ...]] = (
+    (
+        "Ripasso su {topic} ed esercizi per casa.",
+        "Gli ultimi due esercizi della scheda.",
+        None,
+    ),
+    (
+        "Prima parte del ripasso per la verifica: {topic}.",
+        "Un'altra ora sugli stessi argomenti, prima della verifica.",
+        "Va piano nei passaggi lunghi e perde il filo.",
+    ),
+    (
+        "Schede stampate qui, su {topic}.",
+        "Il compito sul libro, da portare la prossima volta.",
+        "Mancava il materiale della scuola.",
+    ),
+    (
+        "Esercizi guidati su {topic}.",
+        None,
+        "Poca concentrazione dopo la prima mezz'ora: meglio fare pause brevi.",
+    ),
+    (
+        "Correzione della verifica, andata bene.",
+        "Iniziare il capitolo nuovo.",
+        None,
+    ),
 )
 
 _MATHS_HIGH: Final = (
@@ -1503,7 +1524,7 @@ class Seeder:
         self.psychologist: Person | None = None
         self.published: list[tuple[date, TimeBandEnum]] = []
         self.dropped = 0
-        self.past_lessons: list[tuple[Lesson, Person, str, str]] = []
+        self.past_lessons: list[tuple[Lesson, Person, str, Placed]] = []
         # The Friday after next closes early for the members' meeting.
         self.meeting_day = self.today + timedelta(
             days=(4 - self.today.weekday()) % 7 + 7,
@@ -2909,7 +2930,7 @@ class Seeder:
 
                 if presence.date < self.today:
                     self.past_lessons.append(
-                        (lesson, pupil.person, key, self._label(row)),
+                        (lesson, pupil.person, key, row),
                     )
 
                 return lesson, start, end
@@ -2925,6 +2946,30 @@ class Seeder:
             return service
 
         return self._discipline_name(discipline_id)
+
+    # Whose diary the lesson's notes go in.
+    def _note_subject(self, row: Placed) -> TeacherNoteSubject:
+        ministry_id, discipline_id, service = row.request
+
+        if service is not None:
+            return TeacherNoteSubject(service_name=service)
+
+        if ministry_id is None:
+            return TeacherNoteSubject(
+                association_subject=next(
+                    discipline
+                    for discipline in self.disciplines.values()
+                    if discipline.id == discipline_id
+                ),
+            )
+
+        return TeacherNoteSubject(
+            ministry_subject=next(
+                subject
+                for subject in self.ministry.values()
+                if subject.id == ministry_id
+            ),
+        )
 
     def _discipline_name(self, discipline_id: int | None) -> str:
         return next(
@@ -3076,22 +3121,22 @@ class Seeder:
         technical = (
             (
                 "Pietro Ferragin",
-                "Per **inglese** usare le schede semplificate nella cartella della "
+                "Per inglese usare le schede semplificate nella cartella della "
                 "segreteria. La verifica di grammatica è a fine mese.",
             ),
             (
                 "Giada Ferragin",
-                "**Matematica**: ripassare le tabelline prima di passare alle "
+                "Matematica: ripassare le tabelline prima di passare alle "
                 "divisioni in colonna.",
             ),
             (
                 "Nicola Rastelin",
-                "Debito formativo in **economia aziendale** dall'anno scorso: "
+                "Debito formativo in economia aziendale dall'anno scorso: "
                 "ripartire dalla partita doppia.",
             ),
             (
                 "Martina Salmavori",
-                "Prepara la certificazione **DELF B1** di francese a maggio.",
+                "Prepara la certificazione DELF B1 di francese a maggio.",
             ),
         )
 
@@ -3174,16 +3219,24 @@ class Seeder:
             min(6, len(lessons)),
         )
 
-        for lesson, pupil, key, subject in picks:
-            topics = _TOPICS.get(subject, ("gli argomenti della settimana",))
-            topic = self.rng.choice(topics)
+        for lesson, pupil, key, row in picks:
+            topics = _TOPICS.get(self._label(row), ("gli argomenti della settimana",))
+            topic = self.rng.choice(topics).lower()
+            worked_on, left_to_do, difficulties = (
+                None if part is None else part.format(topic=topic)
+                for part in self.rng.choice(_TEACHER_NOTES)
+            )
+            subject = self._note_subject(row)
             note = TeacherNote(
                 student_tax_code=pupil.tax_code,
                 author_tax_code=self.teachers[key].tax_code,
                 lesson_id=lesson.id,
                 lesson_date=lesson.date,
-                subject=subject,
-                text=self.rng.choice(_TEACHER_NOTES).format(topic=topic.lower()),
+                subject=subject.name,
+                subjects=[subject],
+                worked_on=worked_on,
+                left_to_do=left_to_do,
+                difficulties=difficulties,
                 created_at=_at(lesson.date, lesson.end_time) + timedelta(minutes=10),
             )
             self.session.add(note)

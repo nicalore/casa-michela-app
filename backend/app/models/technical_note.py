@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import ForeignKey, Integer, String
+from sqlalchemy import Boolean, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core import field_lengths
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from app.models.student_note_image import StudentNoteImage
 
 
-# An administrator's note on a pupil's subjects, read by the pupil's teachers.
+# An administrator's note in a pupil's diary, read by all the pupil's teachers.
 class TechnicalNote(CreatedAtMixin, UpdatedAtMixin, Base):
     __tablename__ = "technical_notes"
 
@@ -44,10 +44,17 @@ class TechnicalNote(CreatedAtMixin, UpdatedAtMixin, Base):
         index=True,
     )
 
-    # Markdown, as a notice's message.
     text: Mapped[str] = mapped_column(
         String(field_lengths.STUDENT_NOTE_MARKDOWN),
         nullable=False,
+    )
+
+    # Whether the text is Markdown; notes are written and edited as plain text.
+    markdown: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
     )
 
     student: Mapped[Student] = relationship(back_populates="technical_notes")

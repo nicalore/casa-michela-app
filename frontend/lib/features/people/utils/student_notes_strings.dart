@@ -1,8 +1,41 @@
 import '../../../core/language/app_language.dart';
 
 String get kMethodologicalNotesTitle => tr('Osservazioni metodologiche', 'Methodological observations');
-String get kTechnicalNotesTitle => tr('Osservazioni tecniche', 'Technical observations');
-String get kTeacherNotesTitle => tr('Osservazioni dei docenti', 'Teachers’ observations');
+
+String get kTeachingDiaryTitle => tr('Diario didattico', 'Teaching diary');
+String get kBoardNotesTitle => tr('Indicazioni del Direttivo', 'Notes from the Board');
+
+// A lesson's note, part by part.
+List<String> get kDiaryParts => [
+  tr('Su cosa abbiamo lavorato', 'What we worked on'),
+  tr('Cosa resta da fare', 'What is left to do'),
+  tr('Difficoltà e problematiche riscontrate', 'Difficulties and problems noticed'),
+];
+
+// The same over the fields: the last says where behaviour goes.
+List<String> get kDiaryFields => [
+  ...kDiaryParts.take(2),
+  '${kDiaryParts.last} ${tr('(nello studio o nel comportamento)', '(in studying or in behaviour)')}',
+];
+
+// Told alike by the desktop's tour and the phone's.
+String get kDiaryTourText => tr(
+  'Nel diario didattico trovi le osservazioni dei docenti che hanno già seguito lo studente in questa materia e le '
+      "indicazioni del Direttivo dell'Associazione. Il punto esclamativo segnala la presenza di osservazioni non lette.",
+  'In the teaching diary you will find the observations of the teachers who have already worked with the student in '
+      "this subject, and the notes from the Association's Board. The exclamation mark shows that there are unread "
+      'observations.',
+);
+String get kDiaryNoteTourText => tr(
+  "Dopo la lezione puoi lasciare un'osservazione nel diario: su cosa avete lavorato, cosa resta da fare e quali "
+      'difficoltà o problematiche hai riscontrato, anche nel comportamento. Chi seguirà lo studente la volta '
+      'successiva potrà leggerla prima della lezione.',
+  'After the lesson you can leave an observation in the diary: what you worked on, what is left to do and what '
+      'difficulties or problems you noticed, in behaviour too. Whoever teaches the student next will be able to read '
+      'it before the lesson.',
+);
+
+String notesPage(int page, int pages) => tr('Pagina $page di $pages', 'Page $page of $pages');
 
 // The server's own refusal, for health data asked of a family that did not consent.
 String get kHealthDataWithoutConsent => tr(
@@ -196,8 +229,6 @@ String notesCountLabel(int count) =>
 
 String get kNewNoteEyebrow => tr('Nuova osservazione', 'New observation');
 String get kEditNoteEyebrow => tr('Modifica osservazione', 'Edit observation');
-String get kNewTechnicalNoteEyebrow => tr('Nuova osservazione tecnica', 'New technical observation');
-String get kEditTechnicalNoteEyebrow => tr('Modifica osservazione tecnica', 'Edit technical observation');
 
 String notesReadersHint(String firstName) => tr(
   'Queste indicazioni saranno lette dai docenti che di volta in volta seguiranno $firstName.',
@@ -209,11 +240,13 @@ String administratorNoteHint(String fullName) => tr(
   '$fullName will get a notification and can read the observation on their own page.',
 );
 
-String get kTeacherNoteHint => tr(
-  'Questa osservazione sarà inviata agli amministratori.',
-  'This observation will be sent to the administrators.',
+String diaryNoteHint(String firstName, String subject) => tr(
+  'Questa osservazione sarà letta dagli amministratori e dai docenti che di volta in volta seguiranno $firstName in '
+      "$subject. Puoi compilare anche solo una parte. Dopo l'invio non potrai più modificarla.",
+  'This observation will be read by the administrators and by the teachers who work with $firstName in $subject from '
+      'time to time. You can fill in just one part. Once sent, you can no longer edit it.',
 );
-String get kTeacherNoteFieldLabel => tr('Osservazione', 'Observation');
+String get kNoteFieldLabel => tr('Osservazione', 'Observation');
 
 String get kAddLabel => tr('AGGIUNGI', 'ADD');
 String get kAddNoteLabel => tr('AGGIUNGI OSSERVAZIONE', 'ADD OBSERVATION');

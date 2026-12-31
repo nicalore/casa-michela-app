@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../core/platform/visual_effects.dart';
+
+const Duration _iconTurn = Duration(milliseconds: 260);
+
 class AnimatedActionButton extends StatefulWidget
 {
   final String text;
@@ -100,6 +104,9 @@ class FadeHoverIconButton extends StatefulWidget
   final double iconSize;
   final double padding;
 
+  // How far round the icon is, an arrow's that opens and closes; it turns there little by little.
+  final double? turns;
+
   const FadeHoverIconButton({
     super.key,
     required this.icon,
@@ -108,6 +115,7 @@ class FadeHoverIconButton extends StatefulWidget
     required this.onTap,
     this.iconSize = 24,
     this.padding = 6,
+    this.turns,
   });
 
   @override
@@ -121,6 +129,9 @@ class _FadeHoverIconButtonState extends State<FadeHoverIconButton>
   @override
   Widget build(BuildContext context)
   {
+    final Widget icon = Icon(widget.icon, color: widget.color, size: widget.iconSize);
+    final double? turns = widget.turns;
+
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _isHovered = true),
@@ -134,7 +145,14 @@ class _FadeHoverIconButtonState extends State<FadeHoverIconButton>
             color: _isHovered ? widget.hoverColor : widget.hoverColor.withValues(alpha: 0.0),
             borderRadius: BorderRadius.circular(10),
           ),
-          child: Icon(widget.icon, color: widget.color, size: widget.iconSize),
+          child: turns == null
+              ? icon
+              : AnimatedRotation(
+                  turns: turns,
+                  duration: VisualEffects.on ? _iconTurn : Duration.zero,
+                  curve: Curves.easeOutCubic,
+                  child: icon,
+                ),
         ),
       ),
     );

@@ -1591,15 +1591,20 @@ class MobileSheetCard extends StatelessWidget
 {
   static const double radius = 18;
 
+  final EdgeInsets padding;
   final Widget child;
 
-  const MobileSheetCard({super.key, required this.child});
+  const MobileSheetCard({
+    super.key,
+    this.padding = const EdgeInsets.fromLTRB(16, 12, 16, 4),
+    required this.child,
+  });
 
   @override
   Widget build(BuildContext context)
   {
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      padding: padding,
       decoration: BoxDecoration(
         color: AppTheme.surface,
         borderRadius: BorderRadius.all(Radius.circular(radius)),

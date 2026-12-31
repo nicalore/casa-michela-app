@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import '../../../core/language/app_language.dart';
 import '../../../core/utils/time_bucket.dart';
 import '../../../core/utils/week_range.dart';
@@ -43,6 +45,7 @@ class MobileLineBand
   final bool showsPublished;
   final List<MobileLineEntry> entries;
 
+  // The Association's hours, one per open mode; never empty.
   final List<MobileModeSpan> openings;
 
   const MobileLineBand({
@@ -53,9 +56,10 @@ class MobileLineBand
     required this.openings,
   });
 
-  int get startMinutes => bandStartMinutes(band);
+  // From the first mode to open to the last to close.
+  int get opensAt => openings.map((opening) => opening.startMinutes).reduce(min);
 
-  int get endMinutes => bandEndMinutes(band);
+  int get closesAt => openings.map((opening) => opening.endMinutes).reduce(max);
 }
 
 // Only the bands the Association opens; none at all means a closed day.
@@ -67,4 +71,7 @@ class MobileHomeDay
   const MobileHomeDay({required this.day, required this.bands});
 
   bool get isClosed => bands.isEmpty;
+
+  // A band's stretch of the line runs to the next opening, so the present stays on it in between.
+  int stretchEnd(int index) => index + 1 < bands.length ? bands[index + 1].opensAt : bands[index].closesAt;
 }

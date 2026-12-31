@@ -4015,17 +4015,44 @@ class ApiService
     }
   }
 
-  // Only once the lesson is over; nobody but the administrators reads it afterwards.
-  Future<void> createTeacherNote(int lessonId, String text) async
+  // Plain text.
+  Future<void> saveTechnicalNote(String taxCode, {int? noteId, required String text}) async
   {
+    final String path = '/people/$taxCode/${StudentNoteKind.technical.path}/';
+    final Map<String, String> data = {'text': text};
+
     try
     {
-      await _dio.post('/lessons/$lessonId/teacher-notes/', data: {'text': text});
+      noteId == null ? await _dio.post(path, data: data) : await _dio.put('$path$noteId', data: data);
     }
     on DioException catch (e)
     {
       _refused(e, tr('Errore imprevisto. Riprova più tardi.', 'Unexpected error. Please try again later.'));
     }
+  }
+
+  // Never changed once sent. [parts]: null for those left out.
+  Future<void> createTeacherNote(int lessonId, List<String?> parts) async
+  {
+    final [String? workedOn, String? leftToDo, String? difficulties] = parts;
+
+    try
+    {
+      await _dio.post(
+        '/lessons/$lessonId/teacher-notes/',
+        data: {'worked_on': workedOn, 'left_to_do': leftToDo, 'difficulties': difficulties},
+      );
+    }
+    on DioException catch (e)
+    {
+      _refused(e, tr('Errore imprevisto. Riprova più tardi.', 'Unexpected error. Please try again later.'));
+    }
+  }
+
+  // A teacher has opened them: no longer marked for them.
+  Future<void> markNotesRead(String taxCode, StudentNoteKind kind, List<int> noteIds) async
+  {
+    await _dio.put('/people/$taxCode/notes/read', data: {kind.name: noteIds});
   }
 
   Future<void> deleteStudentNote(String taxCode, StudentNoteKind kind, int noteId) async

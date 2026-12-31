@@ -78,19 +78,14 @@ class _Month:
 
         return cls(start=now.date().replace(day=1), now=now)
 
-    # Previous month up to the same day and hour; a day it never had becomes its last.
+    # The whole previous month, read at its last moment.
     @property
     def previous(self) -> "_Month":
-        start = (self.start - timedelta(days=1)).replace(day=1)
-        last = (self.start - timedelta(days=1)).day
+        last = self.start - timedelta(days=1)
 
         return _Month(
-            start=start,
-            now=self.now.replace(
-                year=start.year,
-                month=start.month,
-                day=min(self.today.day, last),
-            ),
+            start=last.replace(day=1),
+            now=datetime.combine(last, time.max, self.now.tzinfo),
         )
 
     @property

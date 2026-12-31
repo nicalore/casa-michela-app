@@ -39,10 +39,6 @@ class MobileDayBand
     required this.call,
     required this.openings,
   });
-
-  int get startMinutes => bandStartMinutes(band);
-
-  int get endMinutes => bandEndMinutes(band);
 }
 
 // Only the bands the Association opens; none at all means a closed day.

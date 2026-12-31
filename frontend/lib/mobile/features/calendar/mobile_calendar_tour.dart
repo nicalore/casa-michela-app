@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../../core/language/app_language.dart';
 import '../../../core/utils/time_bucket.dart';
+import '../../../features/people/utils/student_notes_strings.dart' show kDiaryNoteTourText, kDiaryTourText;
 import '../../shared/widgets/mobile_choice_sheet.dart';
 import '../../shared/widgets/mobile_nav_sheet.dart';
 import '../../shared/widgets/mobile_tour.dart';
@@ -53,19 +54,19 @@ String get _card => tr(
 String get _lesson => tr('Tocca una lezione per vederne i dettagli.', 'Tap a lesson to see its details.');
 
 // The lesson sheet's parts, each explained once, the first time it shows.
-enum LessonSheetMark { details, studentTab, facts, technical, methodological, sensitive, note }
+enum LessonSheetMark { details, diary, studentTab, facts, methodological, sensitive, note }
 
 // Bump a version on every change to that step.
 const String _sheetSlug = 'calendar.lesson';
 
 const Map<LessonSheetMark, int> _sheetVersions = {
   LessonSheetMark.details: 3,
+  LessonSheetMark.diary: 1,
   LessonSheetMark.studentTab: 2,
   LessonSheetMark.facts: 3,
-  LessonSheetMark.technical: 2,
   LessonSheetMark.methodological: 2,
   LessonSheetMark.sensitive: 6,
-  LessonSheetMark.note: 2,
+  LessonSheetMark.note: 3,
 };
 
 Map<LessonSheetMark, String> get _sheetTexts => {
@@ -75,14 +76,11 @@ Map<LessonSheetMark, String> get _sheetTexts => {
     'Here you will find all the information about the lesson. The notes are extra directions added by whoever '
         'booked the lesson.',
   ),
+  LessonSheetMark.diary: kDiaryTourText,
   LessonSheetMark.studentTab: tr('Tocca «Studente».', 'Tap “Student”.'),
   LessonSheetMark.facts: tr(
     'Queste sono alcune informazioni sullo studente che possono aiutarti a organizzare la lezione.',
     'This is some information about the student that can help you plan the lesson.',
-  ),
-  LessonSheetMark.technical: tr(
-    "Le osservazioni tecniche sono indicazioni sullo studente inserite dal Direttivo dell'Associazione.",
-    "Technical observations are notes about the student added by the Association's Board.",
   ),
   LessonSheetMark.methodological: tr(
     "Le osservazioni metodologiche sono indicazioni operative redatte dagli psicologi dell'Associazione che "
@@ -101,14 +99,7 @@ Map<LessonSheetMark, String> get _sheetTexts => {
         'attentive service, suited to their needs. We ask you, however, to open it in a private place, making sure '
         'that nobody else can see it, and never to disclose it, out of respect for the student.',
   ),
-  LessonSheetMark.note: tr(
-    'Puoi aggiungere alcune note relative al comportamento e al rendimento dello studente durante la lezione. '
-        'Queste note verranno lette dal Direttivo e in seguito potrebbero essere comunicate alle famiglie oppure, '
-        'se ritenute utili per tutti i docenti, aggiunte alle osservazioni tecniche.',
-    "You can add some notes about the student's behaviour and performance during the lesson. These notes will be "
-        'read by the Board and may later be passed on to the families or, if useful for all the teachers, added to '
-        'the technical observations.',
-  ),
+  LessonSheetMark.note: kDiaryNoteTourText,
 };
 
 String lessonSheetTourTarget(LessonSheetMark mark) => 'calendar.sheet.${mark.name}';
@@ -229,6 +220,14 @@ MobileTour calendarTour({
           coming: () => lessonAhead,
           seen: seen,
         ),
+      LessonSheetMark.diary => MobileTourStep(
+          text: text,
+          shown: [target],
+          reveal: target,
+          present: () => sheet.open && sheet.student && sheet.page == 0,
+          coming: () => studentAhead,
+          seen: seen,
+        ),
       LessonSheetMark.studentTab => MobileTourStep(
           text: text,
           touched: [kLessonSheetTourTabs[1]],
@@ -239,9 +238,7 @@ MobileTour calendarTour({
           coming: () => studentAhead,
           seen: seen,
         ),
-      LessonSheetMark.facts ||
-      LessonSheetMark.technical ||
-      LessonSheetMark.methodological => MobileTourStep(
+      LessonSheetMark.facts || LessonSheetMark.methodological => MobileTourStep(
           text: text,
           shown: [target],
           reveal: target,

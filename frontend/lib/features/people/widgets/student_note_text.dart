@@ -71,8 +71,7 @@ class StudentNoteText extends StatelessWidget
   @override
   Widget build(BuildContext context)
   {
-    // Teachers write plain text.
-    if (kind == StudentNoteKind.teacher)
+    if (!note.markdown || kind == StudentNoteKind.teacher)
     {
       return Text(note.text, style: style);
     }

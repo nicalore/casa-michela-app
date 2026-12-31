@@ -8,7 +8,9 @@ DESCRIPTION: Final[int] = 1000
 NOTES: Final[int] = 1000
 
 STUDENT_NOTE: Final[int] = 2000
-# Technical and methodological notes, Markdown with escapes.
+# Each part of a teacher's note in the diary.
+DIARY_PART: Final[int] = 500
+# Methodological and administrators' notes, Markdown with escapes.
 STUDENT_NOTE_MARKDOWN: Final[int] = 10000
 
 NOTICE_TITLE: Final[int] = 150

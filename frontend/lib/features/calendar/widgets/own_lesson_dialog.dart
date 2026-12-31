@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/language/app_language.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../services/api_service.dart';
 import '../../../core/utils/week_range.dart';
 import '../../../shared/widgets/app_dialog_stack.dart';
 import '../../../shared/widgets/app_field_label.dart';
@@ -29,11 +30,13 @@ import 'teacher_note_dialog.dart';
 import '../../people/models/person_item.dart';
 import '../../people/models/school_enrollment_item.dart';
 import '../../people/models/student_note_item.dart';
+import '../../people/models/teaching_diary.dart';
 import '../../people/utils/student_notes_strings.dart';
+import '../../people/utils/unread_notes.dart';
 import '../../people/widgets/person_detail_widgets.dart'
     show kObscuredLetterSpacing, kObscuredValue;
 import '../../people/widgets/student_note_text.dart';
-import '../../people/widgets/student_notes_card.dart' show noteDate;
+import '../../people/widgets/teaching_diary_view.dart';
 
 const double _dialogWidth = 1280;
 
@@ -54,11 +57,6 @@ const double _twoColumnsFromWindow = 1160;
 const double _headingGap = 14;
 
 const double _noteGap = 14;
-
-// As tall as the eye, so the two column heads end on one line.
-const double _columnHeadHeight = 24;
-
-const double _stackedColumnsGap = 26;
 
 const String kVoiceEmpty = '—';
 
@@ -293,7 +291,7 @@ LessonVoice _studentAge(PersonItem person)
   return LessonVoice(label: label, value: '$years – $_birthdayToday', icon: Icons.cake_rounded);
 }
 
-// [notes]: false on desktop, where the notes take a card of their own.
+// [notes]: false on desktop, where they take a card of their own; the diary always stands apart.
 List<LessonVoice> studentVoicesOf(PersonItem person, {bool notes = true})
 {
   final year = _currentYear(person);
@@ -317,10 +315,8 @@ List<LessonVoice> studentVoicesOf(PersonItem person, {bool notes = true})
       label: tr('Ripetente', 'Repeating the year'),
       value: year == null ? _empty : (repeating ? tr('Sì', 'Yes') : tr('No', 'No')),
     ),
-    if (notes) ...[
-      _notesVoice(kTechnicalNotesTitle, person, StudentNoteKind.technical, person.technicalNotes),
+    if (notes)
       _notesVoice(kMethodologicalNotesTitle, person, StudentNoteKind.methodological, person.methodologicalNotes),
-    ],
     LessonVoice(
       label: tr('Altre informazioni', 'Other information'),
       value: _joined([person.allergiesNotes ?? '', person.medicationsNotes ?? ''], separator: '\n'),
@@ -340,7 +336,7 @@ List<LessonVoice> teacherVoicesOf(PersonItem person)
   ];
 }
 
-class _OwnLessonDialog extends StatelessWidget
+class _OwnLessonDialog extends StatefulWidget
 {
   final LessonItem lesson;
   final List<MinistrySubjectItem> ministrySubjects;
@@ -359,15 +355,73 @@ class _OwnLessonDialog extends StatelessWidget
     required this.withOther,
   });
 
-  bool get _byStudent => view == CalendarView.byStudent;
+  @override
+  State<_OwnLessonDialog> createState() => _OwnLessonDialogState();
+}
 
-  // The note goes to the administrators: the lesson's window stays as it was.
-  Future<void> _addNote(BuildContext context) async
+class _OwnLessonDialogState extends State<_OwnLessonDialog>
+{
+  late PersonItem? _other = widget.other;
+
+  late final UnreadNotes? _unread = switch (_student)
   {
-    if (await showTeacherNoteDialog(context, lesson, ministrySubjects) && context.mounted)
+    null => null,
+    final student => UnreadNotes(
+        student.fiscalCode,
+        diary: _diaryOf(student),
+        methodological: student.methodologicalNotes ?? const [],
+      ),
+  };
+
+  LessonItem get lesson => widget.lesson;
+  List<MinistrySubjectItem> get ministrySubjects => widget.ministrySubjects;
+  bool get withOther => widget.withOther;
+
+  bool get _byStudent => widget.view == CalendarView.byStudent;
+
+  PersonItem? get _student => _byStudent ? null : _other;
+
+  // The same subject at two school levels is one diary: they go by name.
+  TeachingDiary _diaryOf(PersonItem student)
+  {
+    return TeachingDiary.of(student).about(lessonSubjectNames(lesson, ministrySubjects));
+  }
+
+  @override
+  void dispose()
+  {
+    _unread?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _addNote() async
+  {
+    if (!await showTeacherNoteDialog(context, lesson, ministrySubjects) || !mounted)
     {
-      CustomSnackBar.show(context: context, message: kNoteSent);
+      return;
     }
+
+    CustomSnackBar.show(context: context, message: kNoteSent);
+
+    if (_student case final student?)
+    {
+      await _reload(student);
+    }
+  }
+
+  // The note just sent takes its place in the diary; failing, it is there the next time.
+  Future<void> _reload(PersonItem student) async
+  {
+    try
+    {
+      final PersonItem fresh = await ApiService().getPerson(student.fiscalCode);
+
+      if (mounted)
+      {
+        setState(() => _other = fresh);
+      }
+    }
+    catch (_) {}
   }
 
   Widget _buildNote(String text)
@@ -404,7 +458,7 @@ class _OwnLessonDialog extends StatelessWidget
 
   Widget _buildOtherSection()
   {
-    final person = other;
+    final person = _other;
 
     return DesktopTourTarget(
       id: person == null ? null : kTourLessonStudent,
@@ -419,49 +473,31 @@ class _OwnLessonDialog extends StatelessWidget
     );
   }
 
-  Widget _buildNotesSection(PersonItem student, {required bool wide})
+  Widget _buildMethodological(PersonItem student)
   {
-    final technical = DesktopTourTarget(
-      id: kTourLessonTechnical,
-      child: _NotesColumn(
-        label: tr('Tecniche', 'Technical'),
-        taxCode: student.fiscalCode,
-        kind: StudentNoteKind.technical,
-        notes: student.technicalNotes ?? const [],
-      ),
-    );
-    final methodological = DesktopTourTarget(
+    return DesktopTourTarget(
       id: kTourLessonMethodological,
-      child: _NotesColumn(
-        label: tr('Metodologiche', 'Methodological'),
-        taxCode: student.fiscalCode,
-        kind: StudentNoteKind.methodological,
-        notes: student.methodologicalNotes ?? const [],
-        sensitive: true,
+      child: LessonDialogSection(
+        child: _MethodologicalNotes(
+          taxCode: student.fiscalCode,
+          notes: student.methodologicalNotes ?? const [],
+          unread: _unread!,
+        ),
       ),
     );
+  }
 
-    return LessonDialogSection(
-      heading: tr('Osservazioni', 'Observations'),
-      child: SelectionArea(
-        child: wide
-            ? Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: technical),
-                  const SizedBox(width: _cardGap + 2 * kDialogPillPadding),
-                  Expanded(child: methodological),
-                ],
-              )
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  technical,
-                  const SizedBox(height: _stackedColumnsGap),
-                  methodological,
-                ],
-              ),
+  Widget _buildDiary(PersonItem student)
+  {
+    return DesktopTourTarget(
+      id: kTourLessonDiary,
+      child: LessonDialogSection(
+        child: TeachingDiaryView(
+          taxCode: student.fiscalCode,
+          diary: _diaryOf(student),
+          subject: lessonSubjects(lesson, ministrySubjects),
+          unread: _unread!,
+        ),
       ),
     );
   }
@@ -471,13 +507,13 @@ class _OwnLessonDialog extends StatelessWidget
   {
     final face = _byStudent ? lesson.teacher : lesson.bookings.firstOrNull?.presence.student;
     final wide = MediaQuery.sizeOf(context).width >= _twoColumnsFromWindow;
-    final PersonItem? student = _byStudent ? null : other;
+    final PersonItem? student = _student;
 
     return _LessonTourStart(
       teacher: !_byStudent,
       child: AppDialogStack(
         eyebrow: tr('Lezione', 'Lesson'),
-        title: lessonTitle(lesson, view: view),
+        title: lessonTitle(lesson, view: widget.view),
         leading: face == null ? null : PersonAvatar(person: face, size: PersonAvatar.titleSize),
         subtitle: Text(
           formatWeekdayColumnLabel(lesson.date),
@@ -500,7 +536,7 @@ class _OwnLessonDialog extends StatelessWidget
                     icon: Icons.add_rounded,
                     height: 52,
                     fontSize: 14,
-                    onPressed: () => _addNote(context),
+                    onPressed: _addNote,
                   ),
                 ),
               ),
@@ -523,14 +559,19 @@ class _OwnLessonDialog extends StatelessWidget
                 ],
               ),
             ),
-            // Third after the two cards, as when they stand one under the other.
-            if (student != null)
-              AppDialogPiece(index: 3, named: false, child: _buildNotesSection(student, wide: true)),
+            // After the two cards, as when they stand one under the other.
+            if (student != null) ...[
+              AppDialogPiece(index: 3, named: false, child: _buildMethodological(student)),
+              AppDialogPiece(index: 4, named: false, child: _buildDiary(student)),
+            ],
           ]
           else ...[
             _buildLessonSection(),
             _buildOtherSection(),
-            if (student != null) _buildNotesSection(student, wide: false),
+            if (student != null) ...[
+              _buildMethodological(student),
+              _buildDiary(student),
+            ],
           ],
         ],
       ),
@@ -717,92 +758,132 @@ class _EyeButton extends StatelessWidget
   }
 }
 
-// [sensitive] notes stay masked until the eye opens them all.
-class _NotesColumn extends StatefulWidget
+// Masked until the eye opens them; then the latest, the others a page at a time.
+class _MethodologicalNotes extends StatefulWidget
 {
-  final String label;
   final String taxCode;
-  final StudentNoteKind kind;
   final List<StudentNoteItem> notes;
+  final UnreadNotes unread;
 
-  final bool sensitive;
-
-  const _NotesColumn({
-    required this.label,
-    required this.taxCode,
-    required this.kind,
-    required this.notes,
-    this.sensitive = false,
-  });
+  const _MethodologicalNotes({required this.taxCode, required this.notes, required this.unread});
 
   @override
-  State<_NotesColumn> createState() => _NotesColumnState();
+  State<_MethodologicalNotes> createState() => _MethodologicalNotesState();
 }
 
-class _NotesColumnState extends State<_NotesColumn>
+class _MethodologicalNotesState extends State<_MethodologicalNotes>
 {
-  // As a voice's value, in the family that carries Markdown's other weights.
-  static final TextStyle _noteStyle = noticeTextStyle(fontSize: 16, fontWeight: FontWeight.w600, height: 1.45);
+  static const int _perPage = 3;
 
-  static TextStyle get _authorStyle => GoogleFonts.plusJakartaSans(
-    fontSize: 12,
-    fontWeight: FontWeight.w600,
-    color: AppTheme.trialMutedText,
-  );
+  static const StudentNoteKind _kind = StudentNoteKind.methodological;
+
+  // As a voice's value, in the family that carries Markdown's other weights.
+  static TextStyle get _noteStyle => noticeTextStyle(fontSize: 16, fontWeight: FontWeight.w600, height: 1.45);
 
   bool _isVisible = false;
+  int _page = 0;
 
-  bool get _masked => widget.sensitive && widget.notes.isNotEmpty;
+  int get _pages => (widget.notes.length / _perPage).ceil();
 
-  Widget _buildHead()
+  Iterable<StudentNoteItem> get _shown => widget.notes.skip(_page * _perPage).take(_perPage);
+
+  bool _hasMarked(Iterable<StudentNoteItem> notes) => widget.unread.hasMarked(_kind, notes);
+
+  void _toggle()
   {
-    return DecoratedBox(
-      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: AppTheme.trialLine))),
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: _rowPadding),
-        child: DesktopTourTarget(
-          id: _masked ? kTourLessonSensitive : null,
-          child: SizedBox(
-            height: _columnHeadHeight,
-            child: Row(
-              children: [
-                Expanded(child: AppFieldLabel(widget.label)),
-                if (_masked)
-                  _EyeButton(open: _isVisible, onPressed: () => setState(() => _isVisible = !_isVisible)),
-              ],
-            ),
-          ),
-        ),
-      ),
+    setState(()
+    {
+      _isVisible = !_isVisible;
+      _page = 0;
+    });
+
+    _isVisible ? widget.unread.show(_kind, _shown) : widget.unread.settle(_kind);
+  }
+
+  void _turnTo(int page)
+  {
+    setState(() => _page = page);
+    widget.unread.show(_kind, _shown);
+  }
+
+  Widget _buildPager()
+  {
+    return NotesPager(
+      page: _page,
+      pages: _pages,
+      markedBefore: _hasMarked(widget.notes.take(_page * _perPage)),
+      markedAfter: _hasMarked(widget.notes.skip((_page + 1) * _perPage)),
+      onPage: _turnTo,
+    );
+  }
+
+  Widget? _buildTools({required bool paged})
+  {
+    if (widget.notes.isEmpty)
+    {
+      return null;
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (paged) ...[_buildPager(), const SizedBox(width: 18)],
+        _EyeButton(open: _isVisible, onPressed: _toggle),
+      ],
     );
   }
 
   Widget _buildNote(int index, StudentNoteItem note)
   {
-    final bool last = index == widget.notes.length - 1;
-
     return DecoratedBox(
       decoration: BoxDecoration(
         border: index == 0 ? null : Border(top: BorderSide(color: AppTheme.trialLine)),
       ),
       child: Padding(
-        padding: EdgeInsets.only(top: _noteGap, bottom: last ? 0 : _noteGap),
+        padding: EdgeInsets.only(top: index == 0 ? 0 : _noteGap, bottom: index == _shown.length - 1 ? 0 : _noteGap),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              noteDate(note.createdAt),
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w800,
-                color: AppTheme.trialOceanText,
-              ),
-            ),
-            Text(note.authorName, style: _authorStyle),
+            NoteDate(note, marked: widget.unread.isMarked(_kind, note)),
+            Text(note.authorName, style: noteAuthorStyle),
             const SizedBox(height: 4),
-            StudentNoteText(taxCode: widget.taxCode, kind: widget.kind, note: note, style: _noteStyle),
+            StudentNoteText(taxCode: widget.taxCode, kind: _kind, note: note, style: _noteStyle),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildCard(double width)
+  {
+    final bool paged = _isVisible && _pages > 1;
+    final bool pagerBeside = width >= kNotesPagerBesideFrom;
+    final bool hidden = widget.notes.isNotEmpty && !_isVisible;
+
+    return DesktopTourTarget(
+      id: hidden ? kTourLessonSensitive : null,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          NotesHeading(
+            title: kMethodologicalNotesTitle,
+            marked: _hasMarked(widget.notes),
+            trailing: _buildTools(paged: paged && pagerBeside),
+          ),
+          const SizedBox(height: 10),
+          if (paged && !pagerBeside)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Align(alignment: Alignment.centerRight, child: _buildPager()),
+            ),
+          if (hidden)
+            const _VoiceValue(value: kObscuredValue, letterSpacing: kObscuredLetterSpacing)
+          else if (widget.notes.isEmpty)
+            const _VoiceValue(value: _empty)
+          else
+            for (final (index, note) in _shown.indexed) _buildNote(index, note),
+        ],
       ),
     );
   }
@@ -810,24 +891,11 @@ class _NotesColumnState extends State<_NotesColumn>
   @override
   Widget build(BuildContext context)
   {
-    final List<StudentNoteItem> notes = widget.notes;
-    final bool hidden = _masked && !_isVisible;
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildHead(),
-        if (notes.isEmpty || hidden)
-          Padding(
-            padding: const EdgeInsets.only(top: _noteGap),
-            child: hidden
-                ? const _VoiceValue(value: kObscuredValue, letterSpacing: kObscuredLetterSpacing)
-                : const _VoiceValue(value: _empty),
-          )
-        else
-          for (final (index, note) in notes.indexed) _buildNote(index, note),
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) => ListenableBuilder(
+        listenable: widget.unread,
+        builder: (context, _) => _buildCard(constraints.maxWidth),
+      ),
     );
   }
 }

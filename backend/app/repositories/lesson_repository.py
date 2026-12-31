@@ -4,16 +4,19 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import date, time
 
-from sqlalchemy import Exists, Select, or_, select
+from sqlalchemy import Exists, Select, func, or_, select
 from sqlalchemy.orm import selectinload
 
+from app.models.association_subject import AssociationSubject
 from app.models.availability import Availability
 from app.models.booking import Booking
 from app.models.calendar_publication import CalendarPublication
 from app.models.lesson import Lesson
 from app.models.lesson_booking import LessonBooking
 from app.models.lesson_discipline import LessonDiscipline
+from app.models.ministry_subject import MinistrySubject
 from app.models.presence import Presence
+from app.models.subject_requested import SubjectRequested
 from app.repositories.base import WritableRepository
 from app.repositories.booking_repository import BOOKING_EAGER_LOADER
 
@@ -35,6 +38,17 @@ def _taught_by(teacher_tax_code: str) -> Exists:
         .where(
             Availability.id == Lesson.availability_id,
             Availability.teacher_tax_code == teacher_tax_code,
+        )
+        .exists()
+    )
+
+
+def _published() -> Exists:
+    return (
+        select(CalendarPublication.date)
+        .where(
+            CalendarPublication.date == Lesson.date,
+            CalendarPublication.band == Lesson.band,
         )
         .exists()
     )
@@ -68,14 +82,7 @@ class LessonRepository(WritableRepository[Lesson]):
             return stmt
 
         if visibility.published_only:
-            stmt = stmt.where(
-                select(CalendarPublication.date)
-                .where(
-                    CalendarPublication.date == Lesson.date,
-                    CalendarPublication.band == Lesson.band,
-                )
-                .exists(),
-            )
+            stmt = stmt.where(_published())
 
         branches = []
 
@@ -193,6 +200,48 @@ class LessonRepository(WritableRepository[Lesson]):
         )
 
         return await self.session.scalar(self._visible(stmt, visibility)) is not None
+
+    # What the two still have published lessons about, by the name shown on them;
+    # None without any lesson. A lesson may have lost its subject.
+    async def paired_subjects(
+        self,
+        teacher_tax_code: str,
+        student_tax_code: str,
+        *,
+        since: date,
+    ) -> frozenset[str] | None:
+        stmt = (
+            select(
+                func.coalesce(
+                    MinistrySubject.name,
+                    AssociationSubject.name,
+                    Booking.service_name,
+                ),
+            )
+            .select_from(Lesson)
+            .join(LessonBooking, LessonBooking.lesson_id == Lesson.id)
+            .join(Booking, Booking.id == LessonBooking.booking_id)
+            .join(Presence, Presence.id == Booking.presence_id)
+            .outerjoin(SubjectRequested, SubjectRequested.booking_id == Booking.id)
+            .outerjoin(
+                MinistrySubject,
+                MinistrySubject.id == SubjectRequested.ministry_subject_id,
+            )
+            .outerjoin(
+                AssociationSubject,
+                AssociationSubject.id == Booking.association_subject_id,
+            )
+            .where(
+                _taught_by(teacher_tax_code),
+                _published(),
+                Lesson.date >= since,
+                Presence.student_tax_code == student_tax_code,
+            )
+            .distinct()
+        )
+        names = (await self.session.scalars(stmt)).all()
+
+        return frozenset(name for name in names if name is not None) if names else None
 
     async def get_by_id(
         self,

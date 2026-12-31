@@ -11,6 +11,7 @@ import '../../../../core/utils/word_lists.dart';
 import '../../../../features/association/models/ministry_subject_item.dart';
 import '../../../../features/association/notices/notice_message_view.dart' show noticeTextStyle;
 import '../../../../features/calendar/widgets/own_lesson_dialog.dart';
+import '../../../../features/calendar/widgets/teacher_note_dialog.dart' show lessonSubjectNames, lessonSubjects;
 import '../../../../features/lessons/models/calendar_day.dart';
 import '../../../../features/lessons/models/activity_item.dart';
 import '../../../../features/lessons/models/lesson_item.dart';
@@ -20,10 +21,13 @@ import '../../../../features/lessons/widgets/calendar_activity_block.dart' show 
 import '../../../../features/lessons/widgets/calendar_lesson_block.dart' show lessonTitle;
 import '../../../../features/people/models/person_item.dart';
 import '../../../../features/people/models/student_note_item.dart';
+import '../../../../features/people/models/teaching_diary.dart';
 import '../../../../features/people/utils/student_notes_strings.dart';
+import '../../../../features/people/utils/unread_notes.dart';
 import '../../../../features/people/widgets/person_detail_widgets.dart' show DetailRowData;
 import '../../../../features/people/widgets/student_note_text.dart';
 import '../../../../features/people/widgets/student_notes_card.dart' show noteDate;
+import '../../../../services/api_service.dart';
 import '../../../shared/mobile_palette.dart';
 import '../../../shared/widgets/mobile_avatar.dart';
 import '../../../shared/widgets/mobile_gold_button.dart';
@@ -35,6 +39,7 @@ import '../../../shared/widgets/mobile_tour.dart';
 import '../../profile/widgets/mobile_detail_card.dart';
 import '../mobile_calendar_tour.dart';
 import 'mobile_teacher_note_page.dart';
+import 'mobile_teaching_diary.dart';
 
 // Matches the eyebrow, name and day beside it.
 const double _faceSize = 72;
@@ -51,13 +56,18 @@ const Duration _turnBack = Duration(milliseconds: 320);
 // A page settles within a tolerance, never exactly on its index.
 const double _settled = 0.001;
 
-// [onNotes]: a voice with notes opens them from its row.
-List<DetailRowData> _rowsOf(List<LessonVoice> voices, {ValueChanged<LessonVoice>? onNotes})
+// [onNotes]: a voice with notes opens them from its row, marked while [unread] has some of them.
+List<DetailRowData> _rowsOf(List<LessonVoice> voices, {ValueChanged<LessonVoice>? onNotes, UnreadNotes? unread})
 {
   return [
     for (final voice in voices)
       if (voice.notes case final notes? when notes.isNotEmpty && onNotes != null)
-        DetailRowData.drawn(voice.label, _NotesCount(voice.value), onTap: () => onNotes(voice))
+        DetailRowData.drawn(
+          voice.label,
+          _NotesCount(voice.value),
+          onTap: () => onNotes(voice),
+          isMarked: unread?.hasMarked(voice.notesKind!, notes) ?? false,
+        )
       else if (voice.icon != null)
         DetailRowData.drawn(voice.label, voiceValueText(voice.value, mobileFactValueStyle(), icon: voice.icon))
       else
@@ -89,7 +99,7 @@ Future<void> showMobileLessonSheet({
       subtitle: formatWeekdayColumnLabel(lesson.date),
       face: lesson.bookings.firstOrNull?.presence.student,
       otherName: withStudent ? tr('Studente', 'Student') : null,
-      otherVoices: student == null ? null : studentVoicesOf(student),
+      student: student,
       otherFailedNote: kStudentFailedNote,
       takesNote: true,
       tourLink: tourLink,
@@ -137,12 +147,15 @@ class _LessonSheet extends StatefulWidget
 
   // Null: no second page, the lesson's facts alone.
   final String? otherName;
-  final List<LessonVoice>? otherVoices;
   final String otherFailedNote;
+
+  // The second page: the teacher's facts for a pupil, or the pupil's for a teacher, with their diary.
+  final List<LessonVoice>? otherVoices;
+  final PersonItem? student;
 
   final bool forPupil;
 
-  // The teacher may write a note for the administrators from the lesson's start on.
+  // The teacher may write a note in the pupil's diary.
   final bool takesNote;
 
   final LessonSheetTourLink? tourLink;
@@ -154,8 +167,9 @@ class _LessonSheet extends StatefulWidget
     required this.subtitle,
     required this.face,
     required this.otherName,
-    required this.otherVoices,
     required this.otherFailedNote,
+    this.otherVoices,
+    this.student,
     this.forPupil = false,
     this.takesNote = false,
     this.tourLink,
@@ -169,6 +183,18 @@ class _LessonSheetState extends State<_LessonSheet>
 {
   late final List<String> _pageNames = [tr('Lezione', 'Lesson'), ?widget.otherName];
 
+  late PersonItem? _student = widget.student;
+
+  late final UnreadNotes? _unread = switch (_student)
+  {
+    null => null,
+    final student => UnreadNotes(
+        student.fiscalCode,
+        diary: _diaryOf(student),
+        methodological: student.methodologicalNotes ?? const [],
+      )..addListener(_onUnread),
+  };
+
   // While the notes' images are read: a second tap opens nothing more.
   bool _openingNotes = false;
 
@@ -178,6 +204,26 @@ class _LessonSheetState extends State<_LessonSheet>
   final ValueNotifier<List<double?>> _heights = ValueNotifier(const [null, null]);
 
   LessonSheetTourLink? get _link => widget.tourLink;
+
+  List<LessonVoice>? get _otherVoices => switch (_student)
+  {
+    null => widget.otherVoices,
+    final student => studentVoicesOf(student),
+  };
+
+  // The same subject at two school levels is one diary: they go by name.
+  TeachingDiary _diaryOf(PersonItem student)
+  {
+    return TeachingDiary.of(student).about(lessonSubjectNames(widget.lesson, widget.ministrySubjects));
+  }
+
+  void _onUnread()
+  {
+    if (mounted)
+    {
+      setState(() {});
+    }
+  }
 
   @override
   void initState()
@@ -202,6 +248,7 @@ class _LessonSheetState extends State<_LessonSheet>
       SchedulerBinding.instance.addPostFrameCallback((_) => link.fall());
     }
 
+    _unread?.dispose();
     _pages.dispose();
     _heights.dispose();
 
@@ -231,7 +278,7 @@ class _LessonSheetState extends State<_LessonSheet>
     }
 
     _link?.rise(
-      student: widget.otherName != null && widget.otherVoices != null,
+      student: widget.otherName != null && _otherVoices != null,
       note: widget.takesNote,
       toFirstPage: ()
       {
@@ -254,20 +301,18 @@ class _LessonSheetState extends State<_LessonSheet>
     }
   }
 
-  // Facts, then each kind of note, as the tour reads them out.
+  // Facts, then the notes, as the tour reads them out.
   List<MobileRowsSpan> _studentSpans(List<LessonVoice> voices)
   {
-    final int technical = voices.indexWhere((voice) => voice.label == kTechnicalNotesTitle);
     final int methodological = voices.indexWhere((voice) => voice.label == kMethodologicalNotesTitle);
 
-    if (_link == null || technical < 0 || methodological < 0)
+    if (_link == null || methodological < 0)
     {
       return const [];
     }
 
     return [
-      (from: 0, to: technical, id: lessonSheetTourTarget(LessonSheetMark.facts)),
-      (from: technical, to: technical + 1, id: lessonSheetTourTarget(LessonSheetMark.technical)),
+      (from: 0, to: methodological, id: lessonSheetTourTarget(LessonSheetMark.facts)),
       (from: methodological, to: methodological + 1, id: lessonSheetTourTarget(LessonSheetMark.methodological)),
     ];
   }
@@ -317,7 +362,7 @@ class _LessonSheetState extends State<_LessonSheet>
   // Height interpolates between pages while swiping.
   Widget _buildPager()
   {
-    final List<LessonVoice>? other = widget.otherVoices;
+    final List<LessonVoice>? other = _otherVoices;
 
     return AnimatedBuilder(
       animation: Listenable.merge([_pages, _heights]),
@@ -349,7 +394,10 @@ class _LessonSheetState extends State<_LessonSheet>
               child: MobileSheetCard(
                 child: other == null
                     ? _Note(widget.otherFailedNote)
-                    : MobileDetailRows(rows: _rowsOf(other, onNotes: _openNotes), tourSpans: _studentSpans(other)),
+                    : MobileDetailRows(
+                        rows: _rowsOf(other, onNotes: _openNotes, unread: _unread),
+                        tourSpans: _studentSpans(other),
+                      ),
               ),
             ),
           ),
@@ -370,16 +418,40 @@ class _LessonSheetState extends State<_LessonSheet>
     );
   }
 
+  DetailRowData _diaryRow(PersonItem student)
+  {
+    final TeachingDiary diary = _diaryOf(student);
+
+    return diary.isEmpty
+        ? DetailRowData(kTeachingDiaryTitle, kVoiceEmpty)
+        : DetailRowData.drawn(
+            kTeachingDiaryTitle,
+            _NotesCount(notesCountLabel(diary.length)),
+            onTap: () => _openDiary(student),
+            isMarked: _unread!.hasMarkedIn(diary),
+          );
+  }
+
   Widget _buildLessonCard()
   {
+    final PersonItem? student = _student;
+    final List<LessonVoice> voices = lessonVoicesOf(
+      widget.lesson,
+      widget.ministrySubjects,
+      where: widget.forPupil,
+      split: !widget.forPupil,
+    );
+
     return MobileSheetCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           MobileDetailRows(
-            rows: _rowsOf(
-              lessonVoicesOf(widget.lesson, widget.ministrySubjects, where: widget.forPupil, split: !widget.forPupil),
-            ),
+            rows: [..._rowsOf(voices), if (student != null) _diaryRow(student)],
+            tourSpans: [
+              if (_link != null && student != null)
+                (from: voices.length, to: voices.length + 1, id: lessonSheetTourTarget(LessonSheetMark.diary)),
+            ],
           ),
           // Co-presence hidden from students and parents for now.
         ],
@@ -423,6 +495,13 @@ class _LessonSheetState extends State<_LessonSheet>
       return;
     }
 
+    final Set<int> marked = {
+      for (final note in notes)
+        if (_unread?.isMarked(kind, note) ?? false) note.id,
+    };
+
+    _unread?.show(kind, notes);
+
     await showMobileSheet<void>(
       context: context,
       builder: (context) => MobileSheet(
@@ -439,6 +518,7 @@ class _LessonSheetState extends State<_LessonSheet>
                   DetailRowData.drawn(
                     withAuthor(noteDate(note.createdAt), note.authorName),
                     StudentNoteText(taxCode: taxCode, kind: kind, note: note, style: _noteStyle),
+                    isMarked: marked.contains(note.id),
                   ),
               ],
             ),
@@ -446,6 +526,67 @@ class _LessonSheetState extends State<_LessonSheet>
         ],
       ),
     );
+
+    if (mounted)
+    {
+      _unread?.settle(kind);
+    }
+  }
+
+  // The sheet turns to the diary, the Board's images read first; closing turns it back.
+  Future<void> _openDiary(PersonItem student) async
+  {
+    if (_openingNotes)
+    {
+      return;
+    }
+
+    final TeachingDiary diary = _diaryOf(student);
+
+    _openingNotes = true;
+    await preloadNoteImages(context, student.fiscalCode, StudentNoteKind.technical, diary.board);
+    _openingNotes = false;
+
+    if (!mounted)
+    {
+      return;
+    }
+
+    await showMobileSheet<void>(
+      context: context,
+      builder: (context) => MobileSheet(
+        eyebrow: kTeachingDiaryTitle,
+        title: '${student.firstName} ${student.lastName}',
+        subtitle: lessonSubjects(widget.lesson, widget.ministrySubjects),
+        leading: _buildFace(),
+        body: [
+          const SizedBox(height: 16),
+          MobileTeachingDiary(taxCode: student.fiscalCode, diary: diary, unread: _unread!),
+        ],
+      ),
+    );
+
+    if (mounted)
+    {
+      _unread
+        ?..settle(StudentNoteKind.technical)
+        ..settle(StudentNoteKind.teacher);
+    }
+  }
+
+  // The note just sent takes its place in the diary; failing, it is there the next time.
+  Future<void> _reload(PersonItem student) async
+  {
+    try
+    {
+      final PersonItem fresh = await ApiService().getPerson(student.fiscalCode);
+
+      if (mounted)
+      {
+        setState(() => _student = fresh);
+      }
+    }
+    catch (_) {}
   }
 
   // The sheet turns to the form; once sent it turns back to the lesson.
@@ -465,6 +606,11 @@ class _LessonSheetState extends State<_LessonSheet>
 
           returnToMobileSheetPage(context);
           MobileNotice.show(context, kNoteSent);
+
+          if (_student case final student?)
+          {
+            _reload(student);
+          }
         },
       ),
     );
@@ -553,7 +699,7 @@ Future<void> showMobileActivitySheet({
 }
 
 // Lighter than a fact: a note runs for lines.
-final TextStyle _noteStyle = noticeTextStyle(fontSize: 15.5, height: 1.45);
+TextStyle get _noteStyle => noticeTextStyle(fontSize: 15.5, height: 1.45);
 
 class _NotesCount extends StatelessWidget
 {

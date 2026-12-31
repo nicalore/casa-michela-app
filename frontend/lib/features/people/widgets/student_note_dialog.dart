@@ -29,7 +29,7 @@ const double _editorHeight = 300;
 // As a notice's: the server refuses more.
 const int _imagesMaxBytes = 15 * 1024 * 1024;
 
-// A new note without [note]; true once saved.
+// A methodological note, or an administrator's on a teacher; new without [note]. True once saved.
 Future<bool> showStudentNoteDialog(
   BuildContext context,
   PersonItem student,
@@ -249,16 +249,9 @@ class _StudentNoteDialogState extends State<_StudentNoteDialog>
   {
     final PersonItem student = widget.student;
     final bool editing = widget.note != null;
-    final bool technical = widget.kind == StudentNoteKind.technical;
 
     return AppDialogStack(
-      eyebrow: switch ((technical, editing))
-      {
-        (true, true) => kEditTechnicalNoteEyebrow,
-        (true, false) => kNewTechnicalNoteEyebrow,
-        (false, true) => kEditNoteEyebrow,
-        (false, false) => kNewNoteEyebrow,
-      },
+      eyebrow: editing ? kEditNoteEyebrow : kNewNoteEyebrow,
       title: '${student.firstName} ${student.lastName}',
       leading: PersonAvatar(person: student, size: PersonAvatar.titleSize),
       maxWidth: _dialogWidth,

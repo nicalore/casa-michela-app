@@ -8,8 +8,11 @@ abstract final class FieldLimits
   static const int notes = 1000;
 
   static const int studentNote = 2000;
-  // Technical and methodological notes, Markdown with escapes.
+  // Methodological and administrators' notes, Markdown with escapes.
   static const int studentNoteMarkdown = 10000;
+
+  // Each part of a lesson's note.
+  static const int diaryPart = 500;
 
   static const int noticeTitle = 150;
   static const int noticeMessage = 20000;

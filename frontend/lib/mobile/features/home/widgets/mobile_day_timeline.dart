@@ -129,11 +129,11 @@ class _MobileDayTimelineState extends State<MobileDayTimeline>
       children: [
         for (final (i, band) in bands.indexed)
           if (widget.fill && i == bands.length - 1)
-            Expanded(child: _buildBand(band))
+            Expanded(child: _buildBand(band, i))
           else
-            _buildBand(band),
+            _buildBand(band, i),
         _Rail(
-          label: formatTimeOfDayShort(timeOfDayFromMinutes(bands.last.endMinutes)),
+          label: formatTimeOfDayShort(timeOfDayFromMinutes(bands.last.closesAt)),
           height: _endStopHeight,
           line: false,
         ),
@@ -141,10 +141,11 @@ class _MobileDayTimelineState extends State<MobileDayTimeline>
     );
   }
 
-  Widget _buildBand(MobileLineBand band)
+  Widget _buildBand(MobileLineBand band, int index)
   {
     return _BandBlock(
       band: band,
+      endMinutes: widget.day.stretchEnd(index),
       minHeight: widget.minBandHeight,
       nowMinutes: _nowMinutes,
       onLink: widget.onLink,
@@ -155,6 +156,10 @@ class _MobileDayTimelineState extends State<MobileDayTimeline>
 class _BandBlock extends StatelessWidget
 {
   final MobileLineBand band;
+
+  // Where its stretch of the line ends.
+  final int endMinutes;
+
   final double minHeight;
   final ValueListenable<int?> nowMinutes;
 
@@ -162,6 +167,7 @@ class _BandBlock extends StatelessWidget
 
   const _BandBlock({
     required this.band,
+    required this.endMinutes,
     required this.minHeight,
     required this.nowMinutes,
     this.onLink,
@@ -183,10 +189,10 @@ class _BandBlock extends StatelessWidget
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _Rail(
-                label: formatTimeOfDayShort(timeOfDayFromMinutes(band.startMinutes)),
+                label: formatTimeOfDayShort(timeOfDayFromMinutes(band.opensAt)),
                 nowMinutes: nowMinutes,
-                bandStartMinutes: band.startMinutes,
-                bandEndMinutes: band.endMinutes,
+                startMinutes: band.opensAt,
+                endMinutes: endMinutes,
               ),
               const SizedBox(width: _bodyGap),
               Expanded(
@@ -220,10 +226,10 @@ class _Rail extends StatelessWidget
 {
   final String label;
 
-  // Set on a band's rail, which marks the present when it falls inside the band.
+  // Set on a band's rail, which marks the present when it falls inside its stretch.
   final ValueListenable<int?>? nowMinutes;
-  final int? bandStartMinutes;
-  final int? bandEndMinutes;
+  final int? startMinutes;
+  final int? endMinutes;
 
   // A fixed height for the closing stop, which has no body beside it.
   final double? height;
@@ -232,16 +238,16 @@ class _Rail extends StatelessWidget
   const _Rail({
     required this.label,
     this.nowMinutes,
-    this.bandStartMinutes,
-    this.bandEndMinutes,
+    this.startMinutes,
+    this.endMinutes,
     this.height,
     this.line = true,
   });
 
   Widget _buildPaint(int? minutes)
   {
-    final int? start = bandStartMinutes;
-    final int? end = bandEndMinutes;
+    final int? start = startMinutes;
+    final int? end = endMinutes;
 
     final bool inside = minutes != null && start != null && end != null &&
         minutes >= start && minutes < end;

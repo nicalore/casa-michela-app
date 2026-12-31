@@ -74,8 +74,9 @@ class DetailRowData
 
   final Widget? valueWidget;
 
-  // Mobile only: the whole row opens what it sums up.
+  // Mobile only: the whole row opens what it sums up, marked while part of that was never opened.
   final VoidCallback? onTap;
+  final bool isMarked;
 
   const DetailRowData(
     this.label,
@@ -83,9 +84,10 @@ class DetailRowData
     this.isSensitive = false,
     this.hidesLength = false,
   }) : valueWidget = null,
-       onTap = null;
+       onTap = null,
+       isMarked = false;
 
-  const DetailRowData.drawn(this.label, this.valueWidget, {this.onTap})
+  const DetailRowData.drawn(this.label, this.valueWidget, {this.onTap, this.isMarked = false})
       : value = '',
         isSensitive = false,
         hidesLength = false;

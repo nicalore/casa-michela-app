@@ -76,7 +76,7 @@ const String _parentAccountRole = 'PARENT';
 const String _studentAccountRole = 'STUDENT';
 const String _pupilRole = 'STUDENTE';
 
-final TextStyle _noteStyle = noticeTextStyle(fontSize: 15.5, height: 1.45);
+TextStyle get _noteStyle => noticeTextStyle(fontSize: 15.5, height: 1.45);
 
 const EdgeInsets _tourInflate = EdgeInsets.all(5);
 const double _tourCardRadius = 27;

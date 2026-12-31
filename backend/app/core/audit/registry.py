@@ -635,6 +635,7 @@ IGNORED_ROUTES: Final[frozenset[RouteKey]] = frozenset(
         # A read sent as POST only to keep the token out of the access logs.
         ("POST", "/auth/validate-reset-token"),
         ("DELETE", "/calendar-locks/{lock_date}/{band}"),
+        ("PUT", "/people/{tax_code}/notes/read"),
         ("PUT", "/tours/{platform}"),
         ("DELETE", "/tours/{platform}"),
         ("PUT", "/notifications/{notification_id}/read"),

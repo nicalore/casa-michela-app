@@ -73,6 +73,7 @@ from app.models.student_hours import (
 )
 from app.models.student_not_preferred_teacher import StudentNotPreferredTeacher
 from app.models.student_note_image import StudentNoteImage
+from app.models.student_note_read import StudentNoteRead
 from app.models.student_payment import StudentPayment, StudentPaymentBand
 from app.models.student_tariff import StudentTariff
 from app.models.study_program import StudyProgram
@@ -80,7 +81,7 @@ from app.models.study_program_subject import StudyProgramSubject
 from app.models.subject_requested import SubjectRequested
 from app.models.tariff_to_agree import TariffToAgree
 from app.models.teacher import Teacher
-from app.models.teacher_note import TeacherNote
+from app.models.teacher_note import TeacherNote, TeacherNoteSubject
 from app.models.teacher_room_assignment import TeacherRoomAssignment
 from app.models.teacher_service import TeacherService
 from app.models.teaching_competence import TeachingCompetence
@@ -169,6 +170,7 @@ __all__ = [
     "StudentHoursCorrection",
     "StudentNotPreferredTeacher",
     "StudentNoteImage",
+    "StudentNoteRead",
     "StudentPayment",
     "StudentPaymentBand",
     "StudentTariff",
@@ -178,6 +180,7 @@ __all__ = [
     "TariffToAgree",
     "Teacher",
     "TeacherNote",
+    "TeacherNoteSubject",
     "TeacherOpening",
     "TeacherRoomAssignment",
     "TeacherService",

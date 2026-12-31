@@ -1,24 +1,27 @@
-from typing import Annotated
+from typing import Annotated, Final
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 
 from app.api.dependencies import DbSession
 from app.api.rbac import CurrentIdentity, IdentityContext, require_role
+from app.core.i18n import tr
 from app.models.technical_note import TechnicalNote
-from app.schemas.student_note import StudentNoteResponse
+from app.schemas.student_note import StudentNoteResponse, TechnicalNoteWrite
 from app.services.student_notes import (
-    NoteImages,
-    NoteText,
-    check_note_reader,
+    check_technical_note_reader,
     load_note,
     note_image,
     note_of_student,
     note_response,
-    settle_note_images,
     student_or_404,
 )
 
-# Administrators only, and any of them may change or delete any note.
+_NOT_THE_AUTHOR_ERROR: Final[tuple[str, str]] = (
+    "Non hai i permessi per accedere a questa risorsa",
+    "You don't have permission to access this resource",
+)
+
+# The administrators' notes in the diary: each changes their own, any deletes any.
 router = APIRouter(prefix="/people/{tax_code}/technical-notes", tags=["people"])
 
 Administrator = Annotated[IdentityContext, Depends(require_role("ADMIN"))]
@@ -31,19 +34,17 @@ Administrator = Annotated[IdentityContext, Depends(require_role("ADMIN"))]
 )
 async def create_technical_note(
     tax_code: str,
-    text: NoteText,
+    payload: TechnicalNoteWrite,
     identity: Administrator,
     db: DbSession,
-    images: NoteImages = None,
 ) -> StudentNoteResponse:
     student = await student_or_404(db, tax_code)
 
     note = TechnicalNote(
         student_tax_code=student.tax_code,
         author_tax_code=identity.tax_code,
-        text=text,
+        text=payload.text,
     )
-    await settle_note_images(db, note, images)
     db.add(note)
     await db.commit()
 
@@ -54,10 +55,9 @@ async def create_technical_note(
 async def update_technical_note(
     tax_code: str,
     note_id: int,
-    text: NoteText,
-    _: Administrator,
+    payload: TechnicalNoteWrite,
+    identity: Administrator,
     db: DbSession,
-    images: NoteImages = None,
 ) -> StudentNoteResponse:
     note = await note_of_student(
         db,
@@ -66,8 +66,17 @@ async def update_technical_note(
         note_id=note_id,
     )
 
-    note.text = text
-    await settle_note_images(db, note, images)
+    if note.author_tax_code != identity.tax_code:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=tr(*_NOT_THE_AUTHOR_ERROR),
+        )
+
+    # The new text is plain: what a Markdown note showed goes with its marks.
+    await db.refresh(note, ["images"])
+    note.text = payload.text
+    note.markdown = False
+    note.images = []
     await db.commit()
 
     return note_response(await load_note(db, TechnicalNote, note_id))
@@ -82,7 +91,7 @@ async def get_technical_note_image(
     db: DbSession,
 ) -> Response:
     code = tax_code.upper()
-    await check_note_reader(db, identity, code, methodological=False)
+    await check_technical_note_reader(db, identity, code)
     image = await note_image(
         db,
         TechnicalNote,

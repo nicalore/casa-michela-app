@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../../../features/people/widgets/person_detail_widgets.dart';
+import '../../../../shared/widgets/attention_mark.dart';
 import '../../../../shared/widgets/whole_words.dart';
 import '../../../shared/mobile_palette.dart';
 import '../../../shared/widgets/mobile_glass_panel.dart';
@@ -308,7 +309,7 @@ class _Row extends StatelessWidget
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(data.label, style: mobileFactLabelStyle()),
+        MarkedText(data.label, style: mobileFactLabelStyle(), marked: data.isMarked),
         const SizedBox(height: 2),
         value,
       ],

@@ -69,7 +69,7 @@ from app.models.student_not_preferred_teacher import StudentNotPreferredTeacher
 from app.models.student_payment import StudentPayment
 from app.models.student_tariff import TariffKindEnum
 from app.models.teacher import Teacher
-from app.models.teacher_note import TeacherNote
+from app.models.teacher_note import TeacherNote, TeacherNoteSubject
 from app.models.teacher_service import TeacherService
 from app.models.teaching_competence import TeachingCompetence
 from app.models.technical_note import TechnicalNote
@@ -168,7 +168,11 @@ from app.services.role_removal import (
     kept_roles,
 )
 from app.services.role_service import RoleService
-from app.services.student_notes import is_followed, note_response
+from app.services.student_notes import (
+    is_followed,
+    note_response,
+    taught_subjects,
+)
 from app.services.student_payments import first_tariffs, renew
 from app.services.teacher_evaluation import ordered_criteria
 from app.services.teacher_evaluation import teacher_rating as teacher_rating_of
@@ -177,6 +181,7 @@ from app.services.teaching_competence import (
     replace_competences,
     replace_services,
 )
+from app.services.teaching_diary import diary_of_subjects, mark_unread
 from app.services.write_losses import Losses
 
 router = APIRouter(prefix="/people", tags=["people"])
@@ -318,11 +323,13 @@ _TEACHER_VIEW_FIELDS: Final[frozenset[str]] = _WHO_FIELDS | {
     "medications_notes",
     "methodological_notes",
     "technical_notes",
+    "teacher_notes",
     "birthday_today",
 }
 
 _PSYCHOLOGIST_VIEW_FIELDS: Final[frozenset[str]] = _TEACHER_VIEW_FIELDS - {
     "technical_notes",
+    "teacher_notes",
 } | {
     "roles",
     "gender",
@@ -1224,6 +1231,10 @@ def _person_load_options() -> tuple[ExecutableOption, ...]:
 
     competences = teacher.selectinload(Teacher.teaching_competences)
 
+    note_subjects = student.selectinload(Student.teacher_notes).selectinload(
+        TeacherNote.subjects
+    )
+
     return (
         joinedload(Person.account).load_only(Account.tax_code),
         child_enrollments.joinedload(SchoolEnrollment.school_study_program).joinedload(
@@ -1263,6 +1274,8 @@ def _person_load_options() -> tuple[ExecutableOption, ...]:
             TechnicalNote.images
         ),
         student.selectinload(Student.teacher_notes).joinedload(TeacherNote.author),
+        note_subjects.joinedload(TeacherNoteSubject.ministry_subject),
+        note_subjects.joinedload(TeacherNoteSubject.association_subject),
         student.selectinload(Student.current_not_preferred_teachers).joinedload(
             StudentNotPreferredTeacher.person
         ),
@@ -2438,11 +2451,15 @@ async def get_person(
         )
 
     full = _map_person_to_response(person, show_teacher_rating=identity.is_admin)
+    taught = await taught_subjects(db, identity, code)
+
+    if taught is not None:
+        await mark_unread(db, full, identity.tax_code)
 
     if identity.is_admin:
         return await _with_edit_locks(db, person, full)
 
-    follows ="PSYCHOLOGIST" in identity.roles and is_followed(person.member_profile)
+    follows = "PSYCHOLOGIST" in identity.roles and is_followed(person.member_profile)
 
     # No notes for families; a following psychologist keeps the methodological ones.
     # Parents' records and pickup restrictions stay with the administrators.
@@ -2475,18 +2492,20 @@ async def get_person(
 
         return _with_children(own, identity.child_tax_codes)
 
+    # Only while a published lesson with the pupil is still to come, today included,
+    # even past the pupil's enrollment: the lesson still has to be taught.
+    if taught is not None:
+        fields = _TEACHER_VIEW_FIELDS
+
+        if follows:
+            fields |= _PSYCHOLOGIST_VIEW_FIELDS
+
+        return _view(diary_of_subjects(full, taught), fields)
+
     if follows:
         return _view(full, _PSYCHOLOGIST_VIEW_FIELDS)
 
     lessons = LessonRepository(db)
-
-    # Only while a published lesson with the pupil is still to come, today included,
-    # even past the pupil's enrollment: the lesson still has to be taught.
-    if (
-        "TEACHER" in identity.roles
-        and await lessons.has_paired(identity.tax_code, code, since=today_in_rome())
-    ):
-        return _view(full, _TEACHER_VIEW_FIELDS)
 
     for pupil in identity.own_student_tax_codes:
         if await lessons.has_paired(code, pupil):

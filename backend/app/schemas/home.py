@@ -6,7 +6,7 @@ from app.models.student_tariff import TariffKindEnum
 from app.schemas.person import PersonOption
 
 
-# A month so far, up to a day and hour: days already lived, hours already held.
+# A month's days already lived and hours already held.
 class TeacherMonthFigures(BaseModel):
     total_availabilities: int
 
@@ -36,7 +36,7 @@ class TeacherMonthSummaryResponse(TeacherMonthFigures):
     # The week still being filled; None once no opening is left in it.
     current_week: WeekFigures | None
 
-    # The month before, up to the same day and hour, so the two compare like for like.
+    # The whole month before.
     last_month: TeacherMonthFigures
 
 
