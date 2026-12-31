@@ -7,6 +7,7 @@ import '../../../core/language/app_language.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_colours.dart';
 import '../../../core/utils/error_message.dart';
+import '../../../core/utils/refused_date.dart';
 import '../../../core/utils/rome_clock.dart';
 import '../../../services/api_service.dart';
 import '../../../shared/export/pdf_tab.dart';
@@ -152,7 +153,7 @@ class _RevokeMembershipDialogState extends State<RevokeMembershipDialog>
       }
       else if (resolution == null)
       {
-        _resolutionError = kInvalidDate;
+        _resolutionError = refusedDate(resolutionText, kInvalidDate);
       }
       else if (resolution.isAfter(today))
       {
@@ -161,7 +162,7 @@ class _RevokeMembershipDialogState extends State<RevokeMembershipDialog>
 
       if (chargedText.isNotEmpty && charged == null)
       {
-        _chargedOnError = kInvalidDate;
+        _chargedOnError = refusedDate(chargedText, kInvalidDate);
       }
       else if (charged != null && resolution != null && charged.isAfter(resolution))
       {

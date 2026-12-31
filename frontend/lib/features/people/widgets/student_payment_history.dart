@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_colours.dart';
 import '../../../core/utils/money.dart';
+import '../../../core/utils/refused_date.dart';
 import '../../../core/utils/rome_clock.dart';
 import '../../../core/utils/week_range.dart';
 import '../../../shared/widgets/app_dialog_footer.dart';
@@ -1335,7 +1336,9 @@ class _PaymentsExportState extends State<_PaymentsExport>
       return kRequiredField;
     }
 
-    return isValidDateString(text) && !parseDateString(text).isAfter(_today()) ? null : kInvalidDate;
+    return isValidDateString(text) && !parseDateString(text).isAfter(_today())
+        ? null
+        : refusedDate(text, kInvalidDate);
   }
 
   // The earliest payment or lesson; today when there is none.

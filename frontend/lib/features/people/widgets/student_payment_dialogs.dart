@@ -6,6 +6,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_colours.dart';
 import '../../../core/utils/error_message.dart';
 import '../../../core/utils/money.dart';
+import '../../../core/utils/refused_date.dart';
 import '../../../core/utils/week_range.dart';
 import '../../../services/api_service.dart';
 import '../../../shared/widgets/app_check_mark.dart';
@@ -727,7 +728,7 @@ class _ChangeTariffDialogState extends State<_ChangeTariffDialog>
       }
       else if (day == null)
       {
-        _dayError = kInvalidDate;
+        _dayError = refusedDate(_day.text.trim(), kInvalidDate);
       }
       else if (day.isBefore(_tariff.startsOn))
       {
@@ -969,7 +970,7 @@ class _FirstTariffDialogState extends State<_FirstTariffDialog>
 
     _dayError = text.isEmpty
         ? kRequiredField
-        : (day == null ? kInvalidDate : (day.isAfter(_today()) ? kDayInFuture : null));
+        : (day == null ? refusedDate(text, kInvalidDate) : (day.isAfter(_today()) ? kDayInFuture : null));
 
     setState(() {});
 
@@ -1101,7 +1102,7 @@ class _ChangeRateDialogState extends State<_ChangeRateDialog>
     _dayError = text.isEmpty
         ? kRequiredField
         : (day == null
-            ? kInvalidDate
+            ? refusedDate(text, kInvalidDate)
             : (day.isBefore(_tariff.startsOn) ? kDayTooEarly : (_tooFar(day) ? kDayTooFar : null)));
 
     setState(() {});

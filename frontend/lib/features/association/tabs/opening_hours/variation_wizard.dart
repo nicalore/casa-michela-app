@@ -35,13 +35,19 @@ const double _dialogButtonFontSize = 14;
 const double _wizardMaxWidth = 560;
 const double _stackMaxWidth = _wizardMaxWidth + 2 * (AppCarouselFrame.arrowSize + AppCarouselFrame.gap);
 
-// In the order the tabs show them.
 enum _Change { unchanged, closed, varied }
 
-List<String> get _changeLabels => [
-  tr('Invariato', 'Unchanged'),
-  tr('Chiuso', 'Closed'),
-  tr('Orari diversi', 'Different hours'),
+// In the order the tabs show them.
+List<(_Change, String)> get _changeOptions => [
+  (_Change.unchanged, tr('Invariato', 'Unchanged')),
+  (_Change.closed, tr('Chiuso', 'Closed')),
+  (_Change.varied, tr('Orari diversi', 'Different hours')),
+];
+
+// For a mode already closed on every chosen day, where staying closed is no change.
+List<(_Change, String)> get _closedDayOptions => [
+  (_Change.closed, tr('Chiuso', 'Closed')),
+  (_Change.varied, tr('Aperto', 'Open')),
 ];
 
 class VariationWizard extends StatefulWidget
@@ -200,10 +206,18 @@ class _VariationWizardState extends State<VariationWizard>
     });
   }
 
+  // By the standard hours or for a holiday.
+  bool _isAlreadyClosed(String mode)
+  {
+    final dates = _dates;
+
+    return dates.isNotEmpty && dates.every((day) => standardHoursOn(widget.standardTemplates, day, mode).isEmpty);
+  }
+
   // Null leaves the mode unchanged; an empty list, even from all bands closed, is a closure.
   List<(TimeOfDay, TimeOfDay)>? _bandsToWrite(String mode)
   {
-    return switch (_changes[mode]!)
+    final List<(TimeOfDay, TimeOfDay)>? bands = switch (_changes[mode]!)
     {
       _Change.unchanged => null,
       _Change.closed => const [],
@@ -212,6 +226,9 @@ class _VariationWizardState extends State<VariationWizard>
             if (_bands[mode]![bucket]!.isOpen) (_bands[mode]![bucket]!.start!, _bands[mode]![bucket]!.end!),
         ],
     };
+
+    // Not written over a holiday, which would lose its name.
+    return bands != null && bands.isEmpty && _isAlreadyClosed(mode) ? null : bands;
   }
 
   // Never on a holiday: closed by default, so even the weekday's own hours open it.
@@ -267,13 +284,21 @@ class _VariationWizardState extends State<VariationWizard>
 
     if (!isValidDateString(fromDate))
     {
-      CustomSnackBar.show(context: context, message: tr('Inserisci una data di inizio valida.', 'Enter a valid start date.'), isError: true);
+      CustomSnackBar.show(
+        context: context,
+        message: refusedDateError(fromDate, tr('Inserisci una data di inizio valida.', 'Enter a valid start date.')),
+        isError: true,
+      );
       return false;
     }
 
     if (!isValidDateString(toDate))
     {
-      CustomSnackBar.show(context: context, message: tr('Inserisci una data di fine valida.', 'Enter a valid end date.'), isError: true);
+      CustomSnackBar.show(
+        context: context,
+        message: refusedDateError(toDate, tr('Inserisci una data di fine valida.', 'Enter a valid end date.')),
+        isError: true,
+      );
       return false;
     }
 
@@ -691,16 +716,19 @@ class _VariationWizardState extends State<VariationWizard>
   Widget _buildMode(String mode)
   {
     final change = _changes[mode]!;
+    final options = _isAlreadyClosed(mode) ? _closedDayOptions : _changeOptions;
+    final selected = options.indexWhere((option) => option.$1 == change);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AppSegmentedTabs(
-          labels: _changeLabels,
-          selectedIndex: change.index,
+          labels: [for (final (_, label) in options) label],
+          // Untouched on a closed day: closed.
+          selectedIndex: selected < 0 ? 0 : selected,
           padding: EdgeInsets.zero,
-          onSelected: (index) => _choose(mode, _Change.values[index]),
+          onSelected: (index) => _choose(mode, options[index].$1),
         ),
         if (change == _Change.varied) ...[
           const SizedBox(height: 24),

@@ -1,16 +1,17 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/language/app_language.dart';
+import '../../../../core/utils/refused_date.dart';
 import '../../../../shared/widgets/app_text_field.dart';
 import '../../../../shared/widgets/date_input_formatters.dart';
 
-// Rejects malformed input and impossible days like 31/02, which DateTime
-// would silently roll over into the next month.
+// Rejects malformed input, a year not of four digits and impossible days like
+// 31/02, which DateTime would silently roll over into the next month.
 bool isValidDateString(String value)
 {
   final parts = value.split('/');
 
-  if (parts.length != 3)
+  if (parts.length != 3 || parts[2].length != 4)
   {
     return false;
   }
@@ -27,6 +28,12 @@ bool isValidDateString(String value)
   final parsed = DateTime(year, month, day);
 
   return parsed.year == year && parsed.month == month && parsed.day == day;
+}
+
+// [refusedDate] as a sentence, for a snackbar.
+String refusedDateError(String value, String otherwise)
+{
+  return lacksFourDigitYear(value) ? '$kFourDigitYear.' : otherwise;
 }
 
 // Only valid on a string isValidDateString has already accepted.

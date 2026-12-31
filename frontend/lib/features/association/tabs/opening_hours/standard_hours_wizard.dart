@@ -173,7 +173,11 @@ class _StandardHoursWizardState extends State<StandardHoursWizard>
 
     if (!isValidDateString(text))
     {
-      CustomSnackBar.show(context: context, message: tr('Inserisci una data di decorrenza valida.', 'Enter a valid start date.'), isError: true);
+      CustomSnackBar.show(
+        context: context,
+        message: refusedDateError(text, tr('Inserisci una data di decorrenza valida.', 'Enter a valid start date.')),
+        isError: true,
+      );
 
       return false;
     }

@@ -7,6 +7,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_colours.dart';
 import '../../../core/utils/json_parsing.dart';
 import '../../../core/utils/money.dart';
+import '../../../core/utils/refused_date.dart';
 import '../../../core/utils/rome_clock.dart';
 import '../../../shared/widgets/app_dialog_footer.dart';
 import '../../../shared/widgets/app_dropdown_field.dart';
@@ -78,7 +79,7 @@ class PaymentInput
     final DateTime last = latest ?? paymentToday();
     final bool valid = day != null && !day.isAfter(last) && !day.isBefore(_firstPaymentDay);
 
-    dateError = text.isEmpty ? kRequiredField : (valid ? null : kInvalidDate);
+    dateError = text.isEmpty ? kRequiredField : (valid ? null : refusedDate(text, kInvalidDate));
     methodError = server == null ? kRequiredField : null;
     otherError = server == 'OTHER' && other.text.trim().isEmpty ? kRequiredField : null;
 
